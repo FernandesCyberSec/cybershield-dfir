@@ -1,47 +1,241 @@
-#!/usr/bin/env python3
-import os, sys, tempfile
+"""Security & behaviour tests for the Linux engine. Run with: python3 -m pytest -q tests/"""
+import json
+import os
+import sys
+
+import pytest
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from linux import cybershield_linux as cs
+from linux import cybershield_linux as cs  # noqa: E402
 
-tmp = tempfile.mkdtemp(prefix="cs_v3_")
-vault, net = os.path.join(tmp, "audit.log"), os.path.join(tmp, "nas")
-os.makedirs(net)
-cfg = {"lang": "EN", "min_cvss": 0.0, "net_log_dir": net, "vault_log": vault}
+RULES = os.path.join(os.path.dirname(__file__), "..", "rules", "sigma_rules.json")
 
-marker = os.path.join(tmp, "PWNED")
-cs.append_tamper_evident_log(cfg, 8.8, "CRITICAL", "T1190", f"Payload: $(touch {marker}); id")
-assert not os.path.exists(marker), "Command injection failed!"
 
-cs.append_tamper_evident_log(cfg, 6.0, "MEDIUM", "T1548", "Second event")
-assert cs.verify_vault(vault) == 0 and len(os.listdir(net)) == 1
+@pytest.fixture
+def cfg(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / ".vault.key").write_text("a" * 64)
+    nas = tmp_path / "nas"
+    nas.mkdir()
+    return {"lang": "EN", "min_cvss": 0.0, "net_log_dir": str(nas), "vault_log": str(vault / "audit.log"), "tlp": "TLP:AMBER"}
 
-lines = open(vault, encoding="utf-8").readlines()
-lines[0] = lines[0].replace("CRITICAL", "LOW")
-open(vault, "w", encoding="utf-8").writelines(lines)
-assert cs.verify_vault(vault) == 2
 
-pdf_out = cs.execute_forensic_action("custody", {"title": "Unit Test", "cvss": "7.5", "mitre": "T1059"})
-assert os.path.exists(pdf_out)
-print("[ALL TESTS PASSED] Command Injection, SHA-256 Chain, Tamper Detection & Forensics Export verified.")
+def lines(path):
+    return [l for l in open(path, encoding="utf-8").read().splitlines() if l.strip()]
 
-# 5. IoC Extraction & IP validation test
-iocs = cs.extract_iocs("Failed password for invalid user root from 203.0.113.55 port 22 ssh2")
-assert "203.0.113.55" in iocs["ips"] and "root" in iocs["users"], "IoC extraction failed!"
-ok_loop, _ = cs.block_ip_safely("127.0.0.1", cfg)
-assert not ok_loop, "Safety check failed: allowed blocking loopback!"
-print("[PASS 5] IoC Extraction & Safe IP Containment Guardrails verified.")
 
-# 6. Log Injection (CRLF) & Internal IP Self-DoS Guardrail tests
-cfg_clean = dict(cfg, vault_log=os.path.join(tmp, "clean_audit.log"))
-cs.append_tamper_evident_log(cfg_clean, 7.5, "HIGH", "T1110", "FakeUser\n[2026-01-01] [CVSS:0.0] ForgedLine | PREV_HASH:0000")
-assert cs.verify_vault(cfg_clean["vault_log"]) == 0, "Log Injection broke hash chain!"
-ok_priv, _ = cs.block_ip_safely("192.168.1.1", cfg)
-assert not ok_priv, "Self-DoS check failed: allowed blocking private RFC1918 IP!"
-print("[PASS 6] Anti-Log-Injection (CRLF) & RFC1918 Self-DoS Guardrails verified.")
+# ---------------------------------------------------------------- vault
 
-# 7. External Sigma Rules Engine validation
-sigma_rules = cs.load_sigma_rules("linux")
-assert len(sigma_rules) >= 4, "Failed to load external Sigma rules!"
-matched = cs.evaluate_sigma_line("Dec 3 11:45:00 host sshd[123]: Failed password for root from 185.220.101.42 port 22", sigma_rules)
-assert matched and matched["id"] == "cs-lin-003", "Sigma rule evaluation failed!"
-print("[PASS 7] External Sigma Detection Rules Engine (rules/sigma_rules.json) verified.")
+def test_no_shell_evaluation_of_titles(cfg, tmp_path):
+    marker = tmp_path / "PWNED"
+    cs.append_tamper_evident_log(cfg, 8.8, "CRITICAL", "T1190", f"Payload: $(touch {marker}); id")
+    assert not marker.exists()
+
+
+def test_chain_verifies_and_mirror_written(cfg):
+    cs.append_tamper_evident_log(cfg, 8.8, "CRITICAL", "T1190", "first")
+    cs.append_tamper_evident_log(cfg, 6.0, "MEDIUM", "T1548", "second")
+    assert cs.check_vault(cfg)[0] == 0
+    assert len(os.listdir(cfg["net_log_dir"])) == 1
+    assert "HMAC" in cs.check_vault(cfg)[1]
+
+
+def test_edit_is_detected(cfg):
+    cs.append_tamper_evident_log(cfg, 8.8, "CRITICAL", "T1190", "first")
+    cs.append_tamper_evident_log(cfg, 6.0, "MEDIUM", "T1548", "second")
+    data = lines(cfg["vault_log"])
+    data[0] = data[0].replace("CRITICAL", "LOW")
+    open(cfg["vault_log"], "w", encoding="utf-8").write("\n".join(data) + "\n")
+    code, msg = cs.check_vault(cfg)
+    assert code == 2 and "line 2" in msg
+
+
+def test_truncation_is_detected(cfg):
+    for i in range(3):
+        cs.append_tamper_evident_log(cfg, 5.0, "LOW", "T0000", f"event {i}")
+    data = lines(cfg["vault_log"])[:-1]
+    open(cfg["vault_log"], "w", encoding="utf-8").write("\n".join(data) + "\n")
+    code, msg = cs.check_vault(cfg)
+    assert code == 2 and "head records 3" in msg
+
+
+def test_truncation_with_forged_head_is_caught_by_mirror(cfg):
+    for i in range(3):
+        cs.append_tamper_evident_log(cfg, 5.0, "LOW", "T0000", f"event {i}")
+    data = lines(cfg["vault_log"])[:-1]
+    open(cfg["vault_log"], "w", encoding="utf-8").write("\n".join(data) + "\n")
+    key, _ = cs.load_vault_key(cfg)
+    cs._write_head(cfg["vault_log"] + ".head", len(data), cs.chain_digest(data[-1], key), "x")
+    code, msg = cs.check_vault(cfg)
+    assert code == 2 and "remote mirror" in msg
+
+
+def test_rebuilt_chain_without_key_fails(cfg):
+    """An attacker who rewrites the log and recomputes plain SHA-256 links cannot pass HMAC verification."""
+    cs.append_tamper_evident_log(cfg, 8.8, "CRITICAL", "T1190", "real")
+    forged, prev = [], cs.GENESIS
+    for title in ("forged 1", "forged 2"):
+        line = f"[2026-01-01T00:00:00Z] [HOST:x] [CVSS:1.0] [LOW] [T0] {title} | PREV_HASH:{prev}"
+        forged.append(line)
+        prev = cs.chain_digest(line, None)
+    open(cfg["vault_log"], "w", encoding="utf-8").write("\n".join(forged) + "\n")
+    cs._write_head(cfg["vault_log"] + ".head", 2, prev, "x")
+    assert cs.check_vault(cfg)[0] == 2
+
+
+def test_crlf_log_injection_cannot_forge_entries(cfg):
+    cs.append_tamper_evident_log(cfg, 7.5, "HIGH", "T1110", "FakeUser\n[2026-01-01] [CVSS:0.0] ForgedLine | PREV_HASH:0000")
+    assert len(lines(cfg["vault_log"])) == 1
+    assert cs.check_vault(cfg)[0] == 0
+
+
+def test_alert_queue_and_threshold_filtering(cfg):
+    cfg["min_cvss"] = 7.0
+    cs.process_alert(cfg, {"id": "low", "cvss": 3.0, "severity": "LOW", "mitre": "T", "title": "low", "details": "x"})
+    cs.process_alert(cfg, {"id": "high", "cvss": 9.0, "severity": "HIGH", "mitre": "T", "title": "high", "details": "y",
+                           "threshold": {"count": 5}})
+    queued = cs.read_alerts(cfg, 10)
+    assert [a["id"] for a in queued] == ["high"]
+    assert "threshold" not in queued[0]
+    assert len(lines(cfg["vault_log"])) == 2
+
+
+# ---------------------------------------------------------------- IoCs & containment
+
+def test_ioc_extraction():
+    iocs = cs.extract_iocs("Dec 3 11:45:00 h sshd[1]: Failed password for invalid user root from 203.0.113.55 port 22 ssh2")
+    assert iocs["ips"] == ["203.0.113.55"] and iocs["users"] == ["root"]
+    assert cs.extract_iocs("from 2a01:4f8::1 port 22")["ips"] == ["2a01:4f8::1"]
+    assert cs.extract_iocs("sudo: alice : COMMAND=/bin/ls /root")["commands"] == ["/bin/ls /root"]
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", "192.168.1.1", "10.0.0.5", "100.64.1.1", "169.254.1.1", "0.0.0.0",
+                                "224.0.0.1", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "not-an-ip", "8.8.8"])
+def test_guardrail_refuses_internal_or_invalid(ip, cfg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    ok, msg = cs.block_ip_safely(ip, cfg, runner=lambda *a, **k: calls.append(a))
+    assert not ok and "guardrail" in msg and calls == []
+
+
+def test_block_public_ip_uses_argv_and_prepend(cfg, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cs.shutil, "which", lambda name: "/usr/sbin/ufw")
+    ok, _ = cs.block_ip_safely(" 8.8.8.8 ", cfg, runner=lambda argv, **k: calls.append(argv))
+    assert ok and calls == [["ufw", "prepend", "deny", "from", "8.8.8.8", "to", "any"]]
+    assert "blocked 8.8.8.8" in lines(cfg["vault_log"])[-1]
+
+
+def test_block_requires_root(cfg, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    ok, msg = cs.block_ip_safely("8.8.8.8", cfg, runner=lambda *a, **k: pytest.fail("must not run"))
+    assert not ok and "root" in msg
+
+
+# ---------------------------------------------------------------- detection
+
+def test_rules_file_schema():
+    rules = json.load(open(RULES, encoding="utf-8"))
+    ids = [r["id"] for r in rules]
+    assert len(ids) == len(set(ids)) >= 7
+    for r in rules:
+        assert r["platform"] in ("linux", "windows")
+        assert 0.0 <= float(r["cvss"]) <= 10.0
+        assert "cve" not in r, "use 'cwe'; generic CVE references were removed"
+        if r["platform"] == "linux":
+            assert r.get("logsource") and (r.get("keywords_all") or r.get("keywords_any"))
+        else:
+            assert isinstance(r.get("event_id"), int)
+
+
+def test_rule_evaluation_and_logsource_scoping():
+    rules = cs.load_sigma_rules("linux", [RULES])
+    line = "Dec 3 11:45:00 host sshd[123]: Failed password for root from 185.220.101.42 port 22"
+    assert cs.evaluate_sigma_line(line, rules, "/var/log/auth.log")["id"] == "cs-lin-003"
+    assert cs.evaluate_sigma_line(line, rules, "/var/log/suricata/fast.log") is None
+    assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**]", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-004"
+    assert cs.evaluate_sigma_line("su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+
+
+def test_keywords_any_only_and_none():
+    rules = [{"id": "r", "keywords_any": ["evil"], "keywords_none": ["benign"]}]
+    assert cs.evaluate_sigma_line("very evil", rules)
+    assert cs.evaluate_sigma_line("evil but benign", rules) is None
+    assert cs.evaluate_sigma_line("anything", [{"id": "empty"}]) is None
+
+
+def test_threshold_correlation():
+    now = [0.0]
+    c = cs.AlertCorrelator(clock=lambda: now[0])
+    base = {"id": "cs-lin-003", "threshold": {"count": 3, "window_sec": 60, "group_by": "ip"}}
+    fired = []
+    for i in range(7):
+        now[0] = i
+        fired.append(c.submit(dict(base, details=f"Failed password for root from 185.220.101.42 port {i}")))
+    assert [i for i, f in enumerate(fired) if f] == [2, 5]
+    assert "3 events" in fired[2]["details"] and "185.220.101.42" in fired[2]["details"]
+    now[0] = 1000  # outside the window: a single event does not fire
+    assert c.submit(dict(base, details="Failed password from 185.220.101.42")) is None
+
+
+def test_suppression():
+    now = [0.0]
+    c = cs.AlertCorrelator(clock=lambda: now[0])
+    al = {"id": "x", "suppress_sec": 30, "details": "d"}
+    assert c.submit(dict(al))
+    now[0] = 10
+    assert c.submit(dict(al)) is None
+    now[0] = 45
+    assert c.submit(dict(al))
+
+
+def test_log_follower_partial_lines_rotation_and_late_files(tmp_path):
+    log, late = tmp_path / "auth.log", tmp_path / "late.log"
+    log.write_text("old line\n")
+    f = cs.LogFollower([str(log), str(late)], from_end=True)
+    assert f.poll() == []
+    with open(log, "a") as fh:
+        fh.write("one\ntw")
+    assert [l for _, l in f.poll()] == ["one"]
+    with open(log, "a") as fh:
+        fh.write("o\n")
+    assert [l for _, l in f.poll()] == ["two"]
+    os.rename(log, tmp_path / "auth.log.1")
+    log.write_text("after rotation\n")
+    assert [l for _, l in f.poll()] == ["after rotation"]
+    late.write_text("created later\n")
+    assert [l for _, l in f.poll()] == ["created later"]
+
+
+# ---------------------------------------------------------------- evidence
+
+def test_custody_export(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "run_safe", lambda argv: f"output of {argv[0]}\n")
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)  # never chattr +i inside the test tree
+    report = cs.execute_forensic_action("custody", {"id": "cs-lin-003", "title": "Unit Test", "cvss": 7.5, "mitre": "T1059",
+                                                    "details": "from 185.220.101.42"}, cfg, base_dir=str(tmp_path / "ev"))
+    assert os.path.exists(report)
+    case = next(p for p in (tmp_path / "ev").iterdir() if p.name.startswith("CASE-cs-lin-003-"))
+    master = case / "01_IMMUTABLE_MASTER"
+    manifest = (master / "CHAIN-OF-CUSTODY.sha256").read_text().splitlines()
+    assert len(manifest) == 3
+    for row in manifest:
+        digest, name = row.split("  ", 1)
+        assert cs.sha256_file(master / name) == digest == cs.sha256_file(case / "02_WORKING_COPY" / name)
+        assert (os.stat(master / name).st_mode & 0o777) == 0o444
+    assert (os.stat(case).st_mode & 0o077) == 0, "evidence must not be group/world readable"
+
+
+@pytest.mark.parametrize("action", ["incident", "volatile"])
+def test_other_exports(cfg, tmp_path, monkeypatch, action):
+    monkeypatch.setattr(cs, "run_safe", lambda argv: "x\n")
+    report = cs.execute_forensic_action(action, dict(cs.DEMO_ALERT), cfg, base_dir=str(tmp_path / "ev"))
+    assert os.path.exists(report)
+
+
+def test_gui_refuses_root(monkeypatch, cfg):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    monkeypatch.delenv("CYBERSHIELD_ALLOW_ROOT_GUI", raising=False)
+    assert cs.launch_triage_gui(dict(cs.DEMO_ALERT), cfg) == 1

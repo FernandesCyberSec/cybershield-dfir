@@ -1,19 +1,58 @@
-<#
-CyberShield DFIR v4.0 — Windows Defense, Sigma Rule Engine & Forensics Console
-License: MIT | Purpose: Educational & Self-Learning Only (No Warranties or Liability)
+﻿<#
+.SYNOPSIS
+CyberShield DFIR v4.1 — Windows detection, tamper-evident audit vault and triage console.
+License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
+
+.DESCRIPTION
+  -Monitor            Detection loop over the Security event log (run by the SYSTEM scheduled task; no GUI).
+  -Verify             Verify the audit vault (chain, head and optional remote mirror).
+  -List [-Index N]    List the N most recent queued alerts.
+  -Triage [-Index N]  Open the triage console for the N-th most recent alert (run elevated, as yourself).
+  -Demo               Open the console with a sample alert (nothing is written to the vault).
+  -Block <IP>         Block a public IPv4/IPv6 address in Windows Defender Firewall and record it (Administrator).
+
+Dot-sourcing the script (". .\cybershield_win.ps1") only loads the functions; nothing runs.
 #>
-param([switch]$Verify, [switch]$Demo, [string]$ConfigPath = "C:\ProgramData\CyberShield-Vault\config.json")
+[CmdletBinding()]
+param(
+    [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List,
+    [int]$Index = 1,
+    [string]$Block = "",
+    [string]$ConfigPath = ""
+)
 
-$VaultDir  = "C:\ProgramData\CyberShield-Vault"
-$VaultLog  = "$VaultDir\cybershield-audit.log"
-$SiemLog   = "$VaultDir\cybershield-siem.jsonl"
-$RulesDir  = Split-Path -Parent $PSScriptRoot
-$SigmaPath = if (Test-Path "$VaultDir\sigma_rules.json") { "$VaultDir\sigma_rules.json" } else { "$RulesDir\rules\sigma_rules.json" }
+$CsVersion  = "4.1.0"
+$CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
+$CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
+$CsGenesis  = "0" * 64
+$CsUtf8     = New-Object System.Text.UTF8Encoding $false
+$CsWindows  = @{}
+$CsLastFire = @{}
 
-function Get-Sha256Hex([string]$Text) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
-    return ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLower()
+# ------------------------------------------------------------------ helpers & configuration
+
+function Get-CsPaths {
+    $log = Join-Path $script:CsVaultDir "cybershield-audit.log"
+    return @{
+        Dir = $script:CsVaultDir; Log = $log; Head = "$log.head"
+        Siem = Join-Path $script:CsVaultDir "cybershield-siem.jsonl"
+        Alerts = Join-Path $script:CsVaultDir "cybershield-alerts.jsonl"
+        Key = Join-Path $script:CsVaultDir ".vault.key"
+        Rules = Join-Path $script:CsVaultDir "sigma_rules.json"
+        Config = if ($ConfigPath) { $ConfigPath } else { Join-Path $script:CsVaultDir "config.json" }
+    }
+}
+
+function Get-CsConfig {
+    $cfg = @{ lang = "EN"; min_cvss = 0.0; net_log_dir = ""; tlp = "TLP:AMBER"; evidence_dir = "" }
+    $p = (Get-CsPaths).Config
+    if (Test-Path -LiteralPath $p) {
+        try {
+            $j = [System.IO.File]::ReadAllText($p, $script:CsUtf8) | ConvertFrom-Json
+            foreach ($prop in $j.PSObject.Properties) { $cfg[$prop.Name] = $prop.Value }
+        } catch { Write-Warning "Ignoring unreadable config: $_" }
+    }
+    return $cfg
 }
 
 function Sanitize-Field([string]$Val, [int]$MaxLen = 240) {
@@ -23,181 +62,521 @@ function Sanitize-Field([string]$Val, [int]$MaxLen = 240) {
     return $clean
 }
 
+function ConvertTo-HtmlSafe($Value) { return [System.Net.WebUtility]::HtmlEncode([string]$Value) }
+
+function Get-UtcStamp([string]$Format = "yyyy-MM-ddTHH:mm:ssZ") { return (Get-Date).ToUniversalTime().ToString($Format) }
+
+function Read-CsLines([string]$Path) {
+    return @([System.IO.File]::ReadAllLines($Path, $script:CsUtf8) | Where-Object { $_.Trim() -ne "" })
+}
+
+function Get-CsVaultKey {
+    $p = (Get-CsPaths).Key
+    if (-not (Test-Path -LiteralPath $p)) { return @{ Key = $null; Status = "absent" } }
+    try {
+        $txt = [System.IO.File]::ReadAllText($p, $script:CsUtf8).Trim()
+        if (-not $txt) { return @{ Key = $null; Status = "absent" } }
+        return @{ Key = $script:CsUtf8.GetBytes($txt); Status = "ok" }
+    } catch {
+        return @{ Key = $null; Status = "denied" }   # access denied (method exceptions arrive wrapped)
+    }
+}
+
+function Get-ChainDigest([string]$Line, [byte[]]$Key) {
+    $bytes = $script:CsUtf8.GetBytes($Line + "`n")
+    if ($Key) { $alg = New-Object System.Security.Cryptography.HMACSHA256 -ArgumentList (,$Key) }
+    else { $alg = [System.Security.Cryptography.SHA256]::Create() }
+    try { return (-join ($alg.ComputeHash($bytes) | ForEach-Object { $_.ToString("x2") })) }
+    finally { $alg.Dispose() }
+}
+
+function Get-Sha256Hex([string]$Text) { return Get-ChainDigest ($Text.TrimEnd("`n")) $null }
+
+# ------------------------------------------------------------------ IoCs & containment
+
 function Extract-IoCs([string]$RawText) {
-    $ips = @()
-    foreach ($m in [regex]::Matches($RawText, '\b(?:\d{1,3}\.){3}\d{1,3}\b')) {
-        try {
-            $ipObj = [System.Net.IPAddress]::Parse($m.Value)
-            if (-not [System.Net.IPAddress]::IsLoopback($ipObj) -and ($ips -notcontains $m.Value)) { $ips += $m.Value }
-        } catch {}
+    $ips = New-Object System.Collections.Generic.List[string]
+    $cands = @([regex]::Matches([string]$RawText, '\b(?:\d{1,3}\.){3}\d{1,3}\b') | ForEach-Object { $_.Value })
+    $cands += @([regex]::Matches([string]$RawText, '(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])') |
+        ForEach-Object { $_.Value } | Where-Object { $_.Contains("::") -or ($_.Split(":").Count -eq 8) })
+    foreach ($c in $cands) {
+        $ip = $null
+        if ([System.Net.IPAddress]::TryParse($c, [ref]$ip) -and -not [System.Net.IPAddress]::IsLoopback($ip) -and
+            -not $ip.Equals([System.Net.IPAddress]::Any) -and -not $ip.Equals([System.Net.IPAddress]::IPv6Any)) {
+            $s = $ip.ToString()
+            if (-not $ips.Contains($s)) { $ips.Add($s) }
+        }
     }
-    $users = @()
-    foreach ($m in [regex]::Matches($RawText, '(?:Account Name:|TargetUserName:|user=)\s*([a-zA-Z0-9._-]+)')) {
+    $users = New-Object System.Collections.Generic.List[string]
+    foreach ($m in [regex]::Matches([string]$RawText, '(?:Account Name:|TargetUserName:|user=|for invalid user |for )\s*([a-zA-Z0-9._$-]+)')) {
         $u = $m.Groups[1].Value
-        if ($u -and ($users -notcontains $u)) { $users += $u }
+        if ($u -and $u -ne "-" -and -not $u.EndsWith('$') -and -not $users.Contains($u)) { $users.Add($u) }
     }
-    return @{ IPs = $ips; Users = $users }
+    return @{ IPs = @($ips); Users = @($users) }
 }
 
 function Test-SafePublicIP([string]$IpStr) {
-    try {
-        $ip = [System.Net.IPAddress]::Parse($IpStr.Trim())
-        if ([System.Net.IPAddress]::IsLoopback($ip)) { return $false }
-        $b = $ip.GetAddressBytes()
-        if ($b.Length -eq 4) {
-            if ($b[0] -eq 10 -or $b[0] -eq 127 -or $b[0] -eq 0 -or $b[0] -ge 224) { return $false }
-            if ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) { return $false }
-            if ($b[0] -eq 192 -and $b[1] -eq 168) { return $false }
-            if ($b[0] -eq 169 -and $b[1] -eq 254) { return $false }
-        }
+    $s = ([string]$IpStr).Trim()
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($s, [ref]$ip)) { return $false }
+    if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $s -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { return $false }
+    if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 -and $ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
+    $b = $ip.GetAddressBytes()
+    if ($b.Length -eq 4) {
+        if ($b[0] -eq 0 -or $b[0] -eq 10 -or $b[0] -eq 127 -or $b[0] -ge 224) { return $false }
+        if ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127) { return $false }   # CGNAT 100.64/10
+        if ($b[0] -eq 169 -and $b[1] -eq 254) { return $false }
+        if ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) { return $false }
+        if ($b[0] -eq 192 -and $b[1] -eq 168) { return $false }
+        if ($b[0] -eq 192 -and $b[1] -eq 0 -and ($b[2] -eq 0 -or $b[2] -eq 2)) { return $false }
+        if ($b[0] -eq 198 -and ($b[1] -eq 18 -or $b[1] -eq 19)) { return $false }
+        if ($b[0] -eq 198 -and $b[1] -eq 51 -and $b[2] -eq 100) { return $false }
+        if ($b[0] -eq 203 -and $b[1] -eq 0 -and $b[2] -eq 113) { return $false }
         return $true
-    } catch { return $false }
+    }
+    if ($ip.IsIPv6LinkLocal -or $ip.IsIPv6SiteLocal -or $ip.IsIPv6Multicast) { return $false }
+    if (($b[0] -band 0xFE) -eq 0xFC) { return $false }                                  # ULA fc00::/7
+    if ($b[0] -eq 0x20 -and $b[1] -eq 0x01 -and $b[2] -eq 0x0d -and $b[3] -eq 0xb8) { return $false }  # 2001:db8::/32
+    return (($b[0] -band 0xE0) -eq 0x20)                                                # global unicast 2000::/3
+}
+
+function Test-CsAdmin {
+    $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    return (New-Object System.Security.Principal.WindowsPrincipal $id).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
 function Block-AttackerIP([string]$IpStr) {
     if (-not (Test-SafePublicIP $IpStr)) {
-        return "Safety Guardrail: Refused to block non-public/internal IP ($IpStr)."
+        return @{ Ok = $false; Message = "Safety guardrail: refused to block a non-public or invalid address ($(Sanitize-Field $IpStr 64))." }
     }
+    $ip = ([System.Net.IPAddress]::Parse($IpStr.Trim())).ToString()
+    if (-not (Test-CsAdmin)) { return @{ Ok = $false; Message = "Containment needs an elevated PowerShell (Run as Administrator)." } }
     try {
-        New-NetFirewallRule -DisplayName "CyberShield-DFIR-Block-$IpStr" -Direction Inbound -RemoteAddress $IpStr -Action Block -ErrorAction Stop | Out-Null
-        Write-TamperEvidentLog 7.0 "CONTAINED" "T1046/MITIGATED" "Active Firewall Containment Applied: Blocked IP $IpStr"
-        return "IP $IpStr blocked in Windows Defender Firewall and sealed in audit vault."
-    } catch {
-        return "Firewall containment requires Administrator privileges: $_"
+        foreach ($dir in "Inbound", "Outbound") {
+            New-NetFirewallRule -DisplayName "CyberShield-DFIR-Block-$ip-$dir" -Group "CyberShield DFIR" -Direction $dir `
+                -RemoteAddress $ip -Action Block -ErrorAction Stop | Out-Null
+        }
+    } catch { return @{ Ok = $false; Message = "Containment failed: $_" } }
+    Write-TamperEvidentLog 7.0 "CONTAINED" "M1037 Filter Network Traffic" "Firewall containment applied: blocked $ip (inbound and outbound)" | Out-Null
+    return @{ Ok = $true; Message = "$ip blocked in Windows Defender Firewall (group 'CyberShield DFIR') and recorded in the audit vault." }
+}
+
+# ------------------------------------------------------------------ tamper-evident vault
+
+function Invoke-CsLocked([scriptblock]$Action) {
+    $mtx = $null
+    try { $mtx = New-Object System.Threading.Mutex($false, "Global\CyberShieldDfirVault") }
+    catch { $mtx = New-Object System.Threading.Mutex($false, "CyberShieldDfirVault") }
+    $held = $false
+    try {
+        try { $held = $mtx.WaitOne(15000) }
+        catch {
+            $inner = $_.Exception
+            while ($inner -and -not ($inner -is [System.Threading.AbandonedMutexException])) { $inner = $inner.InnerException }
+            if ($inner) { $held = $true } else { throw }
+        }
+        if (-not $held) { throw "Timed out waiting for the vault lock." }
+        return (& $Action)
+    } finally {
+        if ($held) { $mtx.ReleaseMutex() }
+        $mtx.Dispose()
     }
 }
 
-function Write-TamperEvidentLog([double]$Cvss, [string]$Severity, [string]$Mitre, [string]$Title) {
-    New-Item -ItemType Directory -Force -Path $VaultDir | Out-Null
-    $prev = "0" * 64
-    if (Test-Path $VaultLog) {
-        $lines = Get-Content $VaultLog -Encoding UTF8 | Where-Object { $_.Trim() -ne "" }
-        if ($lines.Count -gt 0) { $prev = Get-Sha256Hex ($lines[-1] + "`n") }
-    }
-    $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+function Write-CsHead([string]$Path, [int]$Count, [string]$Digest, [string]$Ts) {
+    $tmp = "$Path.tmp"
+    [System.IO.File]::WriteAllText($tmp, (@{ count = $Count; last_digest = $Digest; updated = $Ts } | ConvertTo-Json -Compress), $script:CsUtf8)
+    if (Test-Path -LiteralPath $Path) { [System.IO.File]::Replace($tmp, $Path, $null) } else { [System.IO.File]::Move($tmp, $Path) }
+}
+
+function Read-CsHead([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $null }
+    try {
+        $h = [System.IO.File]::ReadAllText($Path, $script:CsUtf8) | ConvertFrom-Json
+        return @{ Count = [int]$h.count; Last = [string]$h.last_digest }
+    } catch { return $null }
+}
+
+function Write-TamperEvidentLog([double]$Cvss, [string]$Severity, [string]$Mitre, [string]$Title, [hashtable]$Alert = $null) {
+    $p = Get-CsPaths
+    New-Item -ItemType Directory -Force -Path $p.Dir | Out-Null
+    $k = Get-CsVaultKey
+    if ($k.Status -eq "denied") { throw "The vault key is readable by Administrators/SYSTEM only." }
+    $ts = Get-UtcStamp
     $h = Sanitize-Field $env:COMPUTERNAME 64
     $s = Sanitize-Field $Severity 24; $m = Sanitize-Field $Mitre 48; $t = Sanitize-Field $Title 180
-    $entry = "[$ts] [HOST:$h] [CVSS:$($Cvss.ToString('0.0'))] [$s] [$m] $t | PREV_HASH:$prev"
-    Add-Content -Path $VaultLog -Value $entry -Encoding UTF8
-    $jsonLine = (@{ timestamp=$ts; host=$h; cvss=$Cvss; severity=$s; mitre=$m; title=$t; prev_hash=$prev } | ConvertTo-Json -Compress)
-    Add-Content -Path $SiemLog -Value $jsonLine -Encoding UTF8
+    $cv = $Cvss.ToString("0.0", [System.Globalization.CultureInfo]::InvariantCulture)
+
+    $res = Invoke-CsLocked {
+        $lines = @()
+        if (Test-Path -LiteralPath $p.Log) { $lines = @(Read-CsLines $p.Log) }
+        $prev = if ($lines.Count -gt 0) { Get-ChainDigest $lines[-1] $k.Key } else { $script:CsGenesis }
+        $entry = "[$ts] [HOST:$h] [CVSS:$cv] [$s] [$m] $t | PREV_HASH:$prev"
+        [System.IO.File]::AppendAllText($p.Log, "$entry`n", $script:CsUtf8)
+        $digest = Get-ChainDigest $entry $k.Key
+        Write-CsHead $p.Head ($lines.Count + 1) $digest $ts
+        return @{ Entry = $entry; Prev = $prev; Digest = $digest }
+    }
+
+    $json = [ordered]@{ timestamp = $ts; host = $h; cvss = $Cvss; severity = $s; mitre = $m; title = $t; prev_hash = $res.Prev; entry_digest = $res.Digest }
+    try { [System.IO.File]::AppendAllText($p.Siem, (($json | ConvertTo-Json -Compress) + "`n"), $script:CsUtf8) } catch { Write-Warning "SIEM export failed: $_" }
+    if ($Alert) {
+        $q = [ordered]@{}
+        foreach ($key in $Alert.Keys) { $v = $Alert[$key]; if ($v -is [string] -or $v -is [ValueType]) { $q[$key] = $v } }
+        $q.timestamp = $ts; $q.host = $h; $q.entry_digest = $res.Digest
+        try { [System.IO.File]::AppendAllText($p.Alerts, (($q | ConvertTo-Json -Compress) + "`n"), $script:CsUtf8) } catch { Write-Warning "Alert queue write failed: $_" }
+    }
+    $cfg = Get-CsConfig
+    if ($cfg.net_log_dir) {
+        try { [System.IO.File]::AppendAllText((Join-Path $cfg.net_log_dir "cybershield-$h-audit.log"), "$($res.Entry)`n", $script:CsUtf8) }
+        catch { Write-Warning "Remote mirror write failed: $_" }
+    }
+    return $res.Entry
+}
+
+function Test-CsVault {
+    # Returns @{ Code = 0 intact | 2 tampering | 3 cannot verify; Message }
+    $p = Get-CsPaths
+    $k = Get-CsVaultKey
+    if ($k.Status -eq "denied") { return @{ Code = 3; Message = "[UNVERIFIED] The vault key is readable by Administrators only. Run elevated." } }
+    $head = Read-CsHead $p.Head
+    if (-not (Test-Path -LiteralPath $p.Log)) {
+        if ($head -and $head.Count -gt 0) { return @{ Code = 2; Message = "[TAMPER] Audit log is missing but the head records $($head.Count) entries." } }
+        return @{ Code = 0; Message = "[OK] Vault is empty and ready." }
+    }
+    try { $lines = @(Read-CsLines $p.Log) } catch { return @{ Code = 3; Message = "[UNVERIFIED] No read access to the audit log. Run elevated." } }
+    $expected = $script:CsGenesis; $idx = 0
+    foreach ($line in $lines) {
+        $idx++
+        if ($line -notmatch ' \| PREV_HASH:([a-f0-9]{64})$') { return @{ Code = 2; Message = "[TAMPER] Missing chain value at line $idx." } }
+        if ($Matches[1] -ne $expected) { return @{ Code = 2; Message = "[TAMPER] Broken chain at line $idx." } }
+        $expected = Get-ChainDigest $line $k.Key
+    }
+    if ($lines.Count -gt 0 -or $head) {
+        if (-not $head) { return @{ Code = 2; Message = "[TAMPER] Head file missing or unreadable: removal of the newest entries cannot be ruled out." } }
+        if ($head.Count -ne $lines.Count -or $head.Last -ne $expected) {
+            return @{ Code = 2; Message = "[TAMPER] The log has $($lines.Count) entries but the head records $($head.Count): entries were removed or written outside CyberShield." }
+        }
+    }
+    $note = ""
+    $cfg = Get-CsConfig
+    if ($cfg.net_log_dir) {
+        $mp = Join-Path $cfg.net_log_dir "cybershield-$(Sanitize-Field $env:COMPUTERNAME 64)-audit.log"
+        try {
+            $remote = @(Read-CsLines $mp)
+            $local = New-Object System.Collections.Generic.HashSet[string] (,[string[]]$lines)
+            $i = 0
+            foreach ($r in $remote) { $i++; if (-not $local.Contains($r)) { return @{ Code = 2; Message = "[TAMPER] Remote mirror line $i is missing from the local vault." } } }
+            $note = " Remote mirror cross-checked ($($remote.Count) entries)."
+        } catch { $note = " Remote mirror not reachable: cross-check skipped." }
+    }
+    $mode = if ($k.Key) { "HMAC-SHA256" } else { "plain SHA-256, no key: anyone with write access could rebuild the chain" }
+    return @{ Code = 0; Message = "[VERIFIED] All $($lines.Count) audit entries intact ($mode).$note" }
 }
 
 function Verify-AuditVault {
-    if (-not (Test-Path $VaultLog)) { Write-Host "[OK] Vault empty."; return 0 }
-    $lines = Get-Content $VaultLog -Encoding UTF8 | Where-Object { $_.Trim() -ne "" }
-    $expected = "0" * 64; $idx = 0
-    foreach ($line in $lines) {
-        $idx++
-        if ($line -notmatch ' \| PREV_HASH:([a-f0-9]{64})$') { Write-Host "[TAMPER] Missing hash at line $idx"; return 2 }
-        if ($Matches[1] -ne $expected) { Write-Host "[TAMPER] Broken SHA-256 chain at line $idx"; return 2 }
-        $expected = Get-Sha256Hex ($line + "`n")
-    }
-    Write-Host "[VERIFIED] All $idx Windows audit entries intact. SHA-256 chain unbroken."
-    return 0
+    $r = Test-CsVault
+    Write-Host $r.Message
+    return $r.Code
 }
 
-function Export-ForensicBrief([string]$Mode, [hashtable]$Alert) {
-    $tsId   = (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss-fffZ")
-    $utcNow = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss UTC")
-    $baseEv = Join-Path ([Environment]::GetFolderPath("Desktop")) "evidence"
-    $outDir = Join-Path $baseEv "Relatorios-SOC"
-    $caseId = "CASE-win-$tsId"
-    $caseDir = Join-Path $baseEv $caseId
-    $master = Join-Path $caseDir "01_IMMUTABLE_MASTER"
-    $work   = Join-Path $caseDir "02_WORKING_COPY"
-    New-Item -ItemType Directory -Force -Path $outDir, $master, $work | Out-Null
-    Get-NetTCPConnection -ErrorAction SilentlyContinue | Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess | Out-File "$master\volatile_network.txt" -Encoding UTF8
-    Get-Process | Select-Object Id,ProcessName,Path | Out-File "$master\volatile_processes.txt" -Encoding UTF8
-    $hashes = @()
-    foreach ($f in Get-ChildItem $master -File) {
-        $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
-        $hashes += "$h  $($f.Name)"
-        Copy-Item $f.FullName -Destination (Join-Path $work $f.Name) -Force
-        $f.IsReadOnly = $true
+# ------------------------------------------------------------------ detection
+
+function Get-CsRules {
+    $p = Get-CsPaths
+    $src = if (Test-Path -LiteralPath $p.Rules) { $p.Rules } elseif (Test-Path -LiteralPath $script:CsRepoRules) { $script:CsRepoRules } else { $null }
+    if (-not $src) { Write-Warning "No detection rules found; nothing will be detected."; return @() }
+    return @([System.IO.File]::ReadAllText($src, $script:CsUtf8) | ConvertFrom-Json | Where-Object { $_.platform -eq "windows" })
+}
+
+function Test-CsRuleKeywords($Rule, [string]$Message) {
+    # Optional keyword filters on the rendered event message (case-sensitive, like the Linux engine).
+    foreach ($k in @($Rule.keywords_all)) { if ($k -and -not $Message.Contains([string]$k)) { return $false } }
+    $any = @($Rule.keywords_any | Where-Object { $_ })
+    if ($any.Count -gt 0 -and -not ($any | Where-Object { $Message.Contains([string]$_) })) { return $false }
+    foreach ($k in @($Rule.keywords_none)) { if ($k -and $Message.Contains([string]$k)) { return $false } }
+    return $true
+}
+
+function ConvertTo-CsAlert($Rule, [string]$Message, [string]$Source = "Security") {
+    $cwe = if ($Rule.cwe) { $Rule.cwe } else { $Rule.cve }
+    return @{
+        id = [string]$Rule.id; title = [string]$Rule.title; cvss = [double]$Rule.cvss; severity = [string]$Rule.severity
+        sla = [string]$Rule.sla; tactic = [string]$Rule.tactic; mitre = [string]$Rule.mitre; cwe = [string]$cwe
+        compliance = [string]$Rule.compliance; event_id = [int]$Rule.event_id; source = $Source
+        details = (Sanitize-Field $Message 240); threshold = $Rule.threshold; suppress_sec = $Rule.suppress_sec
     }
-    $coc = "UTC SEALING TIMESTAMP: $utcNow`r`n" + ($hashes -join "`r`n")
-    Set-Content -Path "$master\CHAIN-OF-CUSTODY.sha256" -Value $coc -Encoding UTF8
+}
+
+function Submit-CsCorrelation([hashtable]$Alert, [datetime]$Now = (Get-Date)) {
+    $thr = $Alert.threshold
+    $count = if ($thr -and $thr.count) { [int]$thr.count } else { 1 }
+    $window = if ($thr -and $thr.window_sec) { [double]$thr.window_sec } else { 60 }
+    $iocs = Extract-IoCs $Alert.details
+    $group = "*"
+    if ($thr -and $thr.group_by -eq "ip") { $group = if ($iocs.IPs.Count) { $iocs.IPs[0] } else { "-" } }
+    if ($thr -and $thr.group_by -eq "user") { $group = if ($iocs.Users.Count) { $iocs.Users[0] } else { "-" } }
+    $key = "$($Alert.id)|$group"
+    if ($count -gt 1) {
+        if (-not $script:CsWindows.ContainsKey($key)) { $script:CsWindows[$key] = New-Object System.Collections.Generic.List[datetime] }
+        $q = $script:CsWindows[$key]
+        $q.Add($Now)
+        $expired = { param($t) ($Now - $t).TotalSeconds -gt $window }.GetNewClosure()
+        $q.RemoveAll([Predicate[datetime]]$expired) | Out-Null
+        if ($q.Count -lt $count) { return $null }
+        $q.Clear()
+        $Alert = $Alert.Clone()
+        $Alert.occurrences = $count
+        $Alert.details = Sanitize-Field "$count events within $([int]$window)s (group: $group). Last: $($Alert.details)" 240
+    }
+    $sup = if ($Alert.suppress_sec) { [double]$Alert.suppress_sec } else { 0 }
+    if ($sup -gt 0) {
+        if ($script:CsLastFire.ContainsKey($key) -and ($Now - $script:CsLastFire[$key]).TotalSeconds -lt $sup) { return $null }
+        $script:CsLastFire[$key] = $Now
+    }
+    return $Alert
+}
+
+function Invoke-CsProcessAlert($Cfg, [hashtable]$Alert) {
+    $queue = ([double]$Alert.cvss -ge [double]$Cfg.min_cvss)
+    $q = if ($queue) { $Alert } else { $null }
+    Write-TamperEvidentLog ([double]$Alert.cvss) $Alert.severity $Alert.mitre $Alert.title $q | Out-Null
+}
+
+function Invoke-CsMonitor {
+    $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date
+    $newest = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
+    $lastId = if ($newest) { [long]$newest.RecordId } else { 0 }
+    Write-Host "[cybershield] monitor $script:CsVersion started at record $lastId with $($rules.Count) rules."
+    while ($true) {
+        try {
+            if (((Get-Date) - $loaded).TotalSeconds -ge 30) { $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date }
+            $ids = @($rules | Where-Object { $_.event_id } | ForEach-Object { [int]$_.event_id } | Select-Object -Unique)
+            $newest = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
+            if ($newest -and [long]$newest.RecordId -lt $lastId) { $lastId = 0 }   # log was cleared and numbering restarted
+            if ($ids.Count -gt 0) {
+                $idFilter = ($ids | ForEach-Object { "EventID=$_" }) -join " or "
+                $xp = "*[System[($idFilter) and EventRecordID>$lastId]]"
+                $evts = @(Get-WinEvent -LogName Security -FilterXPath $xp -ErrorAction SilentlyContinue | Sort-Object RecordId)
+                foreach ($e in $evts) {
+                    if ([long]$e.RecordId -gt $lastId) { $lastId = [long]$e.RecordId }
+                    $msg = [string]$e.Message
+                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg) } | Select-Object -First 1
+                    if (-not $rule) { continue }
+                    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule $msg "Security/$($e.Id)")
+                    if ($al) { Invoke-CsProcessAlert $cfg $al }
+                }
+            }
+        } catch { Write-Warning "[cybershield] loop error: $_" }
+        Start-Sleep -Seconds 4
+    }
+}
+
+function Get-CsAlerts([int]$Count = 10) {
+    $p = (Get-CsPaths).Alerts
+    if (-not (Test-Path -LiteralPath $p)) { return @() }
+    $lines = @(Read-CsLines $p)
+    $take = [Math]::Min([Math]::Max($Count, 1), $lines.Count)
+    $out = @()
+    for ($i = $lines.Count - 1; $i -ge $lines.Count - $take; $i--) {
+        try {
+            $o = $lines[$i] | ConvertFrom-Json
+            $h = @{}; foreach ($prop in $o.PSObject.Properties) { $h[$prop.Name] = $prop.Value }
+            $out += , $h
+        } catch {}
+    }
+    return $out
+}
+
+# ------------------------------------------------------------------ evidence & reports
+
+function Get-CsEvidenceBase($Cfg) {
+    if ($env:CYBERSHIELD_EVIDENCE_DIR) { return $env:CYBERSHIELD_EVIDENCE_DIR }
+    if ($Cfg -and $Cfg.evidence_dir) { return [string]$Cfg.evidence_dir }
+    return (Join-Path ([Environment]::GetFolderPath("Desktop")) "evidence")
+}
+
+function Save-CsVolatile([string]$Master) {
+    $ErrorActionPreference = "Continue"   # partial output is better than none during live response
+    Get-NetTCPConnection -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess |
+        Format-Table -AutoSize | Out-String -Width 300 | Set-Content -LiteralPath (Join-Path $Master "volatile_network.txt") -Encoding UTF8
+    Get-Process | Select-Object Id, ProcessName, Path | Format-Table -AutoSize | Out-String -Width 300 |
+        Set-Content -LiteralPath (Join-Path $Master "volatile_processes.txt") -Encoding UTF8
+    $sessions = "quser unavailable"
+    try { $sessions = (& quser 2>&1 | Out-String) } catch { $sessions = "quser unavailable: $_" }
+    Set-Content -LiteralPath (Join-Path $Master "volatile_sessions.txt") -Value $sessions -Encoding UTF8
+}
+
+function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir = "") {
+    # Mode: incident | volatile | custody. Returns the HTML report path.
+    $cfg = Get-CsConfig
+    $tsId = Get-UtcStamp "yyyyMMdd-HHmmss-fffZ"; $utcNow = Get-UtcStamp "yyyy-MM-dd HH:mm:ss UTC"
+    $base = if ($BaseDir) { $BaseDir } else { Get-CsEvidenceBase $cfg }
+    $ruleId = ([string]$Alert.id) -replace '[^A-Za-z0-9-]', ''
+    if (-not $ruleId) { $ruleId = "manual" }
+    $caseId = "CASE-$ruleId-$tsId"
+    $outDir = Join-Path $base "Relatorios-SOC"; $caseDir = Join-Path $base $caseId
+    $master = Join-Path $caseDir "01_IMMUTABLE_MASTER"; $work = Join-Path $caseDir "02_WORKING_COPY"
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $iocs = Extract-IoCs $Alert.details
+    $vault = (Test-CsVault).Message
+    $rows = [ordered]@{
+        "Case ID" = $caseId
+        "Rule" = "$($Alert.id) — $($Alert.title)"
+        "Severity score" = "$($Alert.cvss)/10 [$($Alert.severity)] (rule-assigned, CVSS scale; not a CVSS assessment)"
+        "MITRE ATT&CK" = "$($Alert.tactic) | $($Alert.mitre)"
+        "Weakness (CWE)" = $Alert.cwe
+        "Compliance reference" = $Alert.compliance
+        "Source IPs / users" = "$(($iocs.IPs) -join ', ') / $(($iocs.Users) -join ', ')"
+        "Host / analyst" = "$env:COMPUTERNAME | $env:USERNAME"
+        "Audit vault" = $vault
+    }
+    $body = ""
+    if ($Mode -eq "volatile" -or $Mode -eq "custody") {
+        New-Item -ItemType Directory -Force -Path $master, $work | Out-Null
+        Save-CsVolatile $master
+        $body += "<h3>Volatile state (RFC 3227)</h3><p>Network connections, processes and sessions saved to <code>$(ConvertTo-HtmlSafe $master)</code>. Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem).</p>"
+    }
+    if ($Mode -eq "custody") {
+        $manifest = @(); $verif = @()
+        foreach ($f in Get-ChildItem -LiteralPath $master -File) {
+            $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLower()
+            $dst = Join-Path $work $f.Name
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+            $ok = ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLower() -eq $h)
+            $verif += "$($f.Name): $(if ($ok) { 'OK' } else { 'MISMATCH' }) (working copy re-hashed)"
+            $f.IsReadOnly = $true
+            $manifest += "$h  $($f.Name)"
+        }
+        $manPath = Join-Path $master "CHAIN-OF-CUSTODY.sha256"
+        [System.IO.File]::WriteAllText($manPath, (($manifest -join "`n") + "`n"), $script:CsUtf8)
+        $manHash = (Get-FileHash -LiteralPath $manPath -Algorithm SHA256).Hash.ToLower()
+        (Get-Item -LiteralPath $manPath).IsReadOnly = $true
+        [System.IO.File]::WriteAllText((Join-Path $caseDir "CHAIN-OF-CUSTODY.txt"),
+            "Case: $caseId`nSealed (UTC): $utcNow`nCustodian: $env:USERNAME @ $env:COMPUTERNAME`nManifest SHA-256: $manHash`n", $script:CsUtf8)
+        $rows["Manifest SHA-256"] = $manHash
+        $body += "<h3>Chain of custody (ISO/IEC 27037)</h3><p>Master files hashed (SHA-256, sha256sum format), copied to the working folder, re-hashed and marked read-only (the read-only attribute can be removed by the owner; it is not immutability).</p><pre>$(ConvertTo-HtmlSafe (($manifest + '' + $verif) -join "`n"))</pre>"
+        $body += "<table><tr><th>Released by</th><th>Received by</th><th>Date / time (UTC)</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></table>"
+    }
+    if ($Mode -eq "incident") {
+        $tip = @($iocs.IPs | Where-Object { Test-SafePublicIP $_ }) | Select-Object -First 1
+        $rec = if ($tip) { "cybershield_win.ps1 -Block $tip   (elevated)" } else { "Review the account (Get-LocalUser, net user) and reset the password if the activity was not authorised." }
+        $body += "<h3>Analysis & containment (NIST SP 800-61)</h3><pre>STEP 1  qwinsta; Get-NetTCPConnection -State Established`nSTEP 2  Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625} -MaxEvents 20`nSTEP 3  $(ConvertTo-HtmlSafe $rec)`n`nEvent: $(ConvertTo-HtmlSafe $Alert.details)</pre>"
+    }
+    $tr = ($rows.GetEnumerator() | ForEach-Object { "<tr><td><b>$(ConvertTo-HtmlSafe $_.Key)</b></td><td>$(ConvertTo-HtmlSafe $_.Value)</td></tr>" }) -join ""
+    $title = @{ incident = "SECURITY INCIDENT REPORT"; volatile = "VOLATILE STATE ACQUISITION REPORT"; custody = "CHAIN OF CUSTODY RECORD" }[$Mode]
+    $html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>$title</title><style>body{font-family:Segoe UI,Arial;font-size:12px;margin:24px}.hdr{background:#0f172a;color:#fff;padding:12px;display:flex;justify-content:space-between}table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#0f172a;color:#fff;padding:5px;text-align:left}td{border:1px solid #cbd5e1;padding:5px;vertical-align:top}pre{background:#f1f5f9;border:1px solid #cbd5e1;padding:8px;white-space:pre-wrap}</style></head><body>" +
+            "<div class='hdr'><div><b>CYBERSHIELD DFIR v$script:CsVersion — $title</b><br><small>Educational & lab edition | MIT License, no warranties</small></div><div style='color:#fbbf24'><b>$(ConvertTo-HtmlSafe $cfg.tlp)</b><br><small>$utcNow</small></div></div>" +
+            "<h3>Case metadata</h3><table><tr><th>Parameter</th><th>Record</th></tr>$tr</table>$body" +
+            "<h3>Sign-off</h3><table><tr><th>Lead analyst: $(ConvertTo-HtmlSafe $env:USERNAME)</th><th>Reviewer</th></tr><tr><td>Signature: _______________________</td><td>Name / date (UTC): ___________________</td></tr></table></body></html>"
     $htmlPath = Join-Path $outDir "$($Mode.ToUpper())-$tsId.html"
-    $html = "<!DOCTYPE html><html><head><meta charset='utf-8'><style>body{font-family:Segoe UI,Arial;font-size:11px;margin:24px}.hdr{background:#0f172a;color:#fff;padding:12px;display:flex;justify-content:space-between}table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#0f172a;color:#fff;padding:5px;text-align:left}td{border:1px solid #cbd5e1;padding:5px}pre{background:#f1f5f9;border:1px solid #cbd5e1;padding:8px}</style></head><body><div class='hdr'><div><b>CYBERSHIELD DFIR v4.0 — WINDOWS FORENSIC BRIEF</b><br><small>ISO/IEC 27037 | RFC 3227 | NIST SP 800-61</small></div><div style='color:#fbbf24'><b>TLP:AMBER+STRICT</b><br><small>$utcNow</small></div></div><h3>1. Case Metadata ($caseId)</h3><table><tr><th>Parameter</th><th>Record</th></tr><tr><td>Alert &amp; CVSS</td><td>$($Alert.title) — CVSS v3.1 $($Alert.cvss)/10 [$($Alert.severity)]</td></tr><tr><td>MITRE / CVE</td><td>$($Alert.tactic) | $($Alert.mitre) | $($Alert.cve)</td></tr><tr><td>Compliance &amp; GRC</td><td>$($Alert.compliance)</td></tr><tr><td>Host / Analyst</td><td>$env:COMPUTERNAME | $env:USERNAME</td></tr></table><h3>2. SHA-256 Chain of Custody (ISO/IEC 27037)</h3><pre>$coc`r`nLocked Vault: $master</pre><h3>3. Sign-Off</h3><table><tr><th>Lead Analyst: $env:USERNAME</th><th>Governance: ISO/IEC 27037 / RFC 3227</th></tr><tr><td>Signature: _______________________</td><td>Reviewer / UTC: ___________________</td></tr></table></body></html>"
-    Set-Content -Path $htmlPath -Value $html -Encoding UTF8
+    [System.IO.File]::WriteAllText($htmlPath, $html, $script:CsUtf8)
     return $htmlPath
 }
 
-function Show-TriageConsole([hashtable]$Alert, [string]$Lang = "EN") {
-    $isPt = ($Lang -eq "PT"); $iocs = Extract-IoCs ($Alert.details)
-    $tip = if ($iocs.IPs.Count -gt 0) { $iocs.IPs[0] } else { "<IP>" }
-    $evBase = "~\Desktop\evidence\CASE-win-$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmssZ'))"
+# ------------------------------------------------------------------ triage console (WPF)
+
+function Show-TriageConsole([hashtable]$Alert, $Cfg) {
+    $isPt = ($Cfg.lang -eq "PT"); $iocs = Extract-IoCs $Alert.details
+    $tip = @($iocs.IPs | Where-Object { Test-SafePublicIP $_ }) | Select-Object -First 1
     try {
         Add-Type -AssemblyName PresentationFramework
-        $s = [char]47
-        $ns = "http:$s$s" + "schemas.micro" + "soft.com$s" + "winfx$s" + "2006$s" + "xaml$s" + "presentation"
         [xml]$xaml = @"
-<Window xmlns="$ns" Title="CyberShield DFIR v4.0" Height="620" Width="900" Background="#16181d" Foreground="#e6edf3" WindowStartupLocation="CenterScreen">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="CyberShield DFIR" Height="640" Width="920" Background="#16181d" Foreground="#e6edf3" WindowStartupLocation="CenterScreen">
   <Grid Margin="12">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border Grid.Row="0" Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="10" Margin="0,0,0,8">
       <DockPanel><TextBlock Name="LblTop" FontWeight="Bold"/><Border Background="#2563eb" Padding="8,2" HorizontalAlignment="Right"><TextBlock Name="LblSev" FontWeight="Bold" Foreground="White"/></Border></DockPanel>
     </Border>
-    <TabControl Grid.Row="1" Background="#16181d" BorderBrush="#2f343f">
-      <TabItem Name="Tab1" Header="1. Summary"><StackPanel Margin="8">
+    <TabControl Name="Tabs" Grid.Row="1" Background="#16181d" BorderBrush="#2f343f">
+      <TabItem Name="Tab1"><StackPanel Margin="8">
         <Border Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="10" Margin="0,0,0,8"><TextBlock Name="TxtMeta" FontFamily="Consolas" FontSize="11" Foreground="#e6edf3" TextWrapping="Wrap"/></Border>
         <TextBlock Name="LblS1" FontWeight="Bold"/><TextBox Name="BoxS1" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="6" Margin="0,2,0,8"/>
         <TextBlock Name="LblS2" FontWeight="Bold"/><TextBox Name="BoxS2" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="6" Margin="0,2,0,8"/>
         <TextBlock Name="LblS3" FontWeight="Bold"/><TextBox Name="BoxS3" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="6" Margin="0,2,0,0"/>
       </StackPanel></TabItem>
-      <TabItem Name="Tab2" Header="2. RAM"><StackPanel Margin="8"><TextBox Name="BoxRam" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="220"/></StackPanel></TabItem>
-      <TabItem Name="Tab3" Header="3. Custody"><StackPanel Margin="8"><TextBox Name="BoxCus" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="220"/></StackPanel></TabItem>
+      <TabItem Name="Tab2"><StackPanel Margin="8"><TextBox Name="BoxRam" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="240" TextWrapping="Wrap"/></StackPanel></TabItem>
+      <TabItem Name="Tab3"><StackPanel Margin="8"><TextBox Name="BoxCus" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="240" TextWrapping="Wrap"/></StackPanel></TabItem>
     </TabControl>
-    <DockPanel Grid.Row="2" Margin="0,6"><TextBlock Text="EDUCATIONAL &amp; LAB USE ONLY | MIT LICENSE" Foreground="#8b949e" FontSize="10"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><TextBlock Text="Designed with " Foreground="#8b949e" FontSize="10"/><TextBlock Text="♥" Foreground="#388bfd" FontWeight="Bold"/><TextBlock Text=" by jpg.fernandes@gmail.com" Foreground="#8b949e" FontSize="10"/></StackPanel></DockPanel>
-    <Border Grid.Row="3" Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="8"><DockPanel><Button Name="BtnClose" Background="#262b33" Foreground="#e6edf3" Padding="14,4"/><Button Name="BtnExport" Background="#1f6feb" Foreground="White" FontWeight="Bold" Padding="14,4" HorizontalAlignment="Right"/></DockPanel></Border>
+    <DockPanel Grid.Row="2" Margin="0,6"><TextBlock Name="LblEdu" Foreground="#8b949e" FontSize="10"/><TextBlock Text="Designed with &#x2665; by jpg.fernandes@gmail.com" Foreground="#8b949e" FontSize="10" HorizontalAlignment="Right"/></DockPanel>
+    <Border Grid.Row="3" Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="8">
+      <DockPanel><Button Name="BtnClose" Background="#262b33" Foreground="#e6edf3" Padding="14,4"/><Button Name="BtnBlock" Background="#b62324" Foreground="White" FontWeight="Bold" Padding="14,4" Margin="8,0,0,0"/><Button Name="BtnExport" Background="#1f6feb" Foreground="White" FontWeight="Bold" Padding="14,4" HorizontalAlignment="Right"/></DockPanel>
+    </Border>
   </Grid>
 </Window>
 "@
         $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
-        $win.Title = if ($isPt) { "CyberShield DFIR v4.0 — Consola SOC & Forense" } else { "CyberShield DFIR v4.0 — SOC & Forensics Console" }
-        $win.FindName("LblTop").Text = if ($isPt) { "CENTRO DE OPERAÇÕES DE SEGURANÇA | CONSOLA DFIR" } else { "SECURITY OPERATIONS CENTER | INCIDENT TRIAGE & DFIR CONSOLE" }
-        $win.FindName("LblSev").Text = "$($Alert.severity) | CVSS $($Alert.cvss)"
-        $win.FindName("Tab1").Header = if ($isPt) { "1. Resumo & Contenção" } else { "1. Summary & Containment" }
-        $win.FindName("Tab2").Header = if ($isPt) { "2. RAM & Estado Volátil" } else { "2. RAM & Volatile State" }
-        $win.FindName("Tab3").Header = if ($isPt) { "3. Cadeia de Custódia" } else { "3. Chain of Custody" }
-        $win.FindName("TxtMeta").Text = "INCIDENT: $($Alert.title)`nCVSS v3.1: $($Alert.cvss)/10 [$($Alert.severity)] | SLA: $($Alert.sla)`nMITRE: $($Alert.tactic) | $($Alert.mitre)`nCVE/CWE: $($Alert.cve)`nGRC: $($Alert.compliance)"
-        $win.FindName("LblS1").Text = if ($isPt) { "PASSO 1 — Verificar sessões e ligações ativas:" } else { "STEP 1 — Check active sessions and network connections:" }
-        $win.FindName("BoxS1").Text = "qwinsta; Get-NetTCPConnection -State Established"
-        $win.FindName("LblS2").Text = if ($isPt) { "PASSO 2 — Contenção imediata na Firewall do Windows:" } else { "STEP 2 — Immediate containment on Windows Defender Firewall:" }
-        $win.FindName("BoxS2").Text = "New-NetFirewallRule -DisplayName 'Block-$tip' -Direction Inbound -RemoteAddress $tip -Action Block"
-        $win.FindName("LblS3").Text = if ($isPt) { "PASSO 3 — Validar integridade do cofre SHA-256:" } else { "STEP 3 — Verify SHA-256 audit vault integrity:" }
-        $win.FindName("BoxS3").Text = "powershell -File C:\ProgramData\CyberShield-Vault\cybershield_win.ps1 -Verify"
-        $win.FindName("BoxRam").Text = "mkdir $evBase\01_IMMUTABLE_MASTER`nGet-NetTCPConnection | Out-File $evBase\01_IMMUTABLE_MASTER\volatile_network.txt`nGet-Process | Out-File $evBase\01_IMMUTABLE_MASTER\volatile_processes.txt"
-        $win.FindName("BoxCus").Text = "Get-FileHash $evBase\01_IMMUTABLE_MASTER\* -Algorithm SHA256 | Out-File $evBase\01_IMMUTABLE_MASTER\CHAIN-OF-CUSTODY.sha256`nattrib +R $evBase\01_IMMUTABLE_MASTER\*"
-        $win.FindName("BtnClose").Content = if ($isPt) { "Fechar" } else { "Close" }
-        $win.FindName("BtnExport").Content = if ($isPt) { "Exportar Relatório Executivo" } else { "Export Executive Brief" }
-        $win.FindName("BtnClose").Add_Click({ $win.Close() })
-        $win.FindName("BtnExport").Add_Click({ Start-Process (Export-ForensicBrief "incident" $Alert) })
+        $f = { param($n) $win.FindName($n) }
+        $win.Title = if ($isPt) { "CyberShield DFIR v$script:CsVersion — Consola SOC & Forense" } else { "CyberShield DFIR v$script:CsVersion — SOC & Forensics Console" }
+        (& $f "LblTop").Text = if ($isPt) { "CENTRO DE OPERAÇÕES DE SEGURANÇA | CONSOLA DFIR" } else { "SECURITY OPERATIONS CENTER | INCIDENT TRIAGE & DFIR CONSOLE" }
+        (& $f "LblSev").Text = "$($Alert.severity) | SCORE $($Alert.cvss)"
+        (& $f "LblEdu").Text = if ($isPt) { "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT" } else { "EDUCATIONAL & LAB USE ONLY | MIT LICENSE" }
+        (& $f "Tab1").Header = if ($isPt) { "1. Resumo & Contenção" } else { "1. Summary & Containment" }
+        (& $f "Tab2").Header = if ($isPt) { "2. Estado Volátil" } else { "2. Volatile State" }
+        (& $f "Tab3").Header = if ($isPt) { "3. Cadeia de Custódia" } else { "3. Chain of Custody" }
+        (& $f "TxtMeta").Text = "RULE: $($Alert.id) — $($Alert.title)`nDETECTED: $($Alert.timestamp) | HOST: $env:COMPUTERNAME`nSCORE: $($Alert.cvss)/10 [$($Alert.severity)] (rule-assigned, CVSS scale) | SLA: $($Alert.sla)`nMITRE: $($Alert.tactic) | $($Alert.mitre)`nCWE: $($Alert.cwe)`nSOURCE: $(($iocs.IPs) -join ', ') | USERS: $(($iocs.Users) -join ', ')`nGRC: $($Alert.compliance)`n`nEVENT: $($Alert.details)"
+        (& $f "LblS1").Text = if ($isPt) { "PASSO 1 — Sessões e ligações ativas:" } else { "STEP 1 — Active sessions and network connections:" }
+        (& $f "BoxS1").Text = "qwinsta; Get-NetTCPConnection -State Established"
+        (& $f "LblS2").Text = if ($isPt) { "PASSO 2 — Contenção na Firewall do Windows (elevado):" } else { "STEP 2 — Containment in Windows Defender Firewall (elevated):" }
+        (& $f "BoxS2").Text = if ($tip) { "New-NetFirewallRule -DisplayName 'CyberShield-DFIR-Block-$tip' -Direction Inbound -RemoteAddress $tip -Action Block" } else { if ($isPt) { "Sem IP público para bloquear: rever a conta afetada (Get-LocalUser)." } else { "No public IP to block: review the affected account (Get-LocalUser)." } }
+        (& $f "LblS3").Text = if ($isPt) { "PASSO 3 — Verificar o cofre de auditoria:" } else { "STEP 3 — Verify the audit vault:" }
+        (& $f "BoxS3").Text = "powershell -ExecutionPolicy Bypass -File `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -Verify"
+        $ev = '$Case = "$HOME\Desktop\evidence\CASE-manual"'
+        (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`""
+        (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`""
+        (& $f "BtnClose").Content = if ($isPt) { "Fechar" } else { "Close" }
+        $btnBlock = & $f "BtnBlock"
+        if ($tip) { $btnBlock.Content = if ($isPt) { "Bloquear $tip" } else { "Block $tip" } } else { $btnBlock.Visibility = "Collapsed" }
+        $btnExport = & $f "BtnExport"; $tabs = & $f "Tabs"
+        $labels = if ($isPt) { @("Exportar Relatório", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar") } else { @("Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export") }
+        $btnExport.Content = $labels[0]
+        $tabs.Add_SelectionChanged({ $btnExport.Content = $labels[$tabs.SelectedIndex] })
+        (& $f "BtnClose").Add_Click({ $win.Close() })
+        $btnBlock.Add_Click({
+            $ans = [System.Windows.MessageBox]::Show("Block all traffic to/from $tip in Windows Defender Firewall?", "CyberShield DFIR", "YesNo", "Warning")
+            if ($ans -eq "Yes") { $r = Block-AttackerIP $tip; [System.Windows.MessageBox]::Show($r.Message, "CyberShield DFIR") | Out-Null }
+        })
+        $btnExport.Add_Click({
+            $mode = @("incident", "volatile", "custody")[$tabs.SelectedIndex]
+            try { $out = Export-ForensicBrief $mode $Alert; Start-Process $out }
+            catch { [System.Windows.MessageBox]::Show("$_", "CyberShield DFIR") | Out-Null }
+        })
         $win.ShowDialog() | Out-Null
-    } catch { Export-ForensicBrief "incident" $Alert | Out-Null }
+    } catch {
+        Write-Warning "Graphical console unavailable ($_); exporting the incident report instead."
+        Export-ForensicBrief "incident" $Alert
+    }
 }
 
+$CsDemoAlert = @{
+    id = "cs-win-4625"; title = "Windows logon failures (demo)"; cvss = 6.5; severity = "MEDIUM"; sla = "15 min"
+    tactic = "TA0006 Credential Access"; mitre = "T1110.001 Password Guessing"; cwe = "CWE-307"
+    compliance = "NIS2 Art. 23 | GDPR Art. 33"; timestamp = ""
+    details = "5 events within 60s (group: 185.220.101.42). Last: An account failed to log on. Account Name: admin Source Network Address: 185.220.101.42"
+}
+
+# ------------------------------------------------------------------ entry point
+
+if ($MyInvocation.InvocationName -eq ".") { return }   # dot-sourced: functions only
+
 if ($Verify) { exit (Verify-AuditVault) }
-if ($Demo) {
-    $d = @{ title="CyberShield DFIR v4.0 Windows Demo"; cvss="8.2"; severity="HIGH"; sla="10 min"; tactic="TA0006"; mitre="T1110.001"; cve="CWE-307"; compliance="NIS2 Art. 23 | GDPR Art. 33"; details="185.220.101.42" }
-    Write-TamperEvidentLog 8.2 "HIGH" "T1110.001" $d.title
-    $rep = Export-ForensicBrief "custody" $d
-    Write-Host "[DEMO OK] Sealed to $rep"; exit 0
-}
-$cfg = if (Test-Path $ConfigPath) { Get-Content $ConfigPath -Raw | ConvertFrom-Json } else { @{ lang="EN"; min_cvss=0.0 } }
-$rules = if (Test-Path $SigmaPath) { Get-Content $SigmaPath -Raw | ConvertFrom-Json | Where-Object { $_.platform -eq "windows" } } else { @() }
-$lastCheck = (Get-Date).AddSeconds(-10)
-while ($true) {
-    $evts = Get-WinEvent -FilterHashtable @{ LogName='Security'; StartTime=$lastCheck } -ErrorAction SilentlyContinue
-    $lastCheck = Get-Date
-    foreach ($e in $evts) {
-        $rule = $rules | Where-Object { $_.event_id -eq $e.Id } | Select-Object -First 1
-        if ($rule) {
-            $al = @{ title=$rule.title; cvss=$rule.cvss; severity=$rule.severity; sla=$rule.sla; tactic=$rule.tactic; mitre=$rule.mitre; cve=$rule.cve; compliance=$rule.compliance; details=(Sanitize-Field $e.Message 240) }
-            Write-TamperEvidentLog ([double]$rule.cvss) $rule.severity $rule.mitre $rule.title
-            if ([double]$rule.cvss -ge [double]$cfg.min_cvss) { Show-TriageConsole $al $cfg.lang }
-        }
+if ($Block) { $r = Block-AttackerIP $Block; Write-Host $r.Message; if ($r.Ok) { exit 0 } else { exit 1 } }
+if ($Monitor) { Invoke-CsMonitor; exit 0 }
+if ($List -or $Triage) {
+    $alerts = @(Get-CsAlerts ([Math]::Max($Index, 10)))
+    if ($alerts.Count -eq 0) { Write-Host "No queued alerts."; exit 0 }
+    if ($List) {
+        $i = 0
+        foreach ($a in $alerts) { $i++; Write-Host ("{0,3}  {1}  [{2,-8}] {3,4}  {4}  {5}" -f $i, $a.timestamp, $a.severity, $a.cvss, $a.id, $a.title) }
+        exit 0
     }
-    Start-Sleep -Seconds 4
+    if ($Index -lt 1 -or $Index -gt $alerts.Count) { Write-Host "Only $($alerts.Count) alerts are queued."; exit 1 }
+    Show-TriageConsole $alerts[$Index - 1] (Get-CsConfig) | Out-Null
+    exit 0
 }
+if ($Demo) {
+    $d = $CsDemoAlert.Clone(); $d.timestamp = Get-UtcStamp
+    Show-TriageConsole $d (Get-CsConfig) | Out-Null
+    exit 0
+}
+Get-Help $PSCommandPath -Detailed | Out-Host

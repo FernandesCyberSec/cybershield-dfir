@@ -1,4 +1,4 @@
-name: CyberShield DFIR Cross-Platform CI (Linux & Windows)
+name: CyberShield DFIR CI (Linux & Windows)
 
 on:
   push:
@@ -6,43 +6,54 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
-  linux-security-audit:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Validate Sigma Rules Schema & Shell Syntax
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verify release checksums
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Lint shell scripts
+        run: shellcheck linux/*.sh
+      - name: Compile & lint Python
         run: |
-          python3 -c 'import json; r=json.load(open("rules/sigma_rules.json")); assert len(r)>=7'
-          bash -n linux/install-linux.sh
-          bash -n linux/uninstall-linux.sh
-          python3 -m py_compile linux/cybershield_linux.py
-      - name: Run Linux Security & Red Team Unit Tests
-        run: |
-          mkdir -p ~/Desktop/evidence
-          PYTHONPATH=. python3 tests/test_security.py
-      - name: Verify Repository Files & Manifest Presence
-        run: |
-          test -s SHA256SUMS.txt
-          sha256sum linux/* windows/* rules/* tests/* > /tmp/live_sums.txt
-          wc -l /tmp/live_sums.txt
+          python -m py_compile linux/cybershield_linux.py
+          python -m pyflakes linux/ tests/
+      - name: Run tests
+        run: python -m pytest -q tests/
 
-  windows-security-audit:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate PowerShell AST & Windows Engine Security
+      - name: Parse all PowerShell scripts
         shell: pwsh
         run: |
-          $tokens = $null; $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("windows/cybershield_win.ps1", [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { throw "PowerShell Syntax Errors: $errors" }
-          . ./windows/cybershield_win.ps1 -Verify
-          if (-not (Test-SafePublicIP "8.8.8.8")) { throw "Failed valid public IP" }
-          if (Test-SafePublicIP "192.168.1.1") { throw "Failed RFC1918 guardrail" }
-          if (Test-SafePublicIP "127.0.0.1") { throw "Failed loopback guardrail" }
-          Write-Host "[PASS] Windows PowerShell Engine AST & Guardrails verified."
+          $failed = $false
+          foreach ($f in Get-ChildItem -Recurse -Include *.ps1) {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { Write-Host "$($f.Name): $errors"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+      - name: PSScriptAnalyzer (errors fail the build)
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) { Install-Module PSScriptAnalyzer -Force -Scope CurrentUser }
+          $issues = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+      - name: Engine tests (PowerShell 7)
+        shell: pwsh
+        run: ./tests/test_windows.ps1
+      - name: Engine tests (Windows PowerShell 5.1, as used by the scheduled task)
+        shell: powershell
+        run: ./tests/test_windows.ps1

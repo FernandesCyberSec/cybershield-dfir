@@ -1,446 +1,1037 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v3.3 Pro — Modular Endpoint Defense & Forensics Triage Engine (Linux)
-License: MIT | Purpose: Educational & Self-Learning Only (No Warranties or Liability)
+CyberShield DFIR v4.1 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
+
+Usage (the installer creates the `cybershield` wrapper):
+  sudo cybershield --daemon      run the detection daemon (started by systemd)
+  sudo cybershield --verify      verify the audit vault (needs the root-only HMAC key)
+  cybershield --list [N]         list the N most recent queued alerts
+  cybershield --triage [N]       open the triage console for the N-th most recent alert (run as a normal user)
+  cybershield --demo             open the console with a sample alert (nothing is written to the vault)
+  sudo cybershield --block IP    block a public IPv4/IPv6 address with UFW and record it in the vault
 """
-import os, sys, json, time, hashlib, subprocess, re, ipaddress, fcntl
+import argparse
+import getpass
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import deque
 from datetime import datetime, timezone
 
-CONFIG_FILE = "/etc/cybershield/config.json"
-VAULT_LOG   = "/var/lib/cybershield-vault/cybershield-audit.log"
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None
 
-STRINGS = {
-    "EN": {
-        "win_title": "CyberShield DFIR v3.3 — SOC & Forensics Triage Console",
-        "tab1": "1. Summary, IoCs & Containment", "tab2": "2. RAM & Volatile State (RFC 3227)", "tab3": "3. Chain of Custody (ISO/IEC 27037)",
-        "disclaimer": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE — PROVIDED AS-IS WITHOUT WARRANTIES",
-        "btn_ram": "Capture Volatile State & RAM Dump (PDF)", "btn_custody": "Seal Evidence Vault (SHA-256 & Lock + PDF)",
-        "btn_pdf": "Export Executive Report (PDF)", "btn_block": "Block Attacker IP (UFW Containment)", "btn_close": "Acknowledge & Close",
-        "ram_desc": "Captures live network sockets (ss), active process tree (ps), logged-in sessions, and volatile state with SHA-256 integrity.",
-        "cus_desc": "Creates a dual-folder forensic vault (01_IMMUTABLE_MASTER + 02_WORKING_COPY), computes UTC SHA-256 hashes, and applies read-only protection.",
-        "done_msg": "Operation completed and saved to ~/Desktop/evidence"
-    },
-    "PT": {
-        "win_title": "CyberShield DFIR v3.3 — Consola de Triagem SOC & Forense",
-        "tab1": "1. Resumo, IoCs & Contencao", "tab2": "2. RAM & Estado Volatil (RFC 3227)", "tab3": "3. Cadeia de Custodia (ISO/IEC 27037)",
-        "disclaimer": "APENAS PARA FINS EDUCATIVOS & LABORATORIO | LICENCA MIT — SEM GARANTIAS",
-        "btn_ram": "Capturar Estado Volatil & Dump RAM (PDF)", "btn_custody": "Selar Cofre de Evidencias (SHA-256 & Bloqueio + PDF)",
-        "btn_pdf": "Exportar Relatorio Executivo (PDF)", "btn_block": "Bloquear IP Atacante (Contencao UFW)", "btn_close": "Confirmar & Fechar",
-        "ram_desc": "Recolhe sockets de rede ativos (ss), arvore de processos (ps), sessoes ativas e estado volatil com integridade SHA-256.",
-        "cus_desc": "Cria cofre forense bipasta (01_IMMUTABLE_MASTER + 02_WORKING_COPY), calcula hashes SHA-256 em UTC e aplica protecao contra escrita.",
-        "done_msg": "Operacao concluida e guardada em ~/Desktop/evidence"
-    }
-}
+__version__ = "4.1.0"
+
+CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
+VAULT_DIR = "/var/lib/cybershield-vault"
+VAULT_LOG = os.path.join(VAULT_DIR, "cybershield-audit.log")
+GENESIS = "0" * 64
+HERE = os.path.dirname(os.path.abspath(__file__))
+RULE_PATHS = ["/etc/cybershield/sigma_rules.json", os.path.join(os.path.dirname(HERE), "rules", "sigma_rules.json")]
+SIGMA_PATHS = RULE_PATHS  # backwards-compatible name
+MAX_READ = 1024 * 1024
+MAX_PARTIAL = 64 * 1024
 
 
-PLAYBOOKS = {
-    "SUDO": {
-        "EN": "STEP 1 — VERIFY ACTIVE SESSIONS & PRIVILEGE USAGE:\n  who -u && last -n 5\n\nSTEP 2 — AUDIT RECENT SUDO COMMANDS:\n  sudo grep COMMAND /var/log/auth.log | tail -n 15\n\nSTEP 3 — CONTAINMENT & FORENSIC PRESERVATION:\n  If unauthorized, lock user account: sudo usermod -L <user>\n  Capture volatile state in Tab 2 and seal evidence in Tab 3.",
-        "PT": "PASSO 1 — VERIFICAR SESSOES ATIVAS & UTILIZACAO DE PRIVILEGIOS:\n  who -u && last -n 5\n\nPASSO 2 — AUDITAR COMANDOS SUDO RECENTES:\n  sudo grep COMMAND /var/log/auth.log | tail -n 15\n\nPASSO 3 — CONTENCAO & PRESERVACAO FORENSE:\n  Se nao autorizado, bloquear conta: sudo usermod -L <utilizador>\n  Capturar estado volatil na Aba 2 e selar provas na Aba 3."
-    },
-    "AUTH": {
-        "EN": "STEP 1 — IDENTIFY SOURCE IP & TARGET ACCOUNT:\n  sudo grep \"Failed password\" /var/log/auth.log | tail -n 15\n\nSTEP 2 — IMMEDIATE FIREWALL CONTAINMENT:\n  Click the red [Block Attacker IP] button below or run:\n  sudo ufw deny from <IP> to any\n\nSTEP 3 — HARDEN ACCESS & SEAL EVIDENCE:\n  Verify SSH key-only auth in /etc/ssh/sshd_config and export Incident PDF.",
-        "PT": "PASSO 1 — IDENTIFICAR IP DE ORIGEM & CONTA ALVO:\n  sudo grep \"Failed password\" /var/log/auth.log | tail -n 15\n\nPASSO 2 — CONTENCAO IMEDIATA NA FIREWALL:\n  Clique no botao vermelho [Bloquear IP Atacante] abaixo ou execute:\n  sudo ufw deny from <IP> to any\n\nPASSO 3 — REFORCAR ACESSO & SELAR EVIDENCIAS:\n  Confirmar autenticacao por chave SSH e exportar Relatorio PDF."
-    },
-    "IDS": {
-        "EN": "STEP 1 — INSPECT NETWORK SIGNATURE & ACTIVE CONNECTIONS:\n  ss -tunap | grep <IP>\n\nSTEP 2 — ISOLATE MALICIOUS HOST:\n  Click [Block Attacker IP] or run: sudo ufw insert 1 deny from <IP>\n\nSTEP 3 — VOLATILE MEMORY & CHAIN OF CUSTODY:\n  Capture active sockets/processes in Tab 2 (RFC 3227) and seal SHA-256 vault in Tab 3 (ISO/IEC 27037).",
-        "PT": "PASSO 1 — INSPECIONAR ASSINATURA DE REDE & CONEXOES ATIVAS:\n  ss -tunap | grep <IP>\n\nPASSO 2 — ISOLAR HOST MALICIOSO:\n  Clique em [Bloquear IP Atacante] ou execute: sudo ufw insert 1 deny from <IP>\n\nPASSO 3 — MEMORIA VOLATIL & CADEIA DE CUSTODIA:\n  Capturar sockets/processos na Aba 2 (RFC 3227) e selar cofre SHA-256 na Aba 3 (ISO/IEC 27037)."
-    }
-}
+def utc_stamp(fmt="%Y-%m-%dT%H:%M:%SZ"):
+    return datetime.now(timezone.utc).strftime(fmt)
+
+
+def warn(msg):
+    print(f"[cybershield] {msg}", file=sys.stderr, flush=True)
+
 
 def sanitize_field(val, max_len=240):
+    """Single-line, pipe-free text so a log line cannot forge vault entries (CRLF / log injection)."""
     clean = str(val).encode("utf-8", errors="replace").decode("utf-8")
     return re.sub(r"[\r\n\x00-\x1f\x7f|]", " ", clean).strip()[:max_len]
 
-SIGMA_PATHS = ["/etc/cybershield/sigma_rules.json", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rules", "sigma_rules.json")]
 
-def load_sigma_rules(platform="linux"):
-    for sp in SIGMA_PATHS:
-        if os.path.exists(sp):
-            try:
-                with open(sp, "r", encoding="utf-8") as f:
-                    return [r for r in json.load(f) if r.get("platform") == platform]
-            except Exception: pass
-    return []
+def _x(text):
+    """Escape text for ReportLab paragraphs."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-def evaluate_sigma_line(line, rules):
-    for r in rules:
-        kw_all = r.get("keywords_all", [])
-        kw_any = r.get("keywords_any", [])
-        if kw_all and all(k in line for k in kw_all):
-            if not kw_any or any(k in line for k in kw_any):
-                al = dict(r)
-                al["details"] = sanitize_field(line, 240)
-                return al
-    return None
 
-def load_config():
-    default = {"lang": "EN", "min_cvss": 0.0, "net_log_dir": "", "vault_log": VAULT_LOG}
+# --------------------------------------------------------------------------- configuration
+
+def load_config(path=None):
+    cfg = {"lang": "EN", "min_cvss": 0.0, "net_log_dir": "", "vault_log": VAULT_LOG,
+           "key_file": "", "tlp": "TLP:AMBER", "evidence_dir": "", "watch_paths": []}
     try:
-        if os.path.exists(CONFIG_FILE):
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f: default.update(json.load(f))
-    except Exception: pass
-    return default
+        with open(path or CONFIG_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            cfg.update(data)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        warn(f"ignoring unreadable config: {e}")
+    return cfg
+
+
+def vault_paths(cfg):
+    log = cfg.get("vault_log") or VAULT_LOG
+    d = os.path.dirname(os.path.abspath(log))
+    return {"log": log, "dir": d, "head": log + ".head",
+            "siem": os.path.join(d, "cybershield-siem.jsonl"),
+            "alerts": os.path.join(d, "cybershield-alerts.jsonl"),
+            "key": cfg.get("key_file") or os.path.join(d, ".vault.key")}
+
+
+def load_vault_key(cfg):
+    """Returns (key_bytes_or_None, status) with status in {'ok', 'absent', 'denied'}."""
+    try:
+        with open(vault_paths(cfg)["key"], "rb") as f:
+            key = f.read().strip()
+        return (key, "ok") if key else (None, "absent")
+    except FileNotFoundError:
+        return None, "absent"
+    except PermissionError:
+        return None, "denied"
+
+
+def chain_digest(line, key=None):
+    data = (line + "\n").encode("utf-8")
+    if key:
+        return hmac.new(key, data, hashlib.sha256).hexdigest()
+    return hashlib.sha256(data).hexdigest()
+
+
+# --------------------------------------------------------------------------- tamper-evident vault
+
+def _append_private(path, text, mode=0o640):
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, mode)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _read_vault_lines(path):
+    with open(path, "r", encoding="utf-8") as f:
+        return [l.rstrip("\n") for l in f if l.strip()]
+
+
+def _write_head(path, count, digest, ts):
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"count": count, "last_digest": digest, "updated": ts}, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _read_head(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            h = json.load(f)
+        return {"count": int(h["count"]), "last_digest": str(h["last_digest"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None):
+    """Appends one chained entry. `alert` (optional) is also queued for the triage console."""
+    p = vault_paths(cfg)
+    os.makedirs(p["dir"], exist_ok=True)
+    key, kstat = load_vault_key(cfg)
+    if kstat == "denied":
+        raise PermissionError("the vault key is readable by root only; run this as root")
+    ts = utc_stamp()
+    host = sanitize_field(os.uname().nodename, 64)
+    try:
+        cvss_f = float(cvss)
+    except (TypeError, ValueError):
+        cvss_f = 0.0
+    sev_s, mit_s, tit_s = sanitize_field(severity, 24), sanitize_field(mitre, 48), sanitize_field(title, 180)
+
+    fd = os.open(p["log"], os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o640)
+    with os.fdopen(fd, "a+", encoding="utf-8") as f:
+        if fcntl:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        try:
+            f.seek(0)
+            lines = [l.rstrip("\n") for l in f if l.strip()]
+            prev = chain_digest(lines[-1], key) if lines else GENESIS
+            entry = f"[{ts}] [HOST:{host}] [CVSS:{cvss_f:.1f}] [{sev_s}] [{mit_s}] {tit_s} | PREV_HASH:{prev}"
+            f.write(entry + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+            digest = chain_digest(entry, key)
+            _write_head(p["head"], len(lines) + 1, digest, ts)
+        finally:
+            if fcntl:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+    record = {"timestamp": ts, "host": host, "cvss": cvss_f, "severity": sev_s, "mitre": mit_s,
+              "title": tit_s, "prev_hash": prev, "entry_digest": digest}
+    try:
+        _append_private(p["siem"], json.dumps(record) + "\n")
+    except OSError as e:
+        warn(f"SIEM export failed: {e}")
+    if alert is not None:
+        queued = {k: v for k, v in alert.items() if isinstance(v, (str, int, float, bool))}
+        queued.update({"timestamp": ts, "host": host, "entry_digest": digest})
+        try:
+            _append_private(p["alerts"], json.dumps(queued) + "\n")
+        except OSError as e:
+            warn(f"alert queue write failed: {e}")
+    net_dir = str(cfg.get("net_log_dir", "") or "").strip()
+    if net_dir:
+        try:
+            _append_private(os.path.join(net_dir, f"cybershield-{host}-audit.log"), entry + "\n")
+        except OSError as e:
+            warn(f"remote mirror write failed ({net_dir}): {e}")
+    return entry
+
+
+def check_vault(cfg):
+    """Returns (code, message): 0 intact, 2 tampering detected, 3 cannot verify."""
+    p = vault_paths(cfg)
+    key, kstat = load_vault_key(cfg)
+    if kstat == "denied":
+        return 3, "[UNVERIFIED] The vault key is root-only. Run: sudo cybershield --verify"
+    head = _read_head(p["head"])
+    if not os.path.exists(p["log"]):
+        if head and head["count"] > 0:
+            return 2, f"[TAMPER] Audit log is missing but the head records {head['count']} entries."
+        return 0, "[OK] Vault is empty and ready."
+    try:
+        lines = _read_vault_lines(p["log"])
+    except PermissionError:
+        return 3, "[UNVERIFIED] No read access to the audit log. Run: sudo cybershield --verify"
+
+    expected = GENESIS
+    for idx, line in enumerate(lines, 1):
+        if " | PREV_HASH:" not in line:
+            return 2, f"[TAMPER] Missing chain value at line {idx}."
+        recorded = line.rsplit(" | PREV_HASH:", 1)[1].strip()
+        if not hmac.compare_digest(recorded, expected):
+            return 2, f"[TAMPER] Broken chain at line {idx}."
+        expected = chain_digest(line, key)
+
+    if lines or head:
+        if head is None:
+            return 2, "[TAMPER] Head file missing or unreadable: removal of the newest entries cannot be ruled out."
+        if head["count"] != len(lines) or not hmac.compare_digest(head["last_digest"], expected):
+            return 2, (f"[TAMPER] The log has {len(lines)} entries but the head records {head['count']}: "
+                       "entries were removed or written outside CyberShield.")
+
+    net_dir = str(cfg.get("net_log_dir", "") or "").strip()
+    mirror_note = ""
+    if net_dir:
+        host = sanitize_field(os.uname().nodename, 64)
+        mpath = os.path.join(net_dir, f"cybershield-{host}-audit.log")
+        try:
+            remote = _read_vault_lines(mpath)
+            local = set(lines)
+            missing = [i for i, l in enumerate(remote, 1) if l not in local]
+            if missing:
+                return 2, (f"[TAMPER] {len(missing)} entries in the remote mirror are missing from the local "
+                           f"vault (first at mirror line {missing[0]}).")
+            mirror_note = f" Remote mirror cross-checked ({len(remote)} entries)."
+        except OSError:
+            mirror_note = " Remote mirror not reachable: cross-check skipped."
+    mode = "HMAC-SHA256" if key else "plain SHA-256, no key: anyone with write access could rebuild the chain"
+    return 0, f"[VERIFIED] All {len(lines)} audit entries intact ({mode}).{mirror_note}"
+
+
+def verify_vault(vault_path=None, cfg=None):
+    cfg = dict(cfg or load_config())
+    if vault_path:
+        cfg["vault_log"] = vault_path
+    code, msg = check_vault(cfg)
+    print(msg)
+    return code
+
+
+# --------------------------------------------------------------------------- IoCs & containment
+
+IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+IPV6_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
+
 
 def extract_iocs(text):
     ips = []
-    for match in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
+    for match in IPV4_RE.findall(text) + IPV6_RE.findall(text):
         try:
             ip_obj = ipaddress.ip_address(match)
-            if not ip_obj.is_loopback and match not in ips: ips.append(match)
-        except ValueError: pass
-    users = list(dict.fromkeys(re.findall(r"(?:user=|for invalid user |for )([a-zA-Z0-9._-]+)", text)))
-    cmds  = list(dict.fromkeys(re.findall(r"COMMAND=([^\n;]+)", text)))
+        except ValueError:
+            continue
+        if not ip_obj.is_loopback and not ip_obj.is_unspecified and str(ip_obj) not in ips:
+            ips.append(str(ip_obj))
+    users = list(dict.fromkeys(re.findall(r"(?:user=|for invalid user |for |Account Name:\s*)([a-zA-Z0-9._-]+)", text)))
+    users = [u for u in users if u not in ("invalid", "user")]
+    cmds = list(dict.fromkeys(re.findall(r"COMMAND=([^\n;]+)", text)))
     return {"ips": ips, "users": users, "commands": [c.strip()[:120] for c in cmds]}
 
-def block_ip_safely(ip_str, cfg):
+
+def blockable_ip(value):
+    """Returns an ip_address only if it is a valid, globally routable unicast address."""
     try:
-        ip_obj = ipaddress.ip_address(ip_str.strip())
-        if ip_obj.is_loopback or ip_obj.is_unspecified or ip_obj.is_private or ip_obj.is_reserved or ip_obj.is_multicast:
-            return False, f"Safety Guardrail: Refused to block non-public/internal IP ({ip_obj})."
-        subprocess.run(["sudo", "ufw", "deny", "from", str(ip_obj)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        append_tamper_evident_log(cfg, 7.0, "CONTAINED", "T1046/MITIGATED", f"Active UFW Containment Applied: Blocked IP {ip_obj}")
-        return True, f"IP {ip_obj} blocked in UFW and sealed in audit vault."
-    except Exception as e:
+        ip = ipaddress.ip_address(str(value).strip())
+    except ValueError:
+        return None
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if not ip.is_global or ip.is_multicast:
+        return None
+    return ip
+
+
+def block_ip_safely(ip_str, cfg, runner=subprocess.run):
+    ip = blockable_ip(ip_str)
+    if ip is None:
+        return False, f"Safety guardrail: refused to block a non-public or invalid address ({sanitize_field(ip_str, 64)})."
+    if os.geteuid() != 0:
+        return False, f"Containment needs root. Run: sudo cybershield --block {ip}"
+    if not shutil.which("ufw"):
+        return False, "UFW is not installed; no rule was added."
+    try:
+        # 'prepend' puts the deny before existing allow rules (e.g. 'allow 22'), so it actually takes effect.
+        runner(["ufw", "prepend", "deny", "from", str(ip), "to", "any"], check=True,
+               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15)
+    except Exception as e:  # noqa: BLE001 - report any failure to the analyst
         return False, f"Containment failed: {e}"
+    append_tamper_evident_log(cfg, 7.0, "CONTAINED", "M1037 Filter Network Traffic", f"UFW containment applied: blocked {ip}")
+    return True, f"{ip} blocked in UFW (prepended deny rule) and recorded in the audit vault."
 
-def append_tamper_evident_log(cfg, cvss, severity, mitre, title):
-    os.makedirs(os.path.dirname(cfg["vault_log"]), exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    host = sanitize_field(os.uname().nodename, 64)
-    sev_s, mit_s, tit_s = sanitize_field(severity, 24), sanitize_field(mitre, 48), sanitize_field(title, 180)
-    with open(cfg["vault_log"], "a+", encoding="utf-8") as f:
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+# --------------------------------------------------------------------------- detection rules
+
+def load_sigma_rules(platform="linux", paths=None):
+    for sp in paths or RULE_PATHS:
+        if not os.path.exists(sp):
+            continue
         try:
-            f.seek(0)
-            lines = [l for l in f.read().splitlines() if l.strip()]
-            prev_hash = hashlib.sha256((lines[-1] + "\n").encode("utf-8")).hexdigest() if lines else ("0" * 64)
-            entry = f"[{ts}] [HOST:{host}] [CVSS:{cvss:.1f}] [{sev_s}] [{mit_s}] {tit_s} | PREV_HASH:{prev_hash}\n"
-            f.write(entry)
-            f.flush()
-        finally:
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    siem_log = os.path.join(os.path.dirname(cfg["vault_log"]), "cybershield-siem.jsonl")
+            with open(sp, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            warn(f"cannot load rules from {sp}: {e}")
+            continue
+        return [r for r in data if isinstance(r, dict) and r.get("platform") == platform]
+    warn("no detection rules found; nothing will be detected")
+    return []
+
+
+load_detection_rules = load_sigma_rules
+
+
+def rule_matches(rule, line, source=None):
+    logsource = rule.get("logsource")
+    if source and logsource and os.path.abspath(logsource) != os.path.abspath(source):
+        return False
+    kw_all, kw_any = rule.get("keywords_all") or [], rule.get("keywords_any") or []
+    if not kw_all and not kw_any:
+        return False
+    if kw_all and not all(k in line for k in kw_all):
+        return False
+    if kw_any and not any(k in line for k in kw_any):
+        return False
+    return not any(k in line for k in rule.get("keywords_none") or [])
+
+
+def evaluate_sigma_line(line, rules, source=None):
+    for r in rules:
+        if rule_matches(r, line, source):
+            al = dict(r)
+            al["details"] = sanitize_field(line, 240)
+            return al
+    return None
+
+
+class AlertCorrelator:
+    """Applies per-rule `threshold` ({count, window_sec, group_by}) and `suppress_sec`."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.windows = {}
+        self.last_fire = {}
+
+    @staticmethod
+    def _group(alert, group_by):
+        iocs = extract_iocs(alert.get("details", ""))
+        if group_by == "ip":
+            return iocs["ips"][0] if iocs["ips"] else "-"
+        if group_by == "user":
+            return iocs["users"][0] if iocs["users"] else "-"
+        return "*"
+
+    def submit(self, alert):
+        thr = alert.get("threshold") or {}
+        count = max(1, int(thr.get("count", 1) or 1))
+        window = float(thr.get("window_sec", 60) or 60)
+        group = self._group(alert, thr.get("group_by"))
+        key = (alert.get("id"), group)
+        now = self.clock()
+        if len(self.windows) > 5000:
+            self.windows = {k: q for k, q in self.windows.items() if q and now - q[-1] <= window}
+        if count > 1:
+            q = self.windows.setdefault(key, deque())
+            q.append(now)
+            while q and now - q[0] > window:
+                q.popleft()
+            if len(q) < count:
+                return None
+            q.clear()
+            alert = dict(alert)
+            alert["occurrences"] = count
+            alert["details"] = sanitize_field(f"{count} events within {int(window)}s (group: {group}). Last: {alert.get('details', '')}", 240)
+        suppress = float(alert.get("suppress_sec", 0) or 0)
+        if suppress > 0:
+            last = self.last_fire.get(key)
+            if last is not None and now - last < suppress:
+                return None
+            self.last_fire[key] = now
+        return alert
+
+
+class LogFollower:
+    """Tails several log files, surviving rotation, truncation, late creation and partial lines."""
+
+    def __init__(self, paths, from_end=True):
+        self.state = {}
+        for p in paths:
+            self.add(p, from_end)
+
+    @staticmethod
+    def _stat(path):
+        try:
+            return os.stat(path)
+        except OSError:
+            return None
+
+    def add(self, path, from_end=False):
+        if path in self.state:
+            return
+        st = self._stat(path)
+        self.state[path] = {"ino": st.st_ino if st else None, "pos": st.st_size if (st and from_end) else 0, "buf": b""}
+
+    def poll(self):
+        out = []
+        for path, s in self.state.items():
+            st = self._stat(path)
+            if st is None:
+                s.update(ino=None, pos=0, buf=b"")
+                continue
+            if s["ino"] != st.st_ino or st.st_size < s["pos"]:
+                s.update(ino=st.st_ino, pos=0, buf=b"")
+            if st.st_size == s["pos"]:
+                continue
+            try:
+                with open(path, "rb") as f:
+                    f.seek(s["pos"])
+                    chunk = f.read(MAX_READ)
+                    s["pos"] = f.tell()
+            except OSError as e:
+                warn(f"cannot read {path}: {e}")
+                continue
+            parts = (s["buf"] + chunk).split(b"\n")
+            s["buf"] = parts.pop()
+            if len(s["buf"]) > MAX_PARTIAL:
+                parts.append(s["buf"])
+                s["buf"] = b""
+            for raw in parts:
+                line = raw.decode("utf-8", errors="replace").rstrip("\r")
+                if line.strip():
+                    out.append((path, line))
+        return out
+
+
+def watch_paths(rules, cfg):
+    paths = [r["logsource"] for r in rules if r.get("logsource")] + list(cfg.get("watch_paths") or [])
+    return list(dict.fromkeys(paths))
+
+
+def process_alert(cfg, alert):
     try:
-        with open(siem_log, "a", encoding="utf-8") as jf:
-            jf.write(json.dumps({"timestamp": ts, "host": host, "cvss": cvss, "severity": sev_s, "mitre": mit_s, "title": tit_s, "prev_hash": prev_hash}) + "\n")
-    except Exception: pass
-    net_dir = cfg.get("net_log_dir", "").strip()
-    if net_dir and os.path.isdir(net_dir):
-        try:
-            with open(os.path.join(net_dir, f"cybershield-{host}-audit.log"), "a", encoding="utf-8") as nf: nf.write(entry)
-        except Exception: pass
-    return entry.strip()
+        queue = float(alert.get("cvss", 0)) >= float(cfg.get("min_cvss", 0.0))
+    except (TypeError, ValueError):
+        queue = True
+    return append_tamper_evident_log(cfg, alert.get("cvss", 0), alert.get("severity", "INFO"),
+                                     alert.get("mitre", ""), alert.get("title", "Security event"),
+                                     alert=alert if queue else None)
 
-def verify_vault(vault_path=VAULT_LOG):
-    if not os.path.exists(vault_path): print("[OK] Vault is empty and ready."); return 0
-    with open(vault_path, "r", encoding="utf-8") as f: lines = [l.rstrip("\n") for l in f if l.strip()]
-    expected = "0" * 64
-    for idx, line in enumerate(lines, 1):
-        if " | PREV_HASH:" not in line: print(f"[TAMPER] Missing hash at line {idx}"); return 2
-        _, recorded = line.rsplit(" | PREV_HASH:", 1)
-        if recorded.strip() != expected: print(f"[TAMPER] Broken SHA-256 chain at line {idx}"); return 2
-        expected = hashlib.sha256((line + "\n").encode("utf-8")).hexdigest()
-    print(f"[VERIFIED] All {len(lines)} audit entries intact. SHA-256 chain unbroken.")
-    return 0
+
+def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
+    cfg = cfg or load_config()
+    rules = load_sigma_rules("linux")
+    follower = LogFollower(watch_paths(rules, cfg), from_end=True)
+    correlator = AlertCorrelator()
+    last_reload = time.monotonic()
+    print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}", flush=True)
+    while True:
+        try:
+            if time.monotonic() - last_reload >= reload_sec:
+                cfg, rules = load_config(), load_sigma_rules("linux")
+                for p in watch_paths(rules, cfg):
+                    follower.add(p, from_end=True)
+                last_reload = time.monotonic()
+            for source, line in follower.poll():
+                al = evaluate_sigma_line(line, rules, source)
+                if al:
+                    al = correlator.submit(al)
+                if al:
+                    al["source"] = source
+                    process_alert(cfg, al)
+        except Exception as e:  # noqa: BLE001 - keep the daemon alive, systemd restarts on fatal errors
+            warn(f"loop error: {e}")
+        time.sleep(poll_sec)
+
+
+def read_alerts(cfg, limit=10):
+    path = vault_paths(cfg)["alerts"]
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            tail = deque((l for l in f if l.strip()), maxlen=max(1, limit))
+    except FileNotFoundError:
+        return []
+    out = []
+    for l in reversed(tail):
+        try:
+            out.append(json.loads(l))
+        except ValueError:
+            continue
+    return out
+
+
+# --------------------------------------------------------------------------- evidence & reports
 
 def run_safe(cmd_list):
-    try: return subprocess.check_output(cmd_list, stderr=subprocess.DEVNULL, text=True, timeout=6)
-    except Exception as e: return f"[Unavailable: {e}]"
-
-def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sections_list, custody_box=""):
-    os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
     try:
-        from reportlab.lib.pagesizes import A4
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        return subprocess.check_output(cmd_list, stderr=subprocess.DEVNULL, text=True, timeout=10)
+    except Exception as e:  # noqa: BLE001
+        return f"[Unavailable: {e}]"
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def evidence_base(cfg=None):
+    cfg = cfg or {}
+    base = os.environ.get("CYBERSHIELD_EVIDENCE_DIR") or cfg.get("evidence_dir")
+    if base:
+        return os.path.expanduser(base)
+    desktop = os.path.expanduser("~/Desktop")
+    return os.path.join(desktop if os.path.isdir(desktop) else os.path.expanduser("~"), "evidence")
+
+
+def vault_status_text(cfg):
+    code, msg = check_vault(cfg)
+    return {0: "Verified at export time", 2: "TAMPERING DETECTED", 3: "Not verified (requires root)"}.get(code, "Unknown") + f" — {msg}"
+
+
+def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sections_list, custody_box="", tlp="TLP:AMBER", vault_status=""):
+    os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
+    try:
         from reportlab.lib import colors
-
-        def draw_footer(canvas, doc):
-            canvas.saveState()
-            canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
-            canvas.line(36, 42, A4[0] - 36, 42)
-            canvas.setFont("Helvetica", 7)
-            canvas.setFillColor(colors.HexColor("#64748b"))
-            canvas.drawString(36, 30, "CONFIDENTIAL - SOC / DFIR USE ONLY  |  EDUCATIONAL & LAB EDITION (MIT LICENSE - NO WARRANTIES)")
-            canvas.drawRightString(A4[0] - 36, 30, "Page 1 of 1")
-            canvas.restoreState()
-
-        doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=20, bottomMargin=38)
-        styles = getSampleStyleSheet()
-        st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=11.5, textColor=colors.white, leading=14)
-        st_b_sub   = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
-        st_tlp     = ParagraphStyle("TLP", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#fbbf24"), alignment=2, fontName="Helvetica-Bold")
-        st_utc     = ParagraphStyle("UTC", parent=styles["Normal"], fontSize=7, textColor=colors.HexColor("#cbd5e1"), alignment=2)
-        st_unit    = ParagraphStyle("UN", parent=styles["Normal"], fontSize=8, textColor=colors.HexColor("#0284c7"), fontName="Helvetica-Bold", spaceBefore=6, spaceAfter=4)
-        st_sec     = ParagraphStyle("SC", parent=styles["Heading2"], fontSize=8.8, textColor=colors.HexColor("#0f172a"), spaceBefore=5, spaceAfter=2)
-        st_sum     = ParagraphStyle("SM", parent=styles["Normal"], fontSize=7.3, textColor=colors.HexColor("#1e293b"), leading=9, spaceAfter=3)
-        st_lbl     = ParagraphStyle("LB", parent=styles["Normal"], fontSize=8.2, textColor=colors.HexColor("#0f172a"), fontName="Helvetica-Bold", spaceBefore=4, spaceAfter=2)
-        st_code    = ParagraphStyle("CD", parent=styles["Code"], fontSize=6.8, leading=8.2, textColor=colors.HexColor("#0f172a"))
-
-        utc_now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
-        banner = Table([
-            [Paragraph(title, st_b_title), Paragraph("TLP:AMBER+STRICT", st_tlp)],
-            [Paragraph("SECURITY OPERATIONS CENTER & DIGITAL FORENSICS UNIT  |  ISO/IEC 27037  |  RFC 3227  |  NIST SP 800-61", st_b_sub), Paragraph(f"GENERATED UTC: {utc_now}", st_utc)]
-        ], colWidths=[370, 153])
-        banner.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, 0), 9),
-            ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
-            ("LEFTPADDING", (0, 0), (0, -1), 10),
-            ("RIGHTPADDING", (1, 0), (1, -1), 10),
-        ]))
-
-        story = [
-            banner,
-            Paragraph("1. Executive Summary, Classification & Case Metadata", st_sec),
-            Paragraph(exec_summary.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), st_sum)
-        ]
-
-        t_rows = [[Paragraph("<b>Parameter / Indicator</b>", ParagraphStyle("TH1", fontSize=7.8, textColor=colors.white)),
-                   Paragraph("<b>Technical Record & Classification</b>", ParagraphStyle("TH2", fontSize=7.8, textColor=colors.white))]]
-        for k, v in meta_dict.items():
-            t_rows.append([Paragraph(f"<b>{k}</b>", ParagraphStyle("TK", fontSize=7.8, textColor=colors.HexColor("#0f172a"))),
-                           Paragraph(str(v).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), ParagraphStyle("TV", fontSize=7.8, textColor=colors.HexColor("#1e293b")))])
-        tbl = Table(t_rows, colWidths=[150, 373])
-        tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-            ("BACKGROUND", (0, 1), (0, -1), colors.HexColor("#f8fafc")),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-            ("PADDING", (0, 0), (-1, -1), 2.8),
-            ("VALIGN", (0, 0), (-1, -1), "TOP")
-        ]))
-        story.append(tbl)
-
-        story.append(Paragraph("2. Indicators of Compromise (IoCs) & Artifact Summary", st_sec))
-        i_rows = [[Paragraph("<b>Indicator Type</b>", ParagraphStyle("IH1", fontSize=7.8, textColor=colors.white)),
-                   Paragraph("<b>Extracted Observable / Value</b>", ParagraphStyle("IH2", fontSize=7.8, textColor=colors.white)),
-                   Paragraph("<b>Containment / Audit Status</b>", ParagraphStyle("IH3", fontSize=7.8, textColor=colors.white))]]
-        for itype, ival, istat in ioc_rows:
-            i_rows.append([Paragraph(itype, ParagraphStyle("IT", fontSize=7.8)),
-                           Paragraph(str(ival).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), ParagraphStyle("IV", fontSize=7.8, fontName="Courier")),
-                           Paragraph(istat, ParagraphStyle("IS", fontSize=7.8))])
-        itbl = Table(i_rows, colWidths=[125, 258, 140])
-        itbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-            ("PADDING", (0, 0), (-1, -1), 2.8),
-            ("VALIGN", (0, 0), (-1, -1), "TOP")
-        ]))
-        story.append(itbl)
-
-        for sec_title, blocks in sections_list:
-            story.append(Paragraph(sec_title, st_sec))
-            for b_lbl, b_code in blocks:
-                if b_lbl: story.append(Paragraph(b_lbl, st_lbl))
-                if b_code:
-                    safe_c = "<br/>".join(l.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") for l in b_code.splitlines()[:14])
-                    cbox = Table([[Paragraph(safe_c, st_code)]], colWidths=[523])
-                    cbox.setStyle(TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")),
-                        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-                        ("PADDING", (0, 0), (-1, -1), 4)
-                    ]))
-                    story.extend([cbox, Spacer(1, 4)])
-
-        if custody_box:
-            story.append(Paragraph("4. Digital Evidence, Chain of Custody & Cryptographic Validation", st_sec))
-            safe_cb = "<br/>".join(l.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") for l in custody_box.splitlines())
-            c_tbl = Table([[Paragraph(safe_cb, st_code)]], colWidths=[523])
-            c_tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#94a3b8")),
-                ("PADDING", (0, 0), (-1, -1), 4)
-            ]))
-            story.append(c_tbl)
-
-        story.append(Paragraph("5. Technical Sign-Off & Governance Validation", st_sec))
-        analyst_n = os.environ.get("SUDO_USER") or os.environ.get("USER", "analyst")
-        sig = Table([
-            [Paragraph("<b>Lead SOC / DFIR Analyst</b>", ParagraphStyle("SH1", fontSize=7.8, textColor=colors.white)),
-             Paragraph("<b>Peer Review & Compliance Attestation</b>", ParagraphStyle("SH2", fontSize=7.8, textColor=colors.white))],
-            [Paragraph(f"Examiner: {analyst_n}<br/>Role: Incident Responder / DFIR Lab<br/><br/>Signature: ____________________________", ParagraphStyle("SB1", fontSize=7.8)),
-             Paragraph("Frameworks: ISO/IEC 27037, RFC 3227, NIST SP 800-61<br/>Vault Integrity: SHA-256 Tamper-Evident Chain Verified<br/><br/>Reviewer / Date (UTC): ___________________", ParagraphStyle("SB2", fontSize=7.8))]
-        ], colWidths=[261, 262])
-        sig.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-            ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8fafc")),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-            ("PADDING", (0, 0), (-1, -1), 3)
-        ]))
-        story.append(sig)
-
-        doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
-        return pdf_path
-    except Exception:
-        txt_p = pdf_path.replace(".pdf", ".txt")
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        txt_p = pdf_path[:-4] + ".txt" if pdf_path.endswith(".pdf") else pdf_path + ".txt"
         with open(txt_p, "w", encoding="utf-8") as f:
-            f.write(f"{title}\n{exec_summary}\n" + "\n".join(f"{k}: {v}" for k, v in meta_dict.items()) + "\n")
+            f.write(f"{title}\n{tlp}\n\n{exec_summary}\n\n")
+            f.write("\n".join(f"{k}: {v}" for k, v in meta_dict.items()) + "\n\n")
+            f.write("\n".join(f"{a}: {b} [{c}]" for a, b, c in ioc_rows) + "\n\n")
+            for sec_title, blocks in sections_list:
+                f.write(sec_title + "\n" + "\n".join(f"{l}\n{c}" for l, c in blocks) + "\n\n")
+            f.write(custody_box + "\n")
+            if vault_status:
+                f.write(f"Audit vault: {vault_status}\n")
+            f.write("\n(Install python3-reportlab for the PDF version.)\n")
         return txt_p
 
-def execute_forensic_action(action, alert_data):
-    ts_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%fZ")
-    desk_user = os.environ.get("SUDO_USER") or (os.path.basename(os.path.dirname(os.environ.get("XAUTHORITY", ""))) if os.environ.get("XAUTHORITY", "").startswith("/home/") else "")
-    real_home = f"/home/{desk_user}" if os.geteuid() == 0 and desk_user and os.path.isdir(f"/home/{desk_user}/Desktop") else os.path.expanduser("~")
-    base_ev = os.path.join(real_home, "Desktop", "evidence")
-    if os.path.exists(base_ev) and not os.access(base_ev, os.W_OK):
-        base_ev = os.path.expanduser(f"~/Desktop/evidence_{os.environ.get('USER','soc')}")
-    out_dir, ev_dir = os.path.join(base_ev, "Relatorios-SOC"), os.path.join(base_ev, f"CASE-auth-{ts_id}")
-    master, working = os.path.join(ev_dir, "01_IMMUTABLE_MASTER"), os.path.join(ev_dir, "02_WORKING_COPY")
-    os.makedirs(master, exist_ok=True); os.makedirs(working, exist_ok=True)
-    iocs = extract_iocs(alert_data.get("details", ""))
-    now_loc, now_utc = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    analyst, host = (desk_user or os.environ.get("USER", "analyst")), os.uname().nodename
-    sev, cvss_v, case_id = str(alert_data.get("severity", "MEDIUM")).upper(), alert_data.get("cvss", "6.0"), f"CASE-auth-{ts_id}"
-    ioc_table = [
-        ("Source IP Address", ", ".join(iocs["ips"]) or "None (Local TTY Session)", "Containment Ready (UFW)" if iocs["ips"] else "Local Context"),
-        ("Target / Affected User", ", ".join(iocs["users"]) or analyst, "Account Audited"),
-        ("Command / Vector", ", ".join(iocs["commands"]) or alert_data.get("mitre", "T1110.001"), "Logged & Hashed (SHA-256)")
-    ]
-    if action == "ram":
-        net_out, proc_out, who_out = run_safe(["ss", "-tunap"]), run_safe(["ps", "auxww"]), run_safe(["who"])
-        open(os.path.join(master, "volatile_network_sockets.txt"), "w").write(net_out)
-        open(os.path.join(master, "volatile_processes.txt"), "w").write(proc_out)
-        open(os.path.join(master, "volatile_sessions.txt"), "w").write(who_out)
-        summary = f"Live acquisition of volatile memory and system state on host '{host}' under RFC 3227 (Order of Volatility) prior to isolation or reboot."
-        meta = {"Case / Incident ID": case_id, "Acquisition Timestamp": f"{now_loc} ({now_utc})", "Severity & SLA": f"CVSS v3.1 {cvss_v}/10 [{sev}] | SLA: {alert_data.get('sla','15 min')}", "CVSS v3.1 Vector": alert_data.get("vector", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"), "MITRE ATT&CK": f"{alert_data.get('tactic','TA0006')} | {alert_data.get('mitre','T1110.001')}", "CVE / CWE Reference": alert_data.get("cve", "CWE-307 | Behavioral"), "Lead Examiner / Host": f"{analyst} @ {host} (Linux)"}
-        secs = [("3. Technical Analysis, Containment & Executed Procedures", [("[STEP 1] Volatile State Capture (Sockets, Processes & Sessions):", f"Preserved in {master}:\n- volatile_network_sockets.txt | volatile_processes.txt | volatile_sessions.txt\n\nActive Sessions:\n{who_out.strip() or 'None'}\n\nLive Sockets (ss -tunap):\n{chr(10).join(net_out.splitlines()[:5])}"), ("[STEP 2] Live Kernel Binary & RAM Core Dump Procedure:", f"1) sudo cp -p /proc/<PID>/exe {master}/binary.dump\n2) sudo gcore -o {master}/ram_memory <PID>")])]
-        return export_pdf_report(os.path.join(out_dir, f"RAM-ACQUISITION-{ts_id}.pdf"), "RAM & VOLATILE MEMORY ACQUISITION REPORT (RFC 3227)", summary, meta, ioc_table, secs, f"[{now_utc}] Volatile artifacts sealed in: {master}")
+    def draw_footer(canvas, doc):
+        canvas.saveState()
+        canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
+        canvas.line(36, 42, A4[0] - 36, 42)
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawString(36, 30, f"{tlp}  |  EDUCATIONAL & LAB EDITION (MIT LICENSE - NO WARRANTIES)")
+        canvas.drawRightString(A4[0] - 36, 30, f"Page {doc.page}")
+        canvas.restoreState()
 
-    elif action == "custody":
-        open(os.path.join(master, "volatile_network_sockets.txt"), "w").write(run_safe(["ss", "-tunap"]))
-        open(os.path.join(master, "volatile_processes.txt"), "w").write(run_safe(["ps", "auxww"]))
-        open(os.path.join(master, "volatile_sessions.txt"), "w").write(run_safe(["who"]))
-        hashes, verif = [], []
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=20, bottomMargin=38)
+    styles = getSampleStyleSheet()
+    st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=11.5, textColor=colors.white, leading=14)
+    st_b_sub = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
+    st_tlp = ParagraphStyle("TLP", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#fbbf24"), alignment=2, fontName="Helvetica-Bold")
+    st_utc = ParagraphStyle("UTC", parent=styles["Normal"], fontSize=7, textColor=colors.HexColor("#cbd5e1"), alignment=2)
+    st_sec = ParagraphStyle("SC", parent=styles["Heading2"], fontSize=8.8, textColor=colors.HexColor("#0f172a"), spaceBefore=5, spaceAfter=2)
+    st_sum = ParagraphStyle("SM", parent=styles["Normal"], fontSize=7.3, textColor=colors.HexColor("#1e293b"), leading=9, spaceAfter=3)
+    st_lbl = ParagraphStyle("LB", parent=styles["Normal"], fontSize=8.2, textColor=colors.HexColor("#0f172a"), fontName="Helvetica-Bold", spaceBefore=4, spaceAfter=2)
+    st_code = ParagraphStyle("CD", parent=styles["Code"], fontSize=6.8, leading=8.2, textColor=colors.HexColor("#0f172a"))
+    st_th = ParagraphStyle("TH", fontSize=7.8, textColor=colors.white)
+    st_td = ParagraphStyle("TD", fontSize=7.8, textColor=colors.HexColor("#1e293b"))
+    st_td_mono = ParagraphStyle("TDM", fontSize=7.8, fontName="Courier")
+    grid = [("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 2.8), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+
+    banner = Table([
+        [Paragraph(_x(title), st_b_title), Paragraph(_x(tlp), st_tlp)],
+        [Paragraph("SECURITY OPERATIONS & DIGITAL FORENSICS  |  ISO/IEC 27037  |  RFC 3227  |  NIST SP 800-61", st_b_sub),
+         Paragraph(f"GENERATED UTC: {utc_stamp('%Y-%m-%d %H:%M:%SZ')}", st_utc)],
+    ], colWidths=[370, 153])
+    banner.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
+                                ("LEFTPADDING", (0, 0), (0, -1), 10), ("RIGHTPADDING", (1, 0), (1, -1), 10)]))
+    story = [banner, Paragraph("1. Executive Summary & Case Metadata", st_sec), Paragraph(_x(exec_summary), st_sum)]
+
+    t_rows = [[Paragraph("<b>Parameter</b>", st_th), Paragraph("<b>Record</b>", st_th)]]
+    t_rows += [[Paragraph(f"<b>{_x(k)}</b>", st_td), Paragraph(_x(v), st_td)] for k, v in meta_dict.items()]
+    tbl = Table(t_rows, colWidths=[150, 373])
+    tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (0, -1), colors.HexColor("#f8fafc"))] + grid))
+    story.append(tbl)
+
+    story.append(Paragraph("2. Indicators of Compromise (IoCs)", st_sec))
+    i_rows = [[Paragraph("<b>Indicator Type</b>", st_th), Paragraph("<b>Observable</b>", st_th), Paragraph("<b>Status</b>", st_th)]]
+    i_rows += [[Paragraph(_x(a), st_td), Paragraph(_x(b), st_td_mono), Paragraph(_x(c), st_td)] for a, b, c in ioc_rows]
+    itbl = Table(i_rows, colWidths=[125, 258, 140])
+    itbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b"))] + grid))
+    story.append(itbl)
+
+    def code_box(text, max_lines=None):
+        lines = text.splitlines()
+        if max_lines and len(lines) > max_lines:
+            lines = lines[:max_lines] + [f"... ({len(text.splitlines()) - max_lines} more lines in the evidence files)"]
+        box = Table([[Paragraph("<br/>".join(_x(l) for l in lines), st_code)]], colWidths=[523])
+        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 4)]))
+        return box
+
+    for sec_title, blocks in sections_list:
+        story.append(Paragraph(_x(sec_title), st_sec))
+        for b_lbl, b_code in blocks:
+            if b_lbl:
+                story.append(Paragraph(_x(b_lbl), st_lbl))
+            if b_code:
+                story.extend([code_box(b_code, 14), Spacer(1, 4)])
+    if custody_box:
+        story.append(Paragraph("4. Evidence Handling & Chain of Custody", st_sec))
+        story.append(code_box(custody_box))
+
+    story.append(Paragraph("5. Sign-Off", st_sec))
+    sig = Table([
+        [Paragraph("<b>Lead Analyst</b>", st_th), Paragraph("<b>Peer Review</b>", st_th)],
+        [Paragraph(f"Examiner: {_x(getpass.getuser())}<br/>Role: Incident Responder / DFIR Lab<br/><br/>Signature: ____________________________", st_td),
+         Paragraph(f"Audit vault: {_x(vault_status or 'not checked')}<br/><br/>Reviewer / Date (UTC): ___________________", st_td)],
+    ], colWidths=[261, 262])
+    sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8fafc")),
+                             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 3)]))
+    story.append(sig)
+    doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+    return pdf_path
+
+
+def _write_private(path, text):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def capture_volatile(master):
+    """RFC 3227: network sockets and processes first, then sessions. Returns {filename: content}."""
+    captured = {
+        "volatile_network_sockets.txt": run_safe(["ss", "-tunap"]),
+        "volatile_processes.txt": run_safe(["ps", "auxww"]),
+        "volatile_sessions.txt": run_safe(["who", "-a"]),
+    }
+    for fn, content in captured.items():
+        _write_private(os.path.join(master, fn), content)
+    return captured
+
+
+def execute_forensic_action(action, alert_data, cfg=None, base_dir=None):
+    """action: 'incident' | 'volatile' (alias 'ram') | 'custody'. Returns the report path."""
+    cfg = cfg or load_config()
+    old_umask = os.umask(0o077)
+    try:
+        return _execute_forensic_action(action, alert_data, cfg, base_dir or evidence_base(cfg))
+    finally:
+        os.umask(old_umask)
+
+
+def _execute_forensic_action(action, alert_data, cfg, base_ev):
+    ts_id = utc_stamp("%Y%m%d-%H%M%S-%fZ")
+    rule = re.sub(r"[^A-Za-z0-9-]", "", str(alert_data.get("id", "manual")))[:24] or "manual"
+    case_id = f"CASE-{rule}-{ts_id}"
+    out_dir, ev_dir = os.path.join(base_ev, "Relatorios-SOC"), os.path.join(base_ev, case_id)
+    master, working = os.path.join(ev_dir, "01_IMMUTABLE_MASTER"), os.path.join(ev_dir, "02_WORKING_COPY")
+    for d in (out_dir, master, working):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+
+    iocs = extract_iocs(alert_data.get("details", ""))
+    now_loc, now_utc = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), utc_stamp("%Y-%m-%d %H:%M:%S UTC")
+    analyst, host = getpass.getuser(), os.uname().nodename
+    sev, cvss_v = str(alert_data.get("severity", "MEDIUM")).upper(), alert_data.get("cvss", "n/a")
+    tlp = cfg.get("tlp", "TLP:AMBER")
+    status = vault_status_text(cfg)
+    block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
+    ioc_table = [
+        ("Source IP Address", ", ".join(iocs["ips"]) or "None (local event)", "Public: can be contained" if block_ip else "Not blockable (internal/none)"),
+        ("Target / Affected User", ", ".join(iocs["users"]) or "Not present in the log line", "Review account activity"),
+        ("Command / Vector", ", ".join(iocs["commands"]) or str(alert_data.get("mitre", "n/a")), "Recorded in the report"),
+    ]
+    base_meta = {
+        "Case / Incident ID": case_id,
+        "Detection rule": f"{alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}",
+        "Severity score": f"{cvss_v}/10 [{sev}] (CVSS-scale risk score assigned by the rule, not a CVSS assessment)",
+        "MITRE ATT&CK": f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}",
+        "Weakness (CWE)": alert_data.get("cwe") or alert_data.get("cve", "n/a"),
+        "Examiner / Host": f"{analyst} @ {host} (Linux)",
+    }
+
+    if action in ("ram", "volatile"):
+        captured = capture_volatile(master)
+        summary = (f"Live collection of volatile system state on '{host}' following RFC 3227 order of volatility "
+                   "(network sockets, process list, sessions). Process memory was NOT dumped automatically; "
+                   "the manual procedure is listed below.")
+        meta = dict(base_meta, **{"Acquisition timestamp": f"{now_loc} ({now_utc})"})
+        secs = [("3. Collected Artifacts & Procedures", [
+            ("[DONE] Volatile state captured to the master folder:", f"{master}\n" + "\n".join(f"- {fn}" for fn in captured)),
+            ("Live sockets (ss -tunap), first lines:", "\n".join(captured["volatile_network_sockets.txt"].splitlines()[:6])),
+            ("[MANUAL] Process memory acquisition (not performed by CyberShield):",
+             f"sudo cp -p /proc/<PID>/exe '{master}/binary.dump'\nsudo gcore -o '{master}/ram_memory' <PID>\n"
+             "Full-RAM acquisition requires a dedicated tool such as AVML or LiME."),
+        ])]
+        return export_pdf_report(os.path.join(out_dir, f"VOLATILE-STATE-{ts_id}.pdf"), "VOLATILE STATE ACQUISITION REPORT (RFC 3227)",
+                                 summary, meta, ioc_table, secs, f"[{now_utc}] Artifacts stored in: {master}", tlp, status)
+
+    if action == "custody":
+        capture_volatile(master)
+        manifest, verif = [], []
         for fn in sorted(os.listdir(master)):
             fp = os.path.join(master, fn)
-            if os.path.isfile(fp):
-                hashes.append(f"{hashlib.sha256(open(fp, 'rb').read()).hexdigest()}  {fn}")
-                os.chmod(fp, 0o444); open(os.path.join(working, fn), "wb").write(open(fp, "rb").read()); verif.append(f"{fn}: OK (SHA-256 Verified & Locked)")
-        coc_txt = f"UTC SEALING TIMESTAMP: {now_utc}\n" + "\n".join(hashes)
-        open(os.path.join(master, "CHAIN-OF-CUSTODY.sha256"), "w").write(coc_txt + "\n")
-        summary = f"Formal Chain of Custody certifying dual-vault segregation (01_IMMUTABLE_MASTER vs 02_WORKING_COPY) and UTC SHA-256 sealing for '{case_id}' (ISO/IEC 27037 / NIST SP 800-86)."
-        meta = {"Case / Incident ID": case_id, "Sealing Timestamp (UTC)": now_utc, "Severity & Classification": f"CVSS v3.1 {cvss_v}/10 [{sev}] | {alert_data.get('title','Security Event')}", "CVSS v3.1 Vector": alert_data.get("vector", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"), "MITRE ATT&CK / CWE": f"{alert_data.get('mitre','T1110.001')} | {alert_data.get('cve','CWE-307')}", "Compliance & GRC": alert_data.get("compliance", "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"), "Custodian / Host": f"{analyst} @ {host}"}
-        secs = [("3. Technical Analysis, Containment & Executed Procedures", [("[STEP 1] SHA-256 Cryptographic Sealing Manifest (UTC):", coc_txt), ("[STEP 2] Working Copy Integrity Verification & Read-Only Lock (0444):", "\n".join(verif) + f"\nMaster Vault: {master}")])]
-        cust = f"[{now_utc}] | Sealed & Logged by: {analyst}\nReleased By (Name) : ________________________________________\nReceived By (Name) : ________________________________________\nDate / Time (UTC)  : ________________________________________"
-        return export_pdf_report(os.path.join(out_dir, f"CHAIN-OF-CUSTODY-{ts_id}.pdf"), "DIGITAL SEIZURE & CHAIN OF CUSTODY RECORD (ISO/IEC 27037)", summary, meta, ioc_table, secs, cust)
-    else:
-        who_out, last_out = run_safe(["who"]), run_safe(["last", "-n", "5"])
-        tip = iocs["ips"][0] if iocs["ips"] else None
-        s3_cmd = f"sudo ufw insert 1 deny from {tip} to any" if tip else "passwd"
-        summary = f"Automated security alert ({alert_data.get('title','Security Event')}) triggered on '{host}' and triaged under NIST SP 800-61. IoCs extracted, containment playbooks generated, and tamper-evident audit logs recorded."
-        meta = {"Case / Incident ID": case_id, "Detection Timestamp": f"{now_loc} ({now_utc})", "Severity & Response SLA": f"CVSS v3.1 {cvss_v}/10 [{sev}] | SLA: {alert_data.get('sla','15 min')}", "CVSS v3.1 Vector": alert_data.get("vector", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"), "MITRE ATT&CK": f"{alert_data.get('tactic','TA0006')} | {alert_data.get('mitre','T1110.001')}", "CVE / CWE Reference": alert_data.get("cve", "CWE-307 | Ref: CVE-2024-6387"), "Detection Sensor": alert_data.get("sensor", "Linux System (PAM) + Wazuh"), "Target & Source": f"User '{', '.join(iocs['users']) or analyst}' | Source: {', '.join(iocs['ips']) or f'Host {host} (Local)'}", "Compliance & GRC": alert_data.get("compliance", "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24")}
-        secs = [("3. Technical Analysis, Containment & Executed Procedures", [("STEP 1 (Verify Active Sessions):", "who"), ("STEP 2 (Audit Recent Login History):", "last -n 5"), ("STEP 3 (Containment & Raw Telemetry):", f"Recommended Action: {s3_cmd}\n\nRaw Telemetry Log:\n{alert_data.get('details','')}")])]
-        cust = f"Executed Diagnostic Commands: who; last -n 5\n{who_out.strip() or 'No active TTY'}\n---\n{last_out.strip()}\n\nAudit Vault Status: Sealed with SHA-256 Hash-Chaining (/var/lib/cybershield-vault)"
-        return export_pdf_report(os.path.join(out_dir, f"SECURITY-INCIDENT-{ts_id}.pdf"), "SECURITY INCIDENT REPORT (NIST SP 800-61)", summary, meta, ioc_table, secs, cust)
+            if not os.path.isfile(fp):
+                continue
+            digest = sha256_file(fp)
+            dst = os.path.join(working, fn)
+            shutil.copy2(fp, dst)
+            verif.append(f"{fn}: {'OK' if sha256_file(dst) == digest else 'MISMATCH'} (working copy re-hashed)")
+            os.chmod(fp, 0o444)
+            manifest.append(f"{digest}  {fn}")
+        manifest_txt = "\n".join(manifest) + "\n"
+        manifest_path = os.path.join(master, "CHAIN-OF-CUSTODY.sha256")
+        _write_private(manifest_path, manifest_txt)
+        manifest_digest = sha256_file(manifest_path)
+        record_path = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
+        _write_private(record_path, f"Case: {case_id}\nSealed (UTC): {now_utc}\nCustodian: {analyst} @ {host}\n"
+                                    f"Manifest: {manifest_path}\nManifest SHA-256: {manifest_digest}\n"
+                                    "Verify: cd 02_WORKING_COPY && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256\n")
+        os.chmod(manifest_path, 0o444)
+        lock_note = "chmod 0444 (read-only; the owner can still revert this)"
+        if os.geteuid() == 0 and shutil.which("chattr"):
+            res = subprocess.run(["chattr", "+i"] + [os.path.join(master, f) for f in os.listdir(master)], capture_output=True)
+            if res.returncode == 0:
+                lock_note = "chattr +i (immutable until root runs chattr -i)"
+        summary = (f"Chain of custody for '{case_id}': volatile artifacts collected, hashed (SHA-256) and copied to a separate "
+                   f"working folder whose copies were re-hashed. Master files locked with {lock_note}.")
+        meta = dict(base_meta, **{"Sealing timestamp (UTC)": now_utc, "Manifest SHA-256": manifest_digest,
+                                  "Compliance reference": alert_data.get("compliance", "n/a")})
+        secs = [("3. Hash Manifest & Verification", [
+            ("SHA-256 manifest (sha256sum format):", manifest_txt.strip()),
+            ("Working-copy verification:", "\n".join(verif) + f"\nMaster: {master}"),
+        ])]
+        cust = (f"[{now_utc}] Sealed by: {analyst}\nReleased by (name) : ______________________________\n"
+                "Received by (name) : ______________________________\nDate / time (UTC)  : ______________________________")
+        return export_pdf_report(os.path.join(out_dir, f"CHAIN-OF-CUSTODY-{ts_id}.pdf"), "DIGITAL EVIDENCE & CHAIN OF CUSTODY RECORD (ISO/IEC 27037)",
+                                 summary, meta, ioc_table, secs, cust, tlp, status)
 
-def launch_triage_gui(alert_data, lang="EN"):
-    s = STRINGS.get(lang, STRINGS["EN"]); iocs = extract_iocs(alert_data.get("details", "")); is_pt = (lang == "PT")
+    who_out, last_out = run_safe(["who"]), run_safe(["last", "-n", "5"])
+    recommended = f"sudo cybershield --block {block_ip}" if block_ip else "Review the account; if the activity was not yours, change the password (passwd) and check sudoers."
+    summary = (f"Alert '{alert_data.get('title', 'Security event')}' raised on '{host}' and triaged following NIST SP 800-61: "
+               "indicators extracted from the log line and containment options listed.")
+    meta = dict(base_meta, **{"Detection timestamp": alert_data.get("timestamp", f"{now_loc} ({now_utc})"),
+                              "Log source": alert_data.get("source", alert_data.get("logsource", "n/a")),
+                              "Response SLA (rule)": alert_data.get("sla", "n/a"),
+                              "Compliance reference": alert_data.get("compliance", "n/a")})
+    secs = [("3. Analysis & Containment", [
+        ("STEP 1 — Active sessions (who):", who_out.strip() or "No active TTY"),
+        ("STEP 2 — Recent logins (last -n 5):", last_out.strip()),
+        ("STEP 3 — Recommended containment:", f"{recommended}\n\nRaw log line:\n{alert_data.get('details', '')}"),
+    ])]
+    return export_pdf_report(os.path.join(out_dir, f"SECURITY-INCIDENT-{ts_id}.pdf"), "SECURITY INCIDENT REPORT (NIST SP 800-61)",
+                             summary, meta, ioc_table, secs, "", tlp, status)
+
+
+# --------------------------------------------------------------------------- triage console (GUI)
+
+UI = {
+    "EN": {
+        "title": "CyberShield DFIR v4.1 — SOC & Forensics Triage Console",
+        "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
+        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
+        "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
+        "close": "Close", "block": "Block {ip} (UFW)", "caution": "Review before running.",
+        "s1": "STEP 1 (Who is logged in):", "s2": "STEP 2 (Recent logins):",
+        "s3_ip": "STEP 3 (Block the source IP — prepended so it beats existing allow rules):",
+        "s3_local": "STEP 3 (If this was not you, change the password and review sudoers):",
+        "v1": "STEP 1 (Volatile network, process and session state):",
+        "v2": "STEP 2 (Manual — copy a suspicious process binary):",
+        "v3": "STEP 3 (Manual — dump one process's memory without stopping it):",
+        "v4": "STEP 4 (Look for indicators in the working copy):",
+        "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
+        "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
+        "vol_obj": "OBJECTIVE: collect the most volatile state (connections, processes, sessions) before isolating or rebooting. "
+                   "The export button captures sockets, processes and sessions; process memory dumps stay manual.",
+        "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
+        "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
+        "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
+    },
+    "PT": {
+        "title": "CyberShield DFIR v4.1 — Consola de Triagem SOC & Forense",
+        "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
+        "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
+        "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
+        "close": "Fechar", "block": "Bloquear {ip} (UFW)", "caution": "Reveja antes de executar.",
+        "s1": "PASSO 1 (Quem tem sessão iniciada):", "s2": "PASSO 2 (Sessões recentes):",
+        "s3_ip": "PASSO 3 (Bloquear o IP de origem — inserido antes das regras allow existentes):",
+        "s3_local": "PASSO 3 (Se não foi você, altere a palavra-passe e reveja o sudoers):",
+        "v1": "PASSO 1 (Estado volátil de rede, processos e sessões):",
+        "v2": "PASSO 2 (Manual — copiar o binário de um processo suspeito):",
+        "v3": "PASSO 3 (Manual — dump da memória de um processo sem o terminar):",
+        "v4": "PASSO 4 (Procurar indicadores na cópia de trabalho):",
+        "c1": "PASSO 1 (Criar as pastas do caso):", "c2": "PASSO 2 (Calcular os hashes das evidências originais):",
+        "c3": "PASSO 3 (Copiar para a pasta de trabalho e verificar):", "c4": "PASSO 4 (Trancar as evidências originais; chattr +i exige root):",
+        "vol_obj": "OBJETIVO: recolher o estado mais volátil (ligações, processos, sessões) antes de isolar ou reiniciar. "
+                   "O botão de exportação recolhe sockets, processos e sessões; o dump de memória de processos é manual.",
+        "cus_obj": "OBJETIVO: preservar a integridade com pasta original/pasta de trabalho, hashes SHA-256 em formato sha256sum e original só de leitura.",
+        "confirm": "Adicionar uma regra UFW a negar todo o tráfego de {ip}?\nSerá pedida a palavra-passe de administrador.",
+        "done": "Guardado em:", "edu": "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT (SEM GARANTIAS)",
+    },
+}
+
+
+def request_block(ip, cfg):
+    """From the (unprivileged) GUI: re-run this script as root through polkit to block the IP."""
+    if os.geteuid() == 0:
+        return block_ip_safely(ip, cfg)
+    pkexec = shutil.which("pkexec")
+    if not pkexec:
+        return False, f"pkexec is not available. Run in a terminal: sudo cybershield --block {ip}"
+    try:
+        r = subprocess.run([pkexec, sys.executable, os.path.abspath(__file__), "--block", str(ip)],
+                           capture_output=True, text=True, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        return False, f"Containment failed: {e}"
+    return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
+
+
+def launch_triage_gui(alert_data, cfg=None):
+    cfg = cfg or load_config()
+    lang = cfg.get("lang", "EN") if cfg.get("lang") in UI else "EN"
+    t = UI[lang]
+    if os.geteuid() == 0 and not os.environ.get("CYBERSHIELD_ALLOW_ROOT_GUI"):
+        print("Refusing to run the graphical console as root. Run 'cybershield --triage' as your normal user.", file=sys.stderr)
+        return 1
     try:
         import tkinter as tk
-        from tkinter import ttk, messagebox
-        BG_MAIN, BG_CARD, BG_CODE, BG_BAR, BORDER = "#16181d", "#1e2127", "#111317", "#23272f", "#2f343f"
-        FG_TEXT, FG_MUTED, ACCENT, BTN_SEC = "#e6edf3", "#8b949e", "#1f6feb", "#262b33"
-        root = tk.Tk(); root.title(s["win_title"]); root.geometry("980x760"); root.configure(bg=BG_MAIN)
-        def draw_icon(cv, ok=False):
-            cv.delete("all")
-            if ok: cv.create_line(3, 8, 6, 11, 13, 4, fill="#3fb950", width=1.6, capstyle="round", joinstyle="round")
-            else:
-                cv.create_line(3, 5, 3, 13, 11, 13, fill=FG_MUTED, width=1.2)
-                cv.create_rectangle(6, 2, 13, 10, outline=FG_MUTED, fill=BG_BAR, width=1.2)
-        def copy_code(txt_cmd, cv):
-            root.clipboard_clear(); root.clipboard_append(txt_cmd); root.update()
-            draw_icon(cv, True); root.after(1400, lambda: draw_icon(cv, False))
-        def code_step(parent, title_lbl, cmd_block):
-            tk.Label(parent, text=title_lbl, bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(8, 3))
-            box = tk.Frame(parent, bg=BG_CODE, highlightbackground=BORDER, highlightthickness=1); box.pack(fill="x", pady=(0, 4))
-            tk.Label(box, text=cmd_block, bg=BG_CODE, fg=FG_TEXT, font=("Monospace", 8), justify="left", anchor="w", wraplength=890, padx=10, pady=8).pack(anchor="w", fill="x")
-            bar = tk.Frame(box, bg=BG_BAR, height=24); bar.pack(fill="x")
-            tk.Label(bar, text="Use code with caution." if not is_pt else "Use o código com cuidado.", bg=BG_BAR, fg=FG_MUTED, font=("Sans", 7), padx=10).pack(side="left", pady=3)
-            cv = tk.Canvas(bar, width=16, height=16, bg=BG_BAR, highlightthickness=0, cursor="hand2")
-            draw_icon(cv, False); cv.bind("<Button-1>", lambda e, c=cmd_block, w=cv: copy_code(c, w)); cv.pack(side="right", padx=10, pady=3)
-        top = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1); top.pack(fill="x")
-        tk.Label(top, text=("CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR" if is_pt else "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE"), bg=BG_CARD, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(side="left")
-        sev = str(alert_data.get("severity", "MEDIUM")).upper(); cvss_v = alert_data.get("cvss", "6.0")
-        tk.Label(top, text=f"  {sev} ALERT  |  CVSS {cvss_v}  ", bg=("#b62324" if sev in ("CRITICAL","HIGH") else "#2563eb"), fg="#ffffff", font=("Sans", 8, "bold"), padx=8, pady=3).pack(side="right")
-        sty = ttk.Style(); sty.theme_use("clam")
-        sty.configure("TNotebook", background=BG_MAIN, borderwidth=0)
-        sty.configure("TNotebook.Tab", background=BG_CARD, foreground=FG_MUTED, padding=[16, 7], borderwidth=0, font=("Sans", 9, "bold"))
-        sty.map("TNotebook.Tab", background=[("selected", BG_MAIN)], foreground=[("selected", FG_TEXT)])
-        nb = ttk.Notebook(root); nb.pack(fill="both", expand=True, padx=14, pady=(8, 2))
-        t1, t2, t3 = tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6), tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6), tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6)
-        nb.add(t1, text="1. Summary & Containment" if not is_pt else "1. Resumo & Contenção")
-        nb.add(t2, text="2. RAM & Volatile State" if not is_pt else "2. RAM & Estado Volátil")
-        nb.add(t3, text="3. Chain of Custody" if not is_pt else "3. Cadeia de Custódia")
-        now_loc, now_utc = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        analyst = os.environ.get("USER", "mint"); host = os.uname().nodename
-        case_id = f"CASE-auth-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%fZ')}"; ev_base = f"~/Desktop/evidence/{case_id}"
-        tgt_usr = ", ".join(iocs["users"]) or analyst; src_ep = ", ".join(iocs["ips"]) or f"Host {host} (Local)"
-        meta1 = tk.Frame(t1, bg=BG_CARD, padx=12, pady=10, highlightbackground=BORDER, highlightthickness=1); meta1.pack(fill="x", pady=(2, 4))
-        tk.Label(meta1, text=f"INCIDENT TRIAGE & CONTAINMENT MODULE (NIST SP 800-61)\nCase: {case_id} | Analyst: {analyst} | Host: {host}\nCVSS v3.1 SEVERITY: {cvss_v} / 10 [{sev}] | SLA: {alert_data.get('sla','15 min')}\nCVSS v3.1 VECTOR: {alert_data.get('vector','CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N')}\nCATEGORY: {alert_data.get('tactic','TA0006 Credential Access')} | {alert_data.get('mitre','T1110.001 Password Guessing')}\nCVE / CWE REF: {alert_data.get('cve','CWE-307 (Brute Force) | Ref: CVE-2024-6387 (OpenSSH)')}\nTimestamp: {now_loc} ({now_utc})\n\nDETECTED BY: {alert_data.get('sensor','Linux System (PAM) + Wazuh Agent')}\nTARGET: User '{tgt_usr}' | SOURCE: {src_ep}\nIMPACT & CONFIDENCE: High (Account Takeover Risk) | Confidence: 92% (Telemetry Verified)\nCOMPLIANCE & GRC: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24 | NIST SP 800-61", bg=BG_CARD, fg=FG_TEXT, font=("Monospace", 8), justify="left", anchor="w", wraplength=900).pack(anchor="w")
-        code_step(t1, ("PASSO 1 (Verificar quem está com sessão iniciada):" if is_pt else "STEP 1 (Check who is logged in):"), "who")
-        code_step(t1, ("PASSO 2 (Verificar sessões de login recentes):" if is_pt else "STEP 2 (Check recent login sessions):"), "last -n 5")
-        tip = iocs["ips"][0] if iocs["ips"] else None
-        code_step(t1, ("PASSO 3 (Bloquear IP atacante de imediato):" if is_pt else "STEP 3 (Block offending IP immediately):" if tip else "PASSO 3 (Se não foi você, altere a palavra-passe de imediato):" if is_pt else "STEP 3 (If this was not you, change password immediately):"), (f"sudo ufw insert 1 deny from {tip} to any" if tip else "passwd"))
-        tk.Label(t1, text=f"Log: {alert_data.get('details','')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", 8), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
-        meta2 = tk.Frame(t2, bg=BG_CARD, padx=12, pady=8, highlightbackground=BORDER, highlightthickness=1); meta2.pack(fill="x", pady=(2, 2))
-        tk.Label(meta2, text=f"{'MÓDULO DE AQUISIÇÃO DE MEMÓRIA RAM & ESTADO VOLÁTIL (RFC 3227)' if is_pt else 'RAM & VOLATILE STATE ACQUISITION MODULE (RFC 3227)'}\nCase: {case_id} | Analyst: {analyst} | Host: {host}\nClassification: CVSS v3.1 {cvss_v}/10 [{sev}] | Current Time (UTC): {now_utc}\n\n{'OBJETIVO: Recolher artefactos altamente voláteis (ligações de rede ativas, árvore de processos, executáveis em memória e espaço de endereçamento RAM) antes de terminar processos ou reiniciar.' if is_pt else 'OBJECTIVE: Capture highly volatile artifacts (active network connections, process tree, in-memory executables, and RAM address space) before terminating processes or rebooting.'}", bg=BG_CARD, fg=FG_TEXT, font=("Sans", 8), justify="left", anchor="w", wraplength=900).pack(anchor="w")
-        code_step(t2, ("PASSO 1 (Recolher estado volátil de rede, processos e sessões ativas):" if is_pt else "STEP 1 (Collect volatile network, process, and active session state):"), f"mkdir -p {ev_base}/{{01_IMMUTABLE_MASTER,02_WORKING_COPY}}\nss -tunap > {ev_base}/01_IMMUTABLE_MASTER/volatile_network.txt\nps auxww > {ev_base}/01_IMMUTABLE_MASTER/volatile_processes.txt\nwho > {ev_base}/01_IMMUTABLE_MASTER/volatile_sessions.txt")
-        code_step(t2, ("PASSO 2 (Identificar PID suspeito e extrair binário ativo do Kernel):" if is_pt else "STEP 2 (Identify suspicious PID and extract live binary from Kernel):"), f"ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe {ev_base}/01_IMMUTABLE_MASTER/binary.dump")
-        code_step(t2, ("PASSO 3 (Executar Dump completo de memória RAM do processo sem o terminar):" if is_pt else "STEP 3 (Perform Full Process RAM Memory Dump without terminating it):"), f"sudo gcore -o {ev_base}/01_IMMUTABLE_MASTER/ram_memory <PID>")
-        code_step(t2, ("PASSO 4 (Inspecionar indicadores de compromisso na Cópia de Trabalho):" if is_pt else "STEP 4 (Inspect indicators of compromise on Working Copy):"), f"cp -p {ev_base}/01_IMMUTABLE_MASTER/* {ev_base}/02_WORKING_COPY/\nstrings {ev_base}/02_WORKING_COPY/ram_memory.<PID> | grep -E \"http|https|[0-9]{{1,3}}\\.[0-9]{{1,3}}\"")
-        meta3 = tk.Frame(t3, bg=BG_CARD, padx=12, pady=8, highlightbackground=BORDER, highlightthickness=1); meta3.pack(fill="x", pady=(2, 2))
-        tk.Label(meta3, text=f"{'MÓDULO DE CADEIA DE CUSTÓDIA & IMUTABILIDADE (ISO/IEC 27037 / NIST SP 800-86)' if is_pt else 'CHAIN OF CUSTODY & IMMUTABILITY MODULE (ISO/IEC 27037 / NIST SP 800-86)'}\nCase: {case_id} | Analyst: {analyst} | Host: {host}\nClassification: CVSS v3.1 {cvss_v}/10 [{sev}] | Current Time (UTC): {now_utc}\n\n{'OBJETIVO: Garantir a admissibilidade legal e integridade matemática da prova digital através de cofre bipasta (Original Imutável + Cópia de Trabalho), selagem SHA-256 em UTC e bloqueio contra escrita.' if is_pt else 'OBJECTIVE: Ensure legal admissibility and mathematical integrity of digital evidence via a dual-folder vault (Immutable Master + Working Copy), UTC SHA-256 cryptographic sealing, and write-protection locking.'}", bg=BG_CARD, fg=FG_TEXT, font=("Sans", 8), justify="left", anchor="w", wraplength=900).pack(anchor="w")
-        code_step(t3, ("PASSO 1 (Criar estrutura de cofre bipasta):" if is_pt else "STEP 1 (Create dual-folder vault structure):"), f"mkdir -p {ev_base}/{{01_IMMUTABLE_MASTER,02_WORKING_COPY}}")
-        code_step(t3, ("PASSO 2 (Gerar selo criptográfico SHA-256 com carimbo UTC):" if is_pt else "STEP 2 (Generate SHA-256 cryptographic seal with UTC timestamp):"), f"(date -u && sha256sum {ev_base}/01_IMMUTABLE_MASTER/*) > {ev_base}/01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256")
-        code_step(t3, ("PASSO 3 (Duplicar evidências para Cópia de Trabalho e validar integridade):" if is_pt else "STEP 3 (Duplicate evidence to Working Copy and verify integrity):"), f"cp -p {ev_base}/01_IMMUTABLE_MASTER/* {ev_base}/02_WORKING_COPY/\n(cd {ev_base}/02_WORKING_COPY && grep -vE \"CHAIN-OF-CUSTODY|DATE/TIME\" CHAIN-OF-CUSTODY.sha256 | sha256sum -c)")
-        code_step(t3, ("PASSO 4 (Trancar Evidência Original como IMUTÁVEL no sistema de ficheiros):" if is_pt else "STEP 4 (Lock Master Evidence as IMMUTABLE on the filesystem):"), f"chmod a-w {ev_base}/01_IMMUTABLE_MASTER/*\nsudo chattr +i {ev_base}/01_IMMUTABLE_MASTER/* && lsattr {ev_base}/01_IMMUTABLE_MASTER")
-        f_info = tk.Frame(root, bg=BG_MAIN, padx=16); f_info.pack(fill="x")
-        tk.Label(f_info, text="EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
-        sig_f = tk.Frame(f_info, bg=BG_MAIN); sig_f.pack(side="right")
-        tk.Label(sig_f, text="by jpg.fernandes@gmail.com", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8)).pack(side="right")
-        tk.Label(sig_f, text=" ♥ ", bg=BG_MAIN, fg="#388bfd", font=("Sans", 9, "bold")).pack(side="right")
-        tk.Label(sig_f, text="Designed with", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8)).pack(side="right")
-        btn_bar = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1); btn_bar.pack(fill="x", pady=(4, 0))
-        tk.Button(btn_bar, text="Close" if not is_pt else "Fechar", bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=18, pady=6, command=root.destroy).pack(side="left")
-        def export_active_tab():
-            act = ["incident", "ram", "custody"][nb.index(nb.select())]
-            p_out = execute_forensic_action(act, alert_data)
-            try:
-                if os.geteuid() == 0 and os.path.isdir("/home/mint"):
-                    subprocess.Popen(["sudo", "-u", "mint", "xdg-open", p_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    subprocess.Popen(["xdg-open", p_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception: pass
-            messagebox.showinfo("CyberShield DFIR", f"{s['done_msg']}\n{p_out}")
-        act_btn = tk.Button(btn_bar, text="Export Report (PDF)", bg=ACCENT, fg="#ffffff", relief="flat", padx=16, pady=6, font=("Sans", 9, "bold"), command=export_active_tab)
-        act_btn.pack(side="right")
-        nb.bind("<<NotebookTabChanged>>", lambda e: act_btn.config(text=(["Export Report (PDF)", "Dump RAM & Export (PDF)", "Seal & Export Custody (PDF)"] if not is_pt else ["Exportar Relatório (PDF)", "Dump RAM & Exportar (PDF)", "Selar & Exportar Custódia (PDF)"])[nb.index(nb.select())]))
-        root.mainloop()
-    except Exception: execute_forensic_action("incident", alert_data)
+        from tkinter import messagebox, ttk
+        root = tk.Tk()
+    except Exception as e:  # noqa: BLE001 - no tkinter or no display
+        print(f"Graphical console unavailable ({e}); exporting the incident report instead.", file=sys.stderr)
+        print(execute_forensic_action("incident", alert_data, cfg))
+        return 0
 
-def monitor_loop():
-    seen = {p: os.path.getsize(p) for p in ["/var/log/auth.log", "/var/log/ufw.log", "/var/log/suricata/fast.log"] if os.path.exists(p)}
-    while True:
-        cfg = load_config(); min_cvss = float(cfg.get("min_cvss", 0.0))
-        rules = load_sigma_rules("linux")
-        for p, last in list(seen.items()):
-            if not os.path.exists(p): continue
-            sz = os.path.getsize(p)
-            if sz < last: last = 0
-            if sz > last:
-                with open(p, "r", encoding="utf-8", errors="replace") as f: f.seek(last); data = f.read(); seen[p] = f.tell()
-                for line in data.splitlines():
-                    al = evaluate_sigma_line(line, rules)
-                    if al:
-                        append_tamper_evident_log(cfg, al["cvss"], al["severity"], al["mitre"], al["title"])
-                        if al["cvss"] >= min_cvss and os.environ.get("DISPLAY"): launch_triage_gui(al, cfg.get("lang", "EN"))
-        time.sleep(3)
+    iocs = extract_iocs(alert_data.get("details", ""))
+    block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
+    BG_MAIN, BG_CARD, BG_CODE, BG_BAR, BORDER = "#16181d", "#1e2127", "#111317", "#23272f", "#2f343f"
+    FG_TEXT, FG_MUTED, ACCENT, BTN_SEC, DANGER = "#e6edf3", "#8b949e", "#1f6feb", "#262b33", "#b62324"
+    root.title(t["title"])
+    root.geometry("980x780")
+    root.configure(bg=BG_MAIN)
+
+    def draw_icon(cv, ok=False):
+        cv.delete("all")
+        if ok:
+            cv.create_line(3, 8, 6, 11, 13, 4, fill="#3fb950", width=1.6, capstyle="round", joinstyle="round")
+        else:
+            cv.create_line(3, 5, 3, 13, 11, 13, fill=FG_MUTED, width=1.2)
+            cv.create_rectangle(6, 2, 13, 10, outline=FG_MUTED, fill=BG_BAR, width=1.2)
+
+    def copy_code(txt_cmd, cv):
+        root.clipboard_clear()
+        root.clipboard_append(txt_cmd)
+        root.update()
+        draw_icon(cv, True)
+        root.after(1400, lambda: draw_icon(cv, False))
+
+    def code_step(parent, title_lbl, cmd_block):
+        tk.Label(parent, text=title_lbl, bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(8, 3))
+        box = tk.Frame(parent, bg=BG_CODE, highlightbackground=BORDER, highlightthickness=1)
+        box.pack(fill="x", pady=(0, 4))
+        tk.Label(box, text=cmd_block, bg=BG_CODE, fg=FG_TEXT, font=("Monospace", 8), justify="left", anchor="w", wraplength=890, padx=10, pady=8).pack(anchor="w", fill="x")
+        bar = tk.Frame(box, bg=BG_BAR, height=24)
+        bar.pack(fill="x")
+        tk.Label(bar, text=t["caution"], bg=BG_BAR, fg=FG_MUTED, font=("Sans", 7), padx=10).pack(side="left", pady=3)
+        cv = tk.Canvas(bar, width=16, height=16, bg=BG_BAR, highlightthickness=0, cursor="hand2")
+        draw_icon(cv, False)
+        cv.bind("<Button-1>", lambda e, c=cmd_block, w=cv: copy_code(c, w))
+        cv.pack(side="right", padx=10, pady=3)
+
+    def card(parent, text, mono=False):
+        f = tk.Frame(parent, bg=BG_CARD, padx=12, pady=10, highlightbackground=BORDER, highlightthickness=1)
+        f.pack(fill="x", pady=(2, 4))
+        tk.Label(f, text=text, bg=BG_CARD, fg=FG_TEXT, font=("Monospace" if mono else "Sans", 8), justify="left", anchor="w", wraplength=900).pack(anchor="w")
+
+    sev, cvss_v = str(alert_data.get("severity", "MEDIUM")).upper(), alert_data.get("cvss", "n/a")
+    top = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
+    top.pack(fill="x")
+    tk.Label(top, text=t["header"], bg=BG_CARD, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(side="left")
+    tk.Label(top, text=f"  {sev}  |  SCORE {cvss_v}  ", bg=(DANGER if sev in ("CRITICAL", "HIGH") else "#2563eb"), fg="#ffffff", font=("Sans", 8, "bold"), padx=8, pady=3).pack(side="right")
+
+    sty = ttk.Style()
+    sty.theme_use("clam")
+    sty.configure("TNotebook", background=BG_MAIN, borderwidth=0)
+    sty.configure("TNotebook.Tab", background=BG_CARD, foreground=FG_MUTED, padding=[16, 7], borderwidth=0, font=("Sans", 9, "bold"))
+    sty.map("TNotebook.Tab", background=[("selected", BG_MAIN)], foreground=[("selected", FG_TEXT)])
+    nb = ttk.Notebook(root)
+    nb.pack(fill="both", expand=True, padx=14, pady=(8, 2))
+    tabs = [tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6) for _ in range(3)]
+    for frame, label in zip(tabs, t["tabs"]):
+        nb.add(frame, text=label)
+
+    analyst, host = getpass.getuser(), os.uname().nodename
+    case_hint = f"CASE-{alert_data.get('id', 'manual')}-<UTC>"
+    src = ", ".join(iocs["ips"]) or f"{host} (local)"
+    tgt = ", ".join(iocs["users"]) or "-"
+    card(tabs[0], (f"INCIDENT TRIAGE (NIST SP 800-61)\nRule: {alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}\n"
+                   f"Detected: {alert_data.get('timestamp', utc_stamp())} | Host: {host} | Analyst: {analyst}\n"
+                   f"Score: {cvss_v}/10 [{sev}] (rule-assigned, CVSS scale) | SLA: {alert_data.get('sla', 'n/a')}\n"
+                   f"MITRE ATT&CK: {alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}\n"
+                   f"Weakness: {alert_data.get('cwe') or alert_data.get('cve', 'n/a')}\n"
+                   f"Source: {src} | Target user: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
+                   f"Compliance reference: {alert_data.get('compliance', 'n/a')}"), mono=True)
+    code_step(tabs[0], t["s1"], "who -a")
+    code_step(tabs[0], t["s2"], "last -n 5")
+    if block_ip:
+        code_step(tabs[0], t["s3_ip"], f"sudo ufw prepend deny from {block_ip} to any")
+    else:
+        code_step(tabs[0], t["s3_local"], "passwd\nsudo visudo -c && sudo grep -rv '^#' /etc/sudoers.d/")
+    tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", 8), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
+
+    case_var = f'CASE="$HOME/Desktop/evidence/{case_hint}"'
+    card(tabs[1], f"RFC 3227 — {t['vol_obj']}")
+    code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
+                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
+                                'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
+                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"')
+    code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"')
+    code_step(tabs[1], t["v3"], 'sudo gcore -o "$CASE/01_IMMUTABLE_MASTER/ram_memory" <PID>')
+    code_step(tabs[1], t["v4"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/* "$CASE/02_WORKING_COPY/"\n'
+                                'strings "$CASE/02_WORKING_COPY/ram_memory.<PID>" | grep -E "https?://|([0-9]{1,3}\\.){3}[0-9]{1,3}"')
+
+    card(tabs[2], f"ISO/IEC 27037 — {t['cus_obj']}")
+    code_step(tabs[2], t["c1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"')
+    code_step(tabs[2], t["c2"], '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* > CHAIN-OF-CUSTODY.sha256)\ndate -u > "$CASE/SEALED-AT-UTC.txt"')
+    code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
+                                '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256)')
+    code_step(tabs[2], t["c4"], 'chmod a-w "$CASE"/01_IMMUTABLE_MASTER/*\nsudo chattr +i "$CASE"/01_IMMUTABLE_MASTER/* && lsattr "$CASE/01_IMMUTABLE_MASTER"')
+
+    f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
+    f_info.pack(fill="x")
+    tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
+    tk.Label(f_info, text="Designed with ♥ by jpg.fernandes@gmail.com", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8)).pack(side="right")
+
+    btn_bar = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
+    btn_bar.pack(fill="x", pady=(4, 0))
+    tk.Button(btn_bar, text=t["close"], bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=18, pady=6, command=root.destroy).pack(side="left")
+
+    def do_block():
+        if not messagebox.askyesno("CyberShield DFIR", t["confirm"].format(ip=block_ip)):
+            return
+        ok, msg = request_block(block_ip, cfg)
+        (messagebox.showinfo if ok else messagebox.showerror)("CyberShield DFIR", msg)
+
+    if block_ip:
+        tk.Button(btn_bar, text=t["block"].format(ip=block_ip), bg=DANGER, fg="#ffffff", relief="flat", padx=14, pady=6,
+                  font=("Sans", 9, "bold"), command=do_block).pack(side="left", padx=(10, 0))
+
+    def export_active_tab():
+        act = ["incident", "volatile", "custody"][nb.index(nb.select())]
+        try:
+            p_out = execute_forensic_action(act, alert_data, cfg)
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("CyberShield DFIR", str(e))
+            return
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", p_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        messagebox.showinfo("CyberShield DFIR", f"{t['done']}\n{p_out}")
+
+    act_btn = tk.Button(btn_bar, text=t["buttons"][0], bg=ACCENT, fg="#ffffff", relief="flat", padx=16, pady=6, font=("Sans", 9, "bold"), command=export_active_tab)
+    act_btn.pack(side="right")
+    nb.bind("<<NotebookTabChanged>>", lambda e: act_btn.config(text=t["buttons"][nb.index(nb.select())]))
+    root.mainloop()
+    return 0
+
+
+DEMO_ALERT = {
+    "id": "cs-lin-003", "cvss": 6.5, "severity": "MEDIUM", "sla": "15 min",
+    "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
+    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N", "tactic": "TA0006 Credential Access",
+    "mitre": "T1110.001 Password Guessing", "title": "SSH brute force (demo)", "logsource": "/var/log/auth.log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "details": "5 events within 60s (group: 185.220.101.42). Last: Failed password for invalid user admin from 185.220.101.42 port 54122 ssh2",
+}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="cybershield", description="CyberShield DFIR (educational) — Linux engine")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--daemon", action="store_true", help="run the detection daemon (root)")
+    g.add_argument("--verify", action="store_true", help="verify the audit vault (root)")
+    g.add_argument("--list", nargs="?", const=10, type=int, metavar="N", help="list the N most recent alerts")
+    g.add_argument("--triage", nargs="?", const=1, type=int, metavar="N", help="open the console for the N-th most recent alert")
+    g.add_argument("--demo", action="store_true", help="open the console with a sample alert")
+    g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
+    g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
+    a = ap.parse_args(argv)
+    cfg = load_config()
+
+    if a.daemon:
+        return run_daemon(cfg)
+    if a.verify:
+        return verify_vault(cfg=cfg)
+    if a.block:
+        ok, msg = block_ip_safely(a.block, cfg)
+        print(msg)
+        return 0 if ok else 1
+    if a.list is not None or a.triage is not None:
+        try:
+            alerts = read_alerts(cfg, max(a.list or 0, a.triage or 0, 1))
+        except PermissionError:
+            print("No access to the alert queue. Ask an administrator to add you to the 'cybershield' group.", file=sys.stderr)
+            return 1
+        if not alerts:
+            print("No queued alerts.")
+            return 0
+        if a.list is not None:
+            for i, al in enumerate(alerts, 1):
+                print(f"{i:>3}  {al.get('timestamp', '?')}  [{al.get('severity', '?'):<8}] {al.get('cvss', '?'):>4}  {al.get('id', '?')}  {al.get('title', '')}")
+            return 0
+        if a.triage > len(alerts):
+            print(f"Only {len(alerts)} alerts are queued.", file=sys.stderr)
+            return 1
+        return launch_triage_gui(alerts[a.triage - 1], cfg)
+    if a.demo:
+        return launch_triage_gui(dict(DEMO_ALERT, timestamp=utc_stamp()), cfg)
+    ap.print_help()
+    return 0
+
 
 if __name__ == "__main__":
-    if "--verify" in sys.argv: sys.exit(verify_vault())
-    if "--demo" in sys.argv:
-        launch_triage_gui({"cvss": "8.2", "severity": "HIGH", "sla": "10 min", "cve": "CWE-307 (Brute Force) | Ref: CVE-2024-6387 (OpenSSH)", "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N", "tactic": "TA0006 Credential Access", "mitre": "T1110.001 Password Guessing", "sensor": "Linux System (PAM/SSHD) + Wazuh Agent", "title": "CyberShield DFIR v3.3 Pro Demo", "details": "Failed password for invalid user admin from 185.220.101.42 port 54122 ssh2", "playbook": PLAYBOOKS["AUTH"][load_config().get("lang", "EN")]}, load_config().get("lang", "EN"))
-        sys.exit(0)
-    monitor_loop()
+    sys.exit(main())

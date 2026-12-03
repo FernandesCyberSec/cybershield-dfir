@@ -1,0 +1,97 @@
+﻿# Windows engine tests (no Pester needed). Run: pwsh -File tests/test_windows.ps1   (or powershell.exe for 5.1)
+$ErrorActionPreference = "Stop"
+$tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("cs_test_" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tmp | Out-Null
+$env:CYBERSHIELD_VAULT_DIR = Join-Path $tmp "vault"
+$env:CYBERSHIELD_EVIDENCE_DIR = Join-Path $tmp "evidence"
+
+. (Join-Path $PSScriptRoot "..\windows\cybershield_win.ps1")   # must only load functions
+
+$script:failed = 0
+function Assert([bool]$Cond, [string]$Name) {
+    if ($Cond) { Write-Host "[PASS] $Name" } else { Write-Host "[FAIL] $Name"; $script:failed++ }
+}
+
+try {
+    Assert ($null -ne (Get-Command Test-SafePublicIP -ErrorAction SilentlyContinue)) "dot-sourcing loads functions without running the entry point"
+
+    foreach ($good in "8.8.8.8", "185.220.101.42", "2a01:4f8::1") { Assert (Test-SafePublicIP $good) "public IP accepted: $good" }
+    foreach ($bad in "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "100.64.0.1", "169.254.1.1", "0.0.0.0", "224.0.0.1",
+                     "203.0.113.5", "8.8.8", "1", "::1", "fe80::1", "fd00::1", "2001:db8::1", "::ffff:192.168.1.1", "garbage") {
+        Assert (-not (Test-SafePublicIP $bad)) "guardrail refuses: $bad"
+    }
+
+    $i = Extract-IoCs "An account failed to log on. Account Name: - Account Name: admin Source Network Address: 185.220.101.42 at 11:45:00"
+    Assert (($i.IPs -join ",") -eq "185.220.101.42") "IoC IP extraction ignores timestamps"
+    Assert (($i.Users -join ",") -eq "admin") "IoC user extraction skips '-'"
+
+    # Vault: empty -> chain -> tamper -> truncation
+    New-Item -ItemType Directory -Path $env:CYBERSHIELD_VAULT_DIR | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $env:CYBERSHIELD_VAULT_DIR ".vault.key"), ("b" * 64))
+    Assert ((Test-CsVault).Code -eq 0) "empty vault verifies"
+    Write-TamperEvidentLog 8.8 "CRITICAL" "T1190" "Payload: `$(calc.exe); id" | Out-Null
+    Write-TamperEvidentLog 6.0 "MEDIUM" "T1548" "line`r`n[2026] forged | PREV_HASH:0000" | Out-Null
+    Write-TamperEvidentLog 5.0 "LOW" "T0000" "third" | Out-Null
+    $r = Test-CsVault
+    Assert ($r.Code -eq 0 -and $r.Message -like "*HMAC*") "HMAC chain verifies ($($r.Message))"
+    $log = Join-Path $env:CYBERSHIELD_VAULT_DIR "cybershield-audit.log"
+    $lines = [System.IO.File]::ReadAllLines($log)
+    Assert ($lines.Count -eq 3) "CRLF injection cannot add vault lines"
+
+    $orig = [System.IO.File]::ReadAllText($log)
+    $edited = $lines.Clone(); $edited[0] = $edited[0].Replace("CRITICAL", "LOW")
+    [System.IO.File]::WriteAllText($log, (($edited -join "`n") + "`n"))
+    Assert ((Test-CsVault).Code -eq 2) "edited entry detected"
+
+    [System.IO.File]::WriteAllText($log, (($lines[0..1] -join "`n") + "`n"))
+    $r = Test-CsVault
+    Assert ($r.Code -eq 2 -and $r.Message -like "*head records 3*") "truncation detected"
+    [System.IO.File]::WriteAllText($log, $orig)
+    Assert ((Test-CsVault).Code -eq 0) "restored vault verifies"
+
+    # Correlation
+    $rule = [pscustomobject]@{ id = "cs-win-4625"; title = "t"; cvss = 6.5; severity = "MEDIUM"; event_id = 4625
+                               threshold = [pscustomobject]@{ count = 3; window_sec = 60; group_by = "ip" } }
+    $t0 = Get-Date; $fired = @()
+    for ($n = 0; $n -lt 7; $n++) {
+        $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule "Failed logon Source Network Address: 185.220.101.42") ($t0.AddSeconds($n))
+        if ($al) { $fired += $n }
+    }
+    Assert (($fired -join ",") -eq "2,5") "threshold fires every 3 events (got $($fired -join ','))"
+
+    # Keyword exclusions
+    $r4672 = [pscustomobject]@{ keywords_none = @("Account Name:`t`tSYSTEM") }
+    Assert (-not (Test-CsRuleKeywords $r4672 "Subject: Account Name:`t`tSYSTEM")) "keywords_none excludes SYSTEM"
+    Assert (Test-CsRuleKeywords $r4672 "Subject: Account Name:`t`talice") "keywords_none keeps other accounts"
+
+    # Alert queue & profile threshold
+    Invoke-CsProcessAlert @{ min_cvss = 7.0 } @{ id = "low"; cvss = 3.0; severity = "LOW"; mitre = "T"; title = "low"; details = "" }
+    Invoke-CsProcessAlert @{ min_cvss = 7.0 } @{ id = "high"; cvss = 9.0; severity = "HIGH"; mitre = "T"; title = "high"; details = ""; threshold = $rule.threshold }
+    $q = @(Get-CsAlerts 10)
+    Assert ($q.Count -eq 1 -and $q[0].id -eq "high") "only alerts above min_cvss are queued"
+
+    # Rules file
+    $rules = Get-Content (Join-Path $PSScriptRoot "..\rules\sigma_rules.json") -Raw | ConvertFrom-Json
+    $win = @($rules | Where-Object { $_.platform -eq "windows" })
+    Assert ($win.Count -ge 4 -and -not ($win | Where-Object { -not $_.event_id })) "windows rules have event_id"
+
+    # Report export escapes HTML and seals custody
+    $alert = @{ id = "cs-win-4625"; title = "<script>alert(1)</script>"; cvss = 6.5; severity = "MEDIUM"; details = "from 185.220.101.42" }
+    $html = Export-ForensicBrief "custody" $alert
+    $content = [System.IO.File]::ReadAllText($html)
+    Assert ($content -notlike "*<script>alert(1)*" -and $content -like "*&lt;script&gt;*") "HTML report escapes alert fields"
+    $case = Get-ChildItem $env:CYBERSHIELD_EVIDENCE_DIR -Directory | Where-Object { $_.Name -like "CASE-cs-win-4625-*" } | Select-Object -First 1
+    $manifest = [System.IO.File]::ReadAllLines((Join-Path $case.FullName "01_IMMUTABLE_MASTER\CHAIN-OF-CUSTODY.sha256"))
+    $ok = $true
+    foreach ($row in $manifest) {
+        $d, $name = $row -split "  ", 2
+        if ((Get-FileHash (Join-Path $case.FullName "02_WORKING_COPY\$name") -Algorithm SHA256).Hash.ToLower() -ne $d) { $ok = $false }
+    }
+    Assert ($manifest.Count -eq 3 -and $ok) "custody manifest matches working copy"
+} finally {
+    Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($script:failed -gt 0) { Write-Host "$script:failed test(s) failed"; exit 1 }
+Write-Host "All Windows engine tests passed."

@@ -1,66 +1,190 @@
-#!/bin/bash
-# CyberShield DFIR v3.0 — Modular Linux Installer
-# License: MIT | Educational & Self-Learning Only (No Warranties)
-set -e
+#!/usr/bin/env bash
+# CyberShield DFIR v4.1 — Linux installer
+# License: MIT | Educational & lab use only (no warranties)
+#
+# Interactive:      sudo bash linux/install-linux.sh
+# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice
+set -euo pipefail
 
-if [ ! -t 0 ] && command -v x-terminal-emulator >/dev/null 2>&1; then
-    exec x-terminal-emulator -e bash "$0" "$@"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+ENGINE_SRC="$SCRIPT_DIR/cybershield_linux.py"
+RULES_SRC="$REPO_ROOT/rules/sigma_rules.json"
+
+LIB_DIR=/usr/local/lib/cybershield
+ETC_DIR=/etc/cybershield
+VAULT_DIR=/var/lib/cybershield-vault
+VAULT_LOG="$VAULT_DIR/cybershield-audit.log"
+KEY_FILE="$VAULT_DIR/.vault.key"
+UNIT=/etc/systemd/system/cybershield-dfir.service
+GROUP=cybershield
+
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo bash "$0" "$@"
 fi
 
-echo "=================================================================="
-echo "  CyberShield DFIR v3.0 — Modular Installer (Linux)"
-echo "  MIT License | Educational & Lab Use Only (No Warranties)"
-echo "=================================================================="
-read -p "Type YES to accept the MIT License & Educational Disclaimer: " ACK
-[ "$ACK" != "YES" ] && exit 1
+ASSUME_YES=0 LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --yes|-y)   ASSUME_YES=1 ;;
+        --lang)     LANG_SEL="${2:-}"; shift ;;
+        --profile)  PROF_SEL="${2:-}"; shift ;;
+        --net-dir)  NET_DIR="${2:-}"; NET_DIR_SET=1; shift ;;
+        --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
+        -h|--help)  sed -n '2,7p' "$0"; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
 
-read -p "Select Language [EN/PT] (default EN): " LANG_SEL
-LANG_SEL=${LANG_SEL^^}
-[ "$LANG_SEL" != "PT" ] && LANG_SEL="EN"
+for f in "$ENGINE_SRC" "$RULES_SRC"; do
+    [ -f "$f" ] || { echo "[ERROR] Missing $f — run this script from a full copy of the repository." >&2; exit 1; }
+done
+command -v python3 >/dev/null || { echo "[ERROR] python3 is required." >&2; exit 1; }
+command -v systemctl >/dev/null || { echo "[ERROR] systemd is required." >&2; exit 1; }
+python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$RULES_SRC" || { echo "[ERROR] rules file is not valid JSON." >&2; exit 1; }
 
-read -p "Select Profile [LAB (CVSS>=0.0) / PROD (CVSS>=7.0)] (default LAB): " PROF_SEL
-MIN_CVSS="0.0"
-[ "${PROF_SEL^^}" = "PROD" ] && MIN_CVSS="7.0"
-
-read -p "Optional Network Share Path for Dual-Write Logs (leave blank for Local Vault only): " NET_DIR
-
-sudo mkdir -p /usr/local/lib/cybershield /etc/cybershield /var/lib/cybershield-vault
-sudo cp -f "$(dirname "$0")/linux/cybershield_linux.py" /usr/local/lib/cybershield/cybershield_linux.py
-sudo chown root:root /usr/local/lib/cybershield /usr/local/lib/cybershield/cybershield_linux.py /etc/cybershield /var/lib/cybershield-vault
-sudo chmod 755 /usr/local/lib/cybershield /usr/local/lib/cybershield/cybershield_linux.py /etc/cybershield
-sudo chmod 750 /var/lib/cybershield-vault
-
-sudo touch /var/lib/cybershield-vault/cybershield-audit.log
-sudo chmod 640 /var/lib/cybershield-vault/cybershield-audit.log
-sudo chattr +a /var/lib/cybershield-vault/cybershield-audit.log 2>/dev/null || true
-
-sudo tee /etc/cybershield/config.json >/dev/null << EOF_JSON
-{
-  "lang": "$LANG_SEL",
-  "min_cvss": $MIN_CVSS,
-  "net_log_dir": "$NET_DIR",
-  "vault_log": "/var/lib/cybershield-vault/cybershield-audit.log"
+ask() { # ask VAR "prompt" default
+    local __v
+    if [ "$ASSUME_YES" -eq 1 ]; then __v="$3"; else read -r -p "$2" __v; __v="${__v:-$3}"; fi
+    printf -v "$1" '%s' "$__v"
 }
-EOF_JSON
-sudo chmod 644 /etc/cybershield/config.json
 
-sudo tee /etc/systemd/system/cybershield-dfir.service >/dev/null << 'EOF_SVC'
+echo "=================================================================="
+echo "  CyberShield DFIR v4.1 — Installer (Linux)"
+echo "  MIT License | Educational & lab use only (no warranties)"
+echo "=================================================================="
+if [ "$ASSUME_YES" -ne 1 ]; then
+    read -r -p "Type YES to accept the MIT License & educational disclaimer: " ACK
+    [ "$ACK" = "YES" ] || exit 1
+fi
+
+[ -n "$LANG_SEL" ] || ask LANG_SEL "Language [EN/PT] (default EN): " "EN"
+LANG_SEL="${LANG_SEL^^}"; [ "$LANG_SEL" = "PT" ] || LANG_SEL="EN"
+
+[ -n "$PROF_SEL" ] || ask PROF_SEL "Profile [LAB = queue every alert / PROD = queue score >= 7.0] (default LAB): " "LAB"
+MIN_CVSS="0.0"; [ "${PROF_SEL^^}" = "PROD" ] && MIN_CVSS="7.0"
+
+[ "$NET_DIR_SET" -eq 1 ] || ask NET_DIR "Optional mounted network share for the off-host log mirror (blank = none): " ""
+if [ -n "$NET_DIR" ]; then
+    case "$NET_DIR" in
+        /*) ;;
+        *) echo "[ERROR] The network share path must be absolute." >&2; exit 1 ;;
+    esac
+    case "$NET_DIR" in
+        *[[:space:][:cntrl:]\"\'\\]*) echo "[ERROR] Use a network share path without spaces, quotes or backslashes." >&2; exit 1 ;;
+    esac
+    [ -d "$NET_DIR" ] || echo "[WARN] $NET_DIR does not exist yet; mirroring starts once it is mounted."
+fi
+
+if [ "$ADD_USER_SET" -ne 1 ] && [ -n "$ADD_USER" ] && [ "$ASSUME_YES" -ne 1 ]; then
+    read -r -p "Allow user '$ADD_USER' to open the triage console (adds them to the '$GROUP' group)? [Y/n]: " A
+    [[ "${A,,}" == "n" ]] && ADD_USER=""
+fi
+
+# --- files -------------------------------------------------------------------
+getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
+install -d -o root -g root -m 0755 "$LIB_DIR" "$ETC_DIR"
+install -o root -g root -m 0755 "$ENGINE_SRC" "$LIB_DIR/cybershield_linux.py"
+install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
+cat > /usr/local/bin/cybershield <<'EOF_WRAP'
+#!/bin/sh
+exec /usr/bin/python3 /usr/local/lib/cybershield/cybershield_linux.py "$@"
+EOF_WRAP
+chmod 0755 /usr/local/bin/cybershield
+
+# Vault: setgid directory so queue files stay readable by the group; key and log stay root-only.
+install -d -o root -g "$GROUP" -m 2750 "$VAULT_DIR"
+
+if [ -s "$VAULT_LOG" ] && [ ! -s "$KEY_FILE" ]; then
+    LEGACY="$VAULT_DIR/cybershield-audit.legacy-$(date -u +%Y%m%dT%H%M%SZ).log"
+    echo "[INFO] Archiving the pre-4.1 (unkeyed) vault to $LEGACY"
+    chattr -a "$VAULT_LOG" 2>/dev/null || true
+    mv "$VAULT_LOG" "$LEGACY"
+    chmod 0440 "$LEGACY"
+    rm -f "$VAULT_LOG.head"
+fi
+if [ ! -s "$KEY_FILE" ]; then
+    ( umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$KEY_FILE" )
+fi
+chown root:root "$KEY_FILE"; chmod 0600 "$KEY_FILE"
+
+touch "$VAULT_LOG"
+chown root:root "$VAULT_LOG"; chmod 0600 "$VAULT_LOG"
+chattr +a "$VAULT_LOG" 2>/dev/null || echo "[WARN] chattr +a not supported on this filesystem."
+for q in cybershield-alerts.jsonl cybershield-siem.jsonl; do
+    touch "$VAULT_DIR/$q"; chown root:"$GROUP" "$VAULT_DIR/$q"; chmod 0640 "$VAULT_DIR/$q"
+done
+
+LANG_SEL="$LANG_SEL" MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" python3 - "$ETC_DIR/config.json" <<'EOF_PY'
+import json, os, sys
+cfg = {"lang": os.environ["LANG_SEL"], "min_cvss": float(os.environ["MIN_CVSS"]),
+       "net_log_dir": os.environ["NET_DIR"], "vault_log": os.environ["VAULT_LOG"], "tlp": "TLP:AMBER"}
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2)
+EOF_PY
+chown root:root "$ETC_DIR/config.json"; chmod 0644 "$ETC_DIR/config.json"
+
+if [ -n "$ADD_USER" ] && id "$ADD_USER" >/dev/null 2>&1; then
+    usermod -a -G "$GROUP" "$ADD_USER"
+    echo "[OK] '$ADD_USER' added to '$GROUP' (log out and back in for it to take effect)."
+fi
+
+# --- service: detection only, no GUI; sandboxed --------------------------------
+RW_PATHS="$VAULT_DIR"
+CAPS="CAP_DAC_READ_SEARCH"
+if [ -n "$NET_DIR" ]; then
+    RW_PATHS="$RW_PATHS -$NET_DIR"
+    CAPS="$CAPS CAP_DAC_OVERRIDE"   # network shares are often not owned by root
+fi
+cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v3.0 Modular Defense & Forensics Daemon
+Description=CyberShield DFIR v4.1 detection daemon (educational)
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /usr/local/lib/cybershield/cybershield_linux.py
-Restart=always
+ExecStart=/usr/bin/python3 $LIB_DIR/cybershield_linux.py --daemon
+Restart=on-failure
 RestartSec=5
+UMask=0027
 ProtectSystem=strict
-ReadWritePaths=/var/lib/cybershield-vault
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=$CAPS
+ReadWritePaths=$RW_PATHS
 
 [Install]
 WantedBy=multi-user.target
 EOF_SVC
 
-sudo systemctl daemon-reload
-sudo systemctl enable --now cybershield-dfir.service
-echo "[OK] CyberShield DFIR v3.0 installed. Run 'sudo python3 /usr/local/lib/cybershield/cybershield_linux.py --verify' anytime."
+systemctl daemon-reload
+systemctl enable cybershield-dfir.service >/dev/null
+systemctl restart cybershield-dfir.service
+sleep 1
+if systemctl is-active --quiet cybershield-dfir.service; then
+    echo "[OK] Service running."
+else
+    echo "[ERROR] Service failed to start:"
+    journalctl -u cybershield-dfir.service -n 20 --no-pager
+    exit 1
+fi
+
+cybershield --verify || true
+cat <<EOF_DONE
+
+[OK] CyberShield DFIR v4.1 installed.
+  sudo cybershield --verify     verify the audit vault
+  cybershield --list            list recent alerts      (members of '$GROUP')
+  cybershield --triage          open the triage console (as your normal user)
+  cybershield --demo            open the console with a sample alert
+  sudo cybershield --block IP   block a public IP with UFW
+EOF_DONE

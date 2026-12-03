@@ -1,26 +1,35 @@
-#!/bin/bash
-# CyberShield DFIR v3.1 — Clean & Safe Uninstaller (Linux)
-# License: MIT | Educational & Self-Learning Only
-set -e
+#!/usr/bin/env bash
+# CyberShield DFIR v4.1 — Uninstaller (Linux)
+# License: MIT | Educational & lab use only
+# Keeps the audit vault (log + HMAC key) unless you explicitly choose to delete it.
+set -euo pipefail
 
-echo "=================================================================="
-echo "  CyberShield DFIR v3.1 — Clean Uninstaller (Linux)"
-echo "=================================================================="
-read -p "Type YES to stop the service and remove CyberShield binaries: " ACK
-[ "$ACK" != "YES" ] && exit 1
-
-sudo systemctl disable --now cybershield-dfir.service 2>/dev/null || true
-sudo rm -f /etc/systemd/system/cybershield-dfir.service
-sudo systemctl daemon-reload
-sudo rm -rf /usr/local/lib/cybershield /etc/cybershield
-
-read -p "Do you also want to unlock and delete the audit vault (/var/lib/cybershield-vault)? [y/N]: " DEL_VAULT
-if [[ "${DEL_VAULT,,}" == "y" ]]; then
-    sudo chattr -a /var/lib/cybershield-vault/cybershield-audit.log 2>/dev/null || true
-    sudo rm -rf /var/lib/cybershield-vault
-    echo "[OK] Audit vault removed."
-else
-    echo "[OK] Audit vault preserved at /var/lib/cybershield-vault."
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo bash "$0" "$@"
 fi
 
-echo "[OK] CyberShield DFIR cleanly uninstalled."
+VAULT_DIR=/var/lib/cybershield-vault
+
+echo "=================================================================="
+echo "  CyberShield DFIR v4.1 — Uninstaller (Linux)"
+echo "=================================================================="
+read -r -p "Type YES to stop the service and remove CyberShield: " ACK
+[ "$ACK" = "YES" ] || exit 1
+
+systemctl disable --now cybershield-dfir.service 2>/dev/null || true
+rm -f /etc/systemd/system/cybershield-dfir.service
+systemctl daemon-reload
+rm -rf /usr/local/lib/cybershield /etc/cybershield
+rm -f /usr/local/bin/cybershield
+
+read -r -p "Also delete the audit vault and its HMAC key ($VAULT_DIR)? This cannot be undone. [y/N]: " DEL_VAULT
+if [[ "${DEL_VAULT,,}" == "y" ]]; then
+    chattr -a "$VAULT_DIR"/cybershield-audit*.log 2>/dev/null || true
+    rm -rf "$VAULT_DIR"
+    getent group cybershield >/dev/null && groupdel cybershield || true
+    echo "[OK] Audit vault and 'cybershield' group removed."
+else
+    echo "[OK] Audit vault and key preserved at $VAULT_DIR (verify later with the engine's --verify)."
+fi
+
+echo "[OK] CyberShield DFIR uninstalled. UFW rules added by CyberShield were left in place (list them with: sudo ufw status numbered)."
