@@ -465,3 +465,9 @@ def test_seal_refuses_a_report_changed_since_export(cfg, tmp_path, monkeypatch):
     rep.write_bytes(b"b")
     ok, msg = cs.seal_report(str(rep), cfg)
     assert not ok and "MISMATCH" in msg
+
+
+def test_report_explains_how_to_verify_itself():
+    steps = cs.report_integrity_steps("/x/Relatorios-SOC/SECURITY-INCIDENT-1.pdf")
+    assert "R='SECURITY-INCIDENT-1.pdf'" in steps and 'sha256sum -c "$R.sha256"' in steps
+    assert '--verify-report "$R"' in steps and "cannot contain its own hash" in steps

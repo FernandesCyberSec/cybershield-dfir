@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.7.1] - 2026-12-03
+### Added
+- **Report integrity steps**, asked for by the author:
+  - every report (PDF, text and HTML) ends with a "Report Integrity" section: where its SHA-256 is, why it cannot be inside the report, and the commands to verify it (`sha256sum -c`, `--verify-report`, `--verify`);
+  - the console's Chain of Custody tab has a step 5 on Linux (hash the report, seal it in the vault, verify it before handing it over) and the same commands on Windows.
+- Windows: `-VerifyReport <file>` (sidecar and vault check, like `cybershield --verify-report` on Linux).
+
 ## [4.7.0] - 2026-12-03
 ### Added
 - **Report integrity.** Every exported report (PDF/text on Linux, HTML on Windows) gets a SHA-256 sidecar, `<report>.sha256`, in `sha256sum -c` format. The digest is also **sealed in the HMAC-chained audit vault**: on Linux the console asks for it through `pkexec` after the export (or `sudo cybershield --seal-report FILE`); on Windows when run as administrator. Asked for by the author.

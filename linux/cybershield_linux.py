@@ -22,6 +22,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.7.0"
+__version__ = "4.7.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -789,6 +790,18 @@ def vault_status_text(cfg):
     return {0: "Verified at export time", 2: "TAMPERING DETECTED", 3: "Not verified (requires root)"}.get(code, "Unknown") + f" — {msg}"
 
 
+def report_integrity_steps(report_path):
+    """How to check a report. Its own SHA-256 cannot be printed inside it (that would change the file)."""
+    name = os.path.basename(report_path)
+    return ("Its SHA-256 is in the .sha256 file next to it and sealed in the audit vault\n"
+            "(a report cannot contain its own hash). Verify it, in the report's folder:\n"
+            f"R='{name}'\n"
+            'sha256sum -c "$R.sha256"               # expect: OK\n'
+            'sudo cybershield --verify-report "$R"  # expect: Vault: OK\n'
+            "sudo cybershield --verify              # the vault chain is intact\n"
+            "Any MISMATCH: the report changed after export; use the sealed original.")
+
+
 def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sections_list, custody_box="", tlp="TLP:AMBER", vault_status=""):
     os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
     try:
@@ -805,6 +818,7 @@ def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sectio
             for sec_title, blocks in sections_list:
                 f.write(sec_title + "\n" + "\n".join(f"{l}\n{c}" for l, c in blocks) + "\n\n")
             f.write(custody_box + "\n")
+            f.write("\nReport integrity\n" + report_integrity_steps(txt_p) + "\n")
             if vault_status:
                 f.write(f"Audit vault: {vault_status}\n")
             f.write("\n(Install python3-reportlab for the PDF version.)\n")
@@ -878,6 +892,10 @@ def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sectio
         story.append(Paragraph(f"{next_sec}. Evidence Handling & Chain of Custody", st_sec))
         story.append(code_box(custody_box))
         next_sec += 1
+
+    story.append(Paragraph(f"{next_sec}. Report Integrity", st_sec))
+    story.append(code_box(report_integrity_steps(pdf_path)))
+    next_sec += 1
 
     story.append(Paragraph(f"{next_sec}. Sign-Off", st_sec))
     sig = Table([
@@ -1114,6 +1132,7 @@ UI = {
         "v4": "STEP 4 (Look for indicators in the working copy):",
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
+        "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
         "vol_obj": "OBJECTIVE: collect the most volatile state (connections, processes, sessions) before isolating or rebooting. "
                    "The export button captures sockets, processes and sessions; process memory dumps stay manual.",
         "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
@@ -1135,6 +1154,7 @@ UI = {
         "v4": "PASSO 4 (Procurar indicadores na cópia de trabalho):",
         "c1": "PASSO 1 (Criar as pastas do caso):", "c2": "PASSO 2 (Calcular os hashes das evidências originais):",
         "c3": "PASSO 3 (Copiar para a pasta de trabalho e verificar):", "c4": "PASSO 4 (Trancar as evidências originais; chattr +i exige root):",
+        "c5": "PASSO 5 (Hash do relatório, selá-lo no cofre e verificá-lo antes de o entregar):",
         "vol_obj": "OBJETIVO: recolher o estado mais volátil (ligações, processos, sessões) antes de isolar ou reiniciar. "
                    "O botão de exportação recolhe sockets, processos e sessões; o dump de memória de processos é manual.",
         "cus_obj": "OBJETIVO: preservar a integridade com pasta original/pasta de trabalho, hashes SHA-256 em formato sha256sum e original só de leitura.",
@@ -1287,6 +1307,11 @@ def launch_triage_gui(alert_data, cfg=None):
     code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
                                 '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256)')
     code_step(tabs[2], t["c4"], 'chmod a-w "$CASE"/01_IMMUTABLE_MASTER/*\nsudo chattr +i "$CASE"/01_IMMUTABLE_MASTER/* && lsattr "$CASE/01_IMMUTABLE_MASTER"')
+    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), "Relatorios-SOC"))
+    code_step(tabs[2], t["c5"], f'REPORT="$(ls -t {reports_dir}/*.pdf | head -1)"   # the export does steps a-b by itself\n'
+                                'sha256sum -- "$REPORT" > "$REPORT.sha256"            # a) hash (sha256sum format)\n'
+                                'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
+                                'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     f_info.pack(fill="x")

@@ -10,6 +10,7 @@ License: MIT | Purpose: Educational & lab use only (provided as-is, no warrantie
   -Triage [-Index N]  Open the triage console for the N-th most recent alert (run elevated, as yourself).
   -Demo               Open the console with a sample alert (nothing is written to the vault).
   -Block <IP>         Block a public IPv4/IPv6 address in Windows Defender Firewall and record it (Administrator).
+  -VerifyReport <F>   Check a report against its .sha256 sidecar and the digest sealed in the vault (Administrator).
 
 Dot-sourcing the script (". .\cybershield_win.ps1") only loads the functions; nothing runs.
 #>
@@ -18,10 +19,11 @@ param(
     [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List,
     [int]$Index = 1,
     [string]$Block = "",
+    [string]$VerifyReport = "",
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.7.0"
+$CsVersion  = "4.7.1"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -532,6 +534,7 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     $html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>$title</title><style>body{font-family:Segoe UI,Arial;font-size:12px;margin:24px}.hdr{background:#0f172a;color:#fff;padding:12px;display:flex;justify-content:space-between}table{width:100%;border-collapse:collapse;margin-top:8px}th{background:#0f172a;color:#fff;padding:5px;text-align:left}td{border:1px solid #cbd5e1;padding:5px;vertical-align:top}pre{background:#f1f5f9;border:1px solid #cbd5e1;padding:8px;white-space:pre-wrap}</style></head><body>" +
             "<div class='hdr'><div><b>CYBERSHIELD DFIR v$script:CsVersion — $title</b><br><small>Educational & lab edition | MIT License, no warranties</small></div><div style='color:#fbbf24'><b>$(ConvertTo-HtmlSafe $cfg.tlp)</b><br><small>$utcNow</small></div></div>" +
             "<h3>Case metadata</h3><table><tr><th>Parameter</th><th>Record</th></tr>$tr</table>$body" +
+            "<h3>Report integrity</h3><pre>$(ConvertTo-HtmlSafe (Get-CsReportIntegritySteps "$($Mode.ToUpper())-$tsId.html"))</pre>" +
             "<h3>Sign-off</h3><table><tr><th>Lead analyst: $(ConvertTo-HtmlSafe $env:USERNAME)</th><th>Reviewer</th></tr><tr><td>Signature: _______________________</td><td>Name / date (UTC): ___________________</td></tr></table></body></html>"
     $htmlPath = Join-Path $outDir "$($Mode.ToUpper())-$tsId.html"
     [System.IO.File]::WriteAllText($htmlPath, $html, $script:CsUtf8)
@@ -544,6 +547,35 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
         catch { Write-Warning "Report not sealed in the vault: $($_.Exception.Message)" }
     }
     return $htmlPath
+}
+
+function Get-CsReportIntegritySteps([string]$ReportPath) {
+    $leaf = Split-Path -Leaf $ReportPath
+    return "This file's SHA-256 is in $leaf.sha256 and sealed in the CyberShield audit vault`n" +
+           "(a report cannot contain its own hash). Before relying on this report, from an elevated PowerShell:`n" +
+           "1. (Get-FileHash '$leaf' -Algorithm SHA256).Hash.ToLower()  -> same value as in $leaf.sha256`n" +
+           "2. cybershield_win.ps1 -VerifyReport '$leaf'                -> Vault: OK, matches the sealed digest`n" +
+           "3. cybershield_win.ps1 -Verify                              -> the vault chain itself is intact`n" +
+           "Any MISMATCH means the report was changed after it was exported: use the sealed original."
+}
+
+function Test-CsReport([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ Code = 2; Message = "Report not found: $Path" } }
+    $leaf = Split-Path -Leaf $Path
+    $digest = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower()
+    $out = @("File SHA-256: $digest"); $code = 0
+    if (Test-Path -LiteralPath "$Path.sha256") {
+        $side = (([System.IO.File]::ReadAllText("$Path.sha256")).Trim() -split '\s+')[0]
+        if ($side -eq $digest) { $out += "Sidecar: OK" } else { $out += "Sidecar: MISMATCH"; $code = 1 }
+    } else { $out += "Sidecar: absent" }
+    $log = (Get-CsPaths).Log
+    try { $text = [System.IO.File]::ReadAllText($log) }
+    catch { $out += "Vault: not readable; run elevated to compare with the sealed digest."; return @{ Code = $code; Message = ($out -join "`n") } }
+    $seals = @([regex]::Matches($text, "Report sealed: (\S+) SHA256:([0-9a-f]{64})") | Where-Object { $_.Groups[1].Value -eq $leaf } | ForEach-Object { $_.Groups[2].Value })
+    if ($seals.Count -eq 0) { $out += "Vault: this report was never sealed (export it again from an elevated console)." }
+    elseif ($seals -contains $digest) { $out += "Vault: OK, matches the sealed digest. Run -Verify to confirm the vault chain itself." }
+    else { $out += "Vault: MISMATCH, the report was modified after sealing."; $code = 1 }
+    return @{ Code = $code; Message = ($out -join "`n") }
 }
 
 # ------------------------------------------------------------------ triage console (WPF)
@@ -568,7 +600,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         <TextBlock Name="LblS3" FontWeight="Bold"/><TextBox Name="BoxS3" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="6" Margin="0,2,0,0"/>
       </StackPanel></TabItem>
       <TabItem Name="Tab2"><StackPanel Margin="8"><TextBox Name="BoxRam" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="240" TextWrapping="Wrap"/></StackPanel></TabItem>
-      <TabItem Name="Tab3"><StackPanel Margin="8"><TextBox Name="BoxCus" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="240" TextWrapping="Wrap"/></StackPanel></TabItem>
+      <TabItem Name="Tab3"><StackPanel Margin="8"><TextBox Name="BoxCus" IsReadOnly="True" Background="#111317" Foreground="#e6edf3" FontFamily="Consolas" Padding="8" Height="320" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></StackPanel></TabItem>
     </TabControl>
     <DockPanel Grid.Row="2" Margin="0,6"><TextBlock Name="LblEdu" Foreground="#8b949e" FontSize="10"/><TextBlock Text="Designed with &#x2665; by jpg.fernandes@gmail.com" Foreground="#8b949e" FontSize="10" HorizontalAlignment="Right"/></DockPanel>
     <Border Grid.Row="3" Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="8">
@@ -595,7 +627,11 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         (& $f "BoxS3").Text = "powershell -ExecutionPolicy Bypass -File `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -Verify"
         $ev = '$Case = "$HOME\Desktop\evidence\CASE-manual"'
         (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`""
-        (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`""
+        (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`"`n`n" +
+            $(if ($isPt) { "# Relatório: hash e selo no cofre são feitos ao exportar (consola elevada); verificar antes de entregar:" } else { "# Report: the hash and the vault seal are done at export (elevated console); verify before handing it over:" }) +
+            "`n`$Report = Get-ChildItem `"$(Get-CsEvidenceBase $Cfg)\Relatorios-SOC\*.html`" | Sort-Object LastWriteTime | Select-Object -Last 1`n" +
+            "Get-Content `"`$(`$Report.FullName).sha256`"; (Get-FileHash `$Report.FullName -Algorithm SHA256).Hash.ToLower()`n" +
+            "& `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -VerifyReport `$Report.FullName"
         (& $f "BtnClose").Content = if ($isPt) { "Fechar" } else { "Close" }
         $btnBlock = & $f "BtnBlock"
         if ($tip) { $btnBlock.Content = if ($isPt) { "Bloquear $tip" } else { "Block $tip" } } else { $btnBlock.Visibility = "Collapsed" }
@@ -632,6 +668,7 @@ $CsDemoAlert = @{
 if ($MyInvocation.InvocationName -eq ".") { return }   # dot-sourced: functions only
 
 if ($Verify) { exit (Verify-AuditVault) }
+if ($VerifyReport) { $r = Test-CsReport $VerifyReport; Write-Host $r.Message; exit $r.Code }
 if ($Block) { $r = Block-AttackerIP $Block; Write-Host $r.Message; if ($r.Ok) { exit 0 } else { exit 1 } }
 if ($Monitor) { Invoke-CsMonitor; exit 0 }
 if ($List -or $Triage) {

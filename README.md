@@ -36,7 +36,7 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 | **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised; the console opens by itself for scores ≥ 7.5 (one at a time, configurable) | — |
 | **Containment** | `--block IP` / console button → `ufw prepend deny` (placed before existing allow rules), through `pkexec` | `-Block IP` / console button → inbound + outbound Windows Firewall rules |
 | **Evidence** | Collects sockets, processes and sessions (RFC 3227 order), SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
-| **Reports** | PDF (ReportLab) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator |
+| **Reports** | PDF (ReportLab) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
 
 **Not included (manual steps shown in the console):** full-RAM or process memory acquisition (use AVML/LiME, `gcore`, ProcDump or WinPmem), disk imaging, legal-grade chain of custody.
 
