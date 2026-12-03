@@ -2,6 +2,11 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.5.1] - 2026-12-03
+### Fixed
+- Windows PowerShell 5.1: a test counted a single filtered result with `.Count`, which is empty in 5.1 for one object; wrapped in `@()`. The engine was checked for the same pattern and had none.
+- Windows vault head: the in-memory key `Count` (which shadows the hashtable's own Count property) is now `Entries`.
+
 ## [4.5.0] - 2026-12-03
 ### Added
 - **Adversary emulation:** `emulation/run_emulation.py` runs the Atomic Red Team tests in `emulation/plan.json` in a disposable VM (it refuses otherwise), restores `/etc/sudoers` after atomics that have no cleanup, and reports DETECTED / PARTIAL / MISSED / GAP-CONFIRMED per test from CyberShield's SIEM export. Guide: `docs/EMULATION.md`.

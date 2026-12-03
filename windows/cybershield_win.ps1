@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.5.0"
+$CsVersion  = "4.5.1"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -193,7 +193,7 @@ function Read-CsHead([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
     try {
         $h = [System.IO.File]::ReadAllText($Path, $script:CsUtf8) | ConvertFrom-Json
-        return @{ Count = [int]$h.count; Last = [string]$h.last_digest }
+        return @{ Entries = [int]$h.count; Last = [string]$h.last_digest }
     } catch { return $null }
 }
 
@@ -242,7 +242,7 @@ function Test-CsVault {
     if ($k.Status -eq "denied") { return @{ Code = 3; Message = "[UNVERIFIED] The vault key is readable by Administrators only. Run elevated." } }
     $head = Read-CsHead $p.Head
     if (-not (Test-Path -LiteralPath $p.Log)) {
-        if ($head -and $head.Count -gt 0) { return @{ Code = 2; Message = "[TAMPER] Audit log is missing but the head records $($head.Count) entries." } }
+        if ($head -and $head.Entries -gt 0) { return @{ Code = 2; Message = "[TAMPER] Audit log is missing but the head records $($head.Entries) entries." } }
         return @{ Code = 0; Message = "[OK] Vault is empty and ready." }
     }
     try { $lines = @(Read-CsLines $p.Log) } catch { return @{ Code = 3; Message = "[UNVERIFIED] No read access to the audit log. Run elevated." } }
@@ -255,8 +255,8 @@ function Test-CsVault {
     }
     if ($lines.Count -gt 0 -or $head) {
         if (-not $head) { return @{ Code = 2; Message = "[TAMPER] Head file missing or unreadable: removal of the newest entries cannot be ruled out." } }
-        if ($head.Count -ne $lines.Count -or $head.Last -ne $expected) {
-            return @{ Code = 2; Message = "[TAMPER] The log has $($lines.Count) entries but the head records $($head.Count): entries were removed or written outside CyberShield." }
+        if ($head.Entries -ne $lines.Count -or $head.Last -ne $expected) {
+            return @{ Code = 2; Message = "[TAMPER] The log has $($lines.Count) entries but the head records $($head.Entries): entries were removed or written outside CyberShield." }
         }
     }
     $note = ""

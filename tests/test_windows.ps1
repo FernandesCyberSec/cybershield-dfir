@@ -70,7 +70,7 @@ try {
     $q = @(Get-CsAlerts 10)
     Assert ($q.Count -eq 1 -and $q[0].id -eq "high") "only alerts above min_cvss are queued"
     $siem = @([System.IO.File]::ReadAllLines((Join-Path $env:CYBERSHIELD_VAULT_DIR "cybershield-siem.jsonl")) | ForEach-Object { $_ | ConvertFrom-Json })
-    Assert (($siem | Where-Object { $_.rule_id -eq "low" }).Count -eq 1) "SIEM export names the rule even below the queue threshold"
+    Assert (@($siem | Where-Object { $_.rule_id -eq "low" }).Count -eq 1) "SIEM export names the rule even below the queue threshold"
 
     # Rules file
     $rules = Get-Content (Join-Path $PSScriptRoot "..\rules\sigma_rules.json") -Raw | ConvertFrom-Json
