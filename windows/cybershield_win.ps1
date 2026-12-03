@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.6.0"
+$CsVersion  = "4.6.1"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64

@@ -1,6 +1,6 @@
 # CyberShield DFIR → Wazuh
 
-> 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../../README.md#-transparency-note). The rules below were generated and checked offline; **validate them in your own manager with step 4** before relying on them.
+> 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../../README.md#-transparency-note). The rules were validated by the author on Wazuh 4.14.11 (15/15 with `wazuh-logtest`, plus an end-to-end alert from a failed `su`); **validate them in your own manager with step 4** too.
 
 Send CyberShield's alerts to [Wazuh](https://wazuh.com), an open-source SIEM used in many SOCs, and see them next to Wazuh's own detections on one dashboard.
 
@@ -89,6 +89,15 @@ sudo tee -a /var/ossec/etc/ossec.conf < ~/cybershield-dfir/integrations/wazuh/ag
 sudo grep -n "cybershield-siem.jsonl" /var/ossec/etc/ossec.conf
 sudo systemctl daemon-reload && sudo systemctl enable --now wazuh-agent
 sudo systemctl status wazuh-agent --no-pager | head -3
+```
+
+**If the agent was installed before**, `apt` keeps the old `/var/ossec/etc/ossec.conf` and ignores `WAZUH_MANAGER`: check that `sudo grep -A1 "<server>" /var/ossec/etc/ossec.conf` shows `127.0.0.1`, and look for `Connected to the server ([127.0.0.1]:1514/tcp)` in `/var/ossec/logs/ossec.log`. To move such an agent to this lab:
+
+```bash
+sudo systemctl stop wazuh-agent
+sudo sed -i 's#<address>OLD_MANAGER</address>#<address>127.0.0.1</address>#' /var/ossec/etc/ossec.conf
+sudo truncate -s 0 /var/ossec/etc/client.keys        # forget the old manager's key so it enrolls here
+sudo systemctl start wazuh-agent
 ```
 
 Windows: install the agent from the official MSI, append `agent-localfile-windows.xml` to `C:\Program Files (x86)\ossec-agent\ossec.conf`, then `Restart-Service WazuhSvc`.

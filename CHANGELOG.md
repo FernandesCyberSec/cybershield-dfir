@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.6.1] - 2026-12-03
+### Verified
+- **Wazuh rules validated on a real Wazuh 4.14.11 manager** by the author: 15/15 test events with `wazuh-logtest`, and an end-to-end alert (failed `su` → `cs-lin-002` → agent → Wazuh rule 100211, level 9, MITRE T1078.003). This replaces the "not verified here" note of 4.6.0.
+
+### Fixed
+- Wazuh descriptions showed the score as `6.800000` (Wazuh prints an inserted JSON number with six decimals); the rounded score is now written into each rule.
+
+### Documentation
+- Wazuh guide: an agent installed earlier keeps its old manager address (apt ignores `WAZUH_MANAGER`); how to check it and move the agent, found while setting up the author's lab.
+
 ## [4.6.0] - 2026-12-03
 ### Added
 - **Wazuh integration** (`integrations/wazuh/`): rules generated from the compiled Sigma rules by `tools/wazuh_rules.py` (stable ids 100200–100222, level from the score, MITRE technique; CI fails if they drift), agent `localfile` blocks for Linux and Windows, 15 test events and `logtest.py`, which checks every rule with `wazuh-logtest` inside your manager, and a guide for a Wazuh 4.14.11 Docker lab.
