@@ -1,0 +1,32 @@
+title: Windows Logon Brute Force From One Source
+id: cd343118-2b34-412f-9dd7-83960e23672d
+status: test
+description: Five or more failed logons (4625) from the same source address within 60 seconds.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+correlation:
+    type: event_count
+    rules:
+        - cs_win_failed_logon
+    group-by:
+        - IpAddress
+    timespan: 60s
+    condition:
+        gte: 5
+falsepositives:
+    - Services or scheduled tasks with an expired password
+level: medium
+cybershield:
+    cvss: 6.5
+    sla: 15 min
+    vector: CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N
+    tactic: TA0006 Credential Access
+    mitre: T1110.001 Password Guessing
+    cwe: CWE-307 (Improper Restriction of Excessive Authentication Attempts)
+    sensor: Windows Security event log
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24

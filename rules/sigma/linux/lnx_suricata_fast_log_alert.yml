@@ -1,0 +1,31 @@
+title: Suricata IDS Signature Alert
+id: 0a8287ae-a446-4146-8cf8-211375f0c506
+status: test
+description: Any alert written by Suricata to fast.log. Tune the score per signature class for production use.
+references:
+    - https://docs.suricata.io/en/latest/output/eve/index.html
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.initial-access
+    - attack.t1190
+logsource:
+    product: suricata
+    service: fast_log
+detection:
+    keywords:
+        - '[Priority: '
+    condition: keywords
+falsepositives:
+    - Noisy or informational signatures (tune with suppress lists in Suricata)
+level: critical
+cybershield:
+    id: cs-lin-004
+    cvss: 8.8
+    sla: 5 min (Immediate)
+    vector: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0001 Initial Access
+    mitre: T1190 Exploit Public-Facing Application
+    cwe: CWE-284 (Improper Access Control)
+    sensor: Suricata IDS/IPS
+    compliance: NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.24

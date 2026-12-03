@@ -1,0 +1,40 @@
+title: Privilege or User Context Switch With su
+id: 67bdb9d4-d8bc-4fdc-abb4-5c43f5d9d15c
+status: test
+description: |
+    Detects successful and failed su attempts. Matches both 'su:' and 'su[PID]:' log formats.
+    One failed attempt writes a PAM line and a FAILED SU line; the engine collapses them into one alert per acting user.
+references:
+    - https://attack.mitre.org/techniques/T1078/003/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.privilege-escalation
+    - attack.t1078.003
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords_process:
+        - ' su: '
+        - ' su['
+    keywords_event:
+        - 'FAILED SU'
+        - 'authentication failure'
+        - '(to '
+    condition: keywords_process and keywords_event
+falsepositives:
+    - Administrators switching user on purpose
+level: medium
+cybershield:
+    id: cs-lin-002
+    cvss: 6.8
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0004 Privilege Escalation
+    mitre: 'T1078.003 Valid Accounts: Local Accounts'
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: Linux auth log (PAM/su)
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24
+    group_by: actor
+    suppress_sec: 10

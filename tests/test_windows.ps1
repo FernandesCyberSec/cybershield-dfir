@@ -75,6 +75,36 @@ try {
     $win = @($rules | Where-Object { $_.platform -eq "windows" })
     Assert ($win.Count -ge 4 -and -not ($win | Where-Object { -not $_.event_id })) "windows rules have event_id"
 
+    # Detection corpus: the same labelled samples as tests/test_rules_corpus.py, through the real matcher
+    $winRules = @($rules | Where-Object { $_.platform -eq "windows" })
+    $n = 0
+    foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $PSScriptRoot "samples\windows_events.jsonl"))) {
+        if (-not $line.Trim()) { continue }
+        $s = $line | ConvertFrom-Json
+        $f = @{}
+        foreach ($p in $s.fields.PSObject.Properties) { $f[$p.Name] = [string]$p.Value }
+        $hit = $winRules | Where-Object { [int]$_.event_id -eq [int]$s.event_id -and (Test-CsRuleKeywords $_ ([string]$s.message) $f) } | Select-Object -First 1
+        $got = if ($hit) { [string]$hit.id } else { "" }
+        $want = if ($s.expect) { [string]$s.expect } else { "" }
+        Assert ($got -eq $want) "corpus: $($s.note) (expected '$want', got '$got')"
+        $n++
+    }
+    Assert ($n -ge 10) "corpus contains the Windows samples ($n)"
+
+    # Alert details and brute-force grouping come from EventData fields, not from the localized message
+    $d = Format-CsEventDetails 4625 @{ TargetUserName = "admin"; IpAddress = "185.220.101.42"; LogonType = "3" } "Uma conta falhou."
+    $i = Extract-IoCs $d
+    Assert (($i.IPs -join ",") -eq "185.220.101.42" -and ($i.Users -join ",") -eq "admin") "details built from fields ($d)"
+    $r4625 = $winRules | Where-Object { $_.id -eq "cs-win-4625" }
+    $script:CsWindows = @{}
+    $fired = @()
+    for ($k = 0; $k -lt 6; $k++) {
+        $ip = if ($k -eq 2) { "198.51.100.7" } else { "185.220.101.42" }
+        $al = ConvertTo-CsAlert $r4625 "EventID=4625" "Security/4625" @{ IpAddress = $ip }
+        if (Submit-CsCorrelation $al ($t0.AddSeconds($k))) { $fired += $k }
+    }
+    Assert (($fired -join ",") -eq "5") "brute force counts per IpAddress field (got $($fired -join ','))"
+
     # Report export escapes HTML and seals custody
     $alert = @{ id = "cs-win-4625"; title = "<script>alert(1)</script>"; cvss = 6.5; severity = "MEDIUM"; details = "from 185.220.101.42" }
     $html = Export-ForensicBrief "custody" $alert

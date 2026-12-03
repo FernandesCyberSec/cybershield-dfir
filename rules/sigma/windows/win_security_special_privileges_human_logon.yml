@@ -1,0 +1,45 @@
+title: Special Privileges Assigned to a Human Logon
+id: 37261f43-feca-4fad-adee-fab9acfae63e
+status: test
+description: |
+    Event 4672 for accounts that are not built-in service accounts, Desktop Window Manager or font driver sessions,
+    or computer accounts. Matching on SIDs and field values works in every Windows display language.
+references:
+    - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4672
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.privilege-escalation
+    - attack.t1078
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4672
+    filter_builtin_sids:
+        SubjectUserSid:
+            - 'S-1-5-18'
+            - 'S-1-5-19'
+            - 'S-1-5-20'
+    filter_session_accounts:
+        SubjectUserName|startswith:
+            - 'DWM-'
+            - 'UMFD-'
+    filter_computer_accounts:
+        SubjectUserName|endswith: '$'
+    condition: selection and not 1 of filter_*
+falsepositives:
+    - Administrators logging on interactively
+level: high
+cybershield:
+    id: cs-win-4672
+    cvss: 7.2
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0004 Privilege Escalation
+    mitre: T1078 Valid Accounts
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: Windows Security event log
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24
+    suppress_sec: 300

@@ -144,8 +144,9 @@ def test_rules_file_schema():
         assert r["platform"] in ("linux", "windows")
         assert 0.0 <= float(r["cvss"]) <= 10.0
         assert "cve" not in r, "use 'cwe'; generic CVE references were removed"
+        assert r.get("sigma_id"), "every engine rule is compiled from a Sigma rule"
         if r["platform"] == "linux":
-            assert r.get("logsource") and (r.get("keywords_all") or r.get("keywords_any") or r.get("pattern"))
+            assert r.get("logsource") and r.get("keyword_groups")
         else:
             assert isinstance(r.get("event_id"), int)
 
@@ -155,8 +156,8 @@ def test_rule_evaluation_and_logsource_scoping():
     line = "Dec 3 11:45:00 host sshd[123]: Failed password for root from 185.220.101.42 port 22"
     assert cs.evaluate_sigma_line(line, rules, "/var/log/auth.log")["id"] == "cs-lin-003"
     assert cs.evaluate_sigma_line(line, rules, "/var/log/suricata/fast.log") is None
-    assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**]", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-004"
-    assert cs.evaluate_sigma_line("su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+    assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**] [Priority: 2] {TCP}", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-004"
+    assert cs.evaluate_sigma_line("oem su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
 
 
 def test_keywords_any_only_and_none():

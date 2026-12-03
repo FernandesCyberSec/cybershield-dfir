@@ -1,0 +1,24 @@
+title: Windows Failed Logon
+id: 6ab38b39-0454-4fb0-bd75-69d309293a42
+name: cs_win_failed_logon
+status: test
+description: A single failed logon (4625). Only alerts through the brute force correlation rule.
+references:
+    - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4625
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4625
+    condition: selection
+falsepositives:
+    - Users mistyping their password
+level: low
+cybershield:
+    id: cs-win-4625

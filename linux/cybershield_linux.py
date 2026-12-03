@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.3 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.4 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -34,7 +34,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.3.0"
+__version__ = "4.4.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -362,9 +362,16 @@ def rule_matches(rule, line, source=None):
     if source and logsource and os.path.abspath(logsource) != os.path.abspath(source):
         return False
     kw_all, kw_any = rule.get("keywords_all") or [], rule.get("keywords_any") or []
-    pattern = rule.get("pattern")
-    if not kw_all and not kw_any and not pattern:
+    pattern, groups = rule.get("pattern"), rule.get("keyword_groups") or []
+    if not kw_all and not kw_any and not pattern and not groups:
         return False
+    if groups or rule.get("keywords_exclude"):
+        # Compiled Sigma: AND of keyword lists (OR inside each list), case-insensitive like Sigma itself.
+        low = line.lower()
+        if not all(any(k.lower() in low for k in group) for group in groups):
+            return False
+        if any(k.lower() in low for k in rule.get("keywords_exclude") or []):
+            return False
     if pattern and not _compiled(pattern).search(line):
         return False
     if kw_all and not all(k in line for k in kw_all):
@@ -957,7 +964,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.3 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.4 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -978,7 +985,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.3 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.4 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],

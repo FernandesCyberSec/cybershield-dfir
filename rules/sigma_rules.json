@@ -4,31 +4,45 @@
     "title": "Privileged Sudo Command Execution",
     "platform": "linux",
     "logsource": "/var/log/auth.log",
-    "keywords_all": [
-      "sudo:",
-      "COMMAND="
+    "keyword_groups": [
+      [
+        " sudo:",
+        " sudo["
+      ],
+      [
+        "COMMAND="
+      ]
     ],
-    "suppress_sec": 0,
     "cvss": 6.0,
     "severity": "MEDIUM",
     "sla": "15 min",
     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N",
     "tactic": "TA0004 Privilege Escalation",
     "mitre": "T1548.003 Sudo and Sudo Caching",
-    "cwe": "CWE-269 (Privilege Mgmt)",
-    "sensor": "Linux System (PAM/sudo) + Auditd",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Linux auth log (PAM/sudo)",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "sigma_id": "94388a10-53e0-4ee6-9178-cdf90d222851",
+    "tags": [
+      "attack.privilege-escalation",
+      "attack.t1548.003"
+    ]
   },
   {
     "id": "cs-lin-002",
-    "title": "Privilege / User Context Switch (su)",
+    "title": "Privilege or User Context Switch With su",
     "platform": "linux",
     "logsource": "/var/log/auth.log",
-    "pattern": "\\bsu(\\[\\d+\\])?: ",
-    "keywords_any": [
-      "(to ",
-      "FAILED SU",
-      "authentication failure"
+    "keyword_groups": [
+      [
+        " su: ",
+        " su["
+      ],
+      [
+        "FAILED SU",
+        "authentication failure",
+        "(to "
+      ]
     ],
     "group_by": "actor",
     "suppress_sec": 10,
@@ -38,23 +52,30 @@
     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
     "tactic": "TA0004 Privilege Escalation",
     "mitre": "T1078.003 Valid Accounts: Local Accounts",
-    "cwe": "CWE-269 (Privilege Mgmt)",
-    "sensor": "Linux System (PAM/su) + Auditd",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Linux auth log (PAM/su)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
-    "note": "Matches 'su:' and 'su[PID]:'. One failed attempt logs both a PAM line and a FAILED SU line; suppress_sec collapses them into one alert per acting user."
+    "sigma_id": "67bdb9d4-d8bc-4fdc-abb4-5c43f5d9d15c",
+    "tags": [
+      "attack.privilege-escalation",
+      "attack.t1078.003"
+    ]
   },
   {
     "id": "cs-lin-003",
-    "title": "SSH / PAM Authentication Failures (Brute Force)",
+    "title": "SSH Brute Force From One Source",
     "platform": "linux",
     "logsource": "/var/log/auth.log",
-    "keywords_all": [
-      "Failed password"
+    "keyword_groups": [
+      [
+        "Failed password for "
+      ]
     ],
     "threshold": {
       "count": 5,
       "window_sec": 60,
-      "group_by": "ip"
+      "group_by": "ip",
+      "group_by_field": "src_ip"
     },
     "cvss": 6.5,
     "severity": "MEDIUM",
@@ -62,17 +83,25 @@
     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
     "tactic": "TA0006 Credential Access",
     "mitre": "T1110.001 Password Guessing",
-    "cwe": "CWE-307 (Brute Force)",
-    "sensor": "Linux System (PAM/SSHD) + Wazuh Agent",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"
+    "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
+    "sensor": "Linux auth log (PAM/sshd)",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "sigma_id": "981823f1-5584-4993-8025-f7eb06970110",
+    "sigma_correlation_id": "986e6c9a-a98a-4066-803d-9d8e59ec1634",
+    "tags": [
+      "attack.credential-access",
+      "attack.t1110.001"
+    ]
   },
   {
     "id": "cs-lin-004",
-    "title": "Suricata Network IDS/IPS Signature Match",
+    "title": "Suricata IDS Signature Alert",
     "platform": "linux",
     "logsource": "/var/log/suricata/fast.log",
-    "keywords_all": [
-      "[**]"
+    "keyword_groups": [
+      [
+        "[Priority: "
+      ]
     ],
     "cvss": 8.8,
     "severity": "CRITICAL",
@@ -81,72 +110,17 @@
     "tactic": "TA0001 Initial Access",
     "mitre": "T1190 Exploit Public-Facing Application",
     "cwe": "CWE-284 (Improper Access Control)",
-    "sensor": "Suricata IDS/IPS Engine",
+    "sensor": "Suricata IDS/IPS",
     "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
-    "note": "Severity of the Suricata signature itself is in the log line; adjust cvss per signature class if needed."
-  },
-  {
-    "id": "cs-win-4625",
-    "title": "Windows Logon Failures (Event ID 4625, Brute Force)",
-    "platform": "windows",
-    "event_id": 4625,
-    "threshold": {
-      "count": 5,
-      "window_sec": 60,
-      "group_by": "ip"
-    },
-    "cvss": 6.5,
-    "severity": "MEDIUM",
-    "sla": "15 min",
-    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
-    "tactic": "TA0006 Credential Access",
-    "mitre": "T1110.001 Password Guessing",
-    "cwe": "CWE-307 (Improper Restriction of Excessive Auth Attempts)",
-    "sensor": "Windows Security Event Log + Defender",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"
-  },
-  {
-    "id": "cs-win-4672",
-    "title": "Special Privileges Assigned to New Logon (Event ID 4672)",
-    "platform": "windows",
-    "event_id": 4672,
-    "keywords_none": [
-      "Account Name:\t\tSYSTEM",
-      "Account Name:\t\tLOCAL SERVICE",
-      "Account Name:\t\tNETWORK SERVICE",
-      "DWM-",
-      "UMFD-"
-    ],
-    "suppress_sec": 300,
-    "cvss": 7.2,
-    "severity": "HIGH",
-    "sla": "10 min",
-    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
-    "tactic": "TA0004 Privilege Escalation",
-    "mitre": "T1134 Access Token Manipulation",
-    "cwe": "CWE-269 (Improper Privilege Management)",
-    "sensor": "Windows Security Event Log + Sysmon",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
-    "note": "Fires on every privileged logon; machine and service accounts are excluded."
-  },
-  {
-    "id": "cs-win-4720",
-    "title": "Local User Account Created (Event ID 4720)",
-    "platform": "windows",
-    "event_id": 4720,
-    "cvss": 8.0,
-    "severity": "HIGH",
-    "sla": "10 min",
-    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
-    "tactic": "TA0003 Persistence",
-    "mitre": "T1136.001 Create Account: Local Account",
-    "cwe": "CWE-284 (Improper Access Control)",
-    "sensor": "Windows Security Event Log + Audit Policy",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"
+    "sigma_id": "0a8287ae-a446-4146-8cf8-211375f0c506",
+    "tags": [
+      "attack.initial-access",
+      "attack.t1190"
+    ]
   },
   {
     "id": "cs-win-1102",
-    "title": "Security Audit Log Cleared (Event ID 1102)",
+    "title": "Security Audit Log Cleared",
     "platform": "windows",
     "event_id": 1102,
     "cvss": 8.5,
@@ -156,7 +130,121 @@
     "tactic": "TA0005 Defense Evasion",
     "mitre": "T1070.001 Indicator Removal: Clear Windows Event Logs",
     "cwe": "CWE-778 (Insufficient Logging)",
-    "sensor": "Windows Security Event Log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.15"
+    "sensor": "Windows Security event log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.15",
+    "sigma_id": "48802cef-a463-47c7-93a2-9f893a179700",
+    "tags": [
+      "attack.defense-evasion",
+      "attack.t1070.001"
+    ]
+  },
+  {
+    "id": "cs-win-4625",
+    "title": "Windows Logon Brute Force From One Source",
+    "platform": "windows",
+    "event_id": 4625,
+    "threshold": {
+      "count": 5,
+      "window_sec": 60,
+      "group_by": "ip",
+      "group_by_field": "IpAddress"
+    },
+    "cvss": 6.5,
+    "severity": "MEDIUM",
+    "sla": "15 min",
+    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+    "tactic": "TA0006 Credential Access",
+    "mitre": "T1110.001 Password Guessing",
+    "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
+    "sensor": "Windows Security event log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "sigma_id": "6ab38b39-0454-4fb0-bd75-69d309293a42",
+    "sigma_correlation_id": "cd343118-2b34-412f-9dd7-83960e23672d",
+    "tags": [
+      "attack.credential-access",
+      "attack.t1110.001"
+    ]
+  },
+  {
+    "id": "cs-win-4672",
+    "title": "Special Privileges Assigned to a Human Logon",
+    "platform": "windows",
+    "event_id": 4672,
+    "field_selections": [
+      {
+        "negate": true,
+        "conditions": [
+          {
+            "field": "SubjectUserSid",
+            "op": "equals",
+            "values": [
+              "S-1-5-18",
+              "S-1-5-19",
+              "S-1-5-20"
+            ]
+          }
+        ]
+      },
+      {
+        "negate": true,
+        "conditions": [
+          {
+            "field": "SubjectUserName",
+            "op": "endswith",
+            "values": [
+              "$"
+            ]
+          }
+        ]
+      },
+      {
+        "negate": true,
+        "conditions": [
+          {
+            "field": "SubjectUserName",
+            "op": "startswith",
+            "values": [
+              "DWM-",
+              "UMFD-"
+            ]
+          }
+        ]
+      }
+    ],
+    "suppress_sec": 300,
+    "cvss": 7.2,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
+    "tactic": "TA0004 Privilege Escalation",
+    "mitre": "T1078 Valid Accounts",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Windows Security event log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "sigma_id": "37261f43-feca-4fad-adee-fab9acfae63e",
+    "tags": [
+      "attack.privilege-escalation",
+      "attack.t1078"
+    ]
+  },
+  {
+    "id": "cs-win-4720",
+    "title": "Local User Account Created",
+    "platform": "windows",
+    "event_id": 4720,
+    "cvss": 8.0,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1136.001 Create Account: Local Account",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Windows Security event log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "sigma_id": "f72bb9ea-a5a3-4747-83b9-a813bb4f19e6",
+    "tags": [
+      "attack.persistence",
+      "attack.t1136.001"
+    ]
   }
 ]

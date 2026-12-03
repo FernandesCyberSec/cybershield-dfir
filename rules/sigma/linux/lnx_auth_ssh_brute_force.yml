@@ -1,0 +1,32 @@
+title: SSH Brute Force From One Source
+id: 986e6c9a-a98a-4066-803d-9d8e59ec1634
+status: test
+description: Five or more failed SSH password authentications from the same source IP within 60 seconds.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+correlation:
+    type: event_count
+    rules:
+        - cs_lnx_ssh_failed_password
+    group-by:
+        - src_ip
+    timespan: 60s
+    condition:
+        gte: 5
+falsepositives:
+    - Misconfigured automation retrying with a wrong password
+level: medium
+cybershield:
+    cvss: 6.5
+    sla: 15 min
+    vector: CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N
+    tactic: TA0006 Credential Access
+    mitre: T1110.001 Password Guessing
+    cwe: CWE-307 (Improper Restriction of Excessive Authentication Attempts)
+    sensor: Linux auth log (PAM/sshd)
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24

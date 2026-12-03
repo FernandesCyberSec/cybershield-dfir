@@ -1,0 +1,4 @@
+sigma-cli>=4.1
+pySigma>=2.2
+pysigma-backend-splunk
+pysigma-backend-elasticsearch

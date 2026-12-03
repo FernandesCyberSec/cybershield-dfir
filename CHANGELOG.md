@@ -2,6 +2,17 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.4.0] - 2026-12-03
+### Added
+- **Real Sigma rules:** detection logic now lives in `rules/sigma/` as standard Sigma, validated in CI with the official `sigma check` and converted to **Splunk SPL** and **Elastic ES|QL** (download them from the `siem-queries` CI artifact). Brute force thresholds are Sigma 2.0 **correlation rules**.
+- **Compiler** `tools/sigma_compile.py` generates `rules/sigma_rules.json` for the engines and refuses Sigma features the engines cannot evaluate, so no rule is silently weakened; CI fails if the JSON is out of date.
+- **Labelled detection corpus** `tests/samples/`: 21 real-format Linux log lines (including lines from a Linux Mint 22 install) and 11 Windows events, each with the rule it must trigger or `null`; every rule has positive and negative samples.
+- **Windows: detection on EventData fields** (`SubjectUserSid`, `IpAddress`, ...) instead of the rendered message, so rules work in any Windows display language; brute force is grouped by the `IpAddress` field and alert details are built from fields.
+
+### Changed
+- Sigma keyword matching is case-insensitive in compiled rules, as in the Sigma specification.
+- Suricata rule matches `[Priority: ` (in Sigma, `*` in `[**]` was a wildcard); 4672 maps to T1078 Valid Accounts.
+
 ## [4.3.0] - 2026-12-03
 ### Added
 - **Automatic console for severe alerts:** the notifier opens the triage console by itself for alerts scoring at or above `auto_open_min_cvss` (default **7.5**; `off` disables it). Only one automatically opened console exists at a time, so an attack cannot flood the desktop with windows; other alerts still get a notification. Asked by the installer (`--auto-open 7.5|off`) and re-read from `config.json` every 30 s.

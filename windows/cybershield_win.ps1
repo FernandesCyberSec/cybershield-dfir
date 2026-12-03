@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.3 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.4 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.3.0"
+$CsVersion  = "4.4.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -108,7 +108,7 @@ function Extract-IoCs([string]$RawText) {
         }
     }
     $users = New-Object System.Collections.Generic.List[string]
-    foreach ($m in [regex]::Matches([string]$RawText, '(?:Account Name:|TargetUserName:|(?<![A-Za-z])user=|for invalid user |for )\s*([a-zA-Z0-9._$-]+)')) {
+    foreach ($m in [regex]::Matches([string]$RawText, '(?:Account Name:|TargetUserName[:=]|(?<![A-Za-z])user=|for invalid user |for )\s*([a-zA-Z0-9._$-]+)')) {
         $u = $m.Groups[1].Value
         if ($u -and $u -ne "-" -and -not $u.EndsWith('$') -and -not $users.Contains($u)) { $users.Add($u) }
     }
@@ -289,8 +289,63 @@ function Get-CsRules {
     return @([System.IO.File]::ReadAllText($src, $script:CsUtf8) | ConvertFrom-Json | Where-Object { $_.platform -eq "windows" })
 }
 
-function Test-CsRuleKeywords($Rule, [string]$Message) {
-    # Optional keyword / regex filters on the rendered event message (case-sensitive, like the Linux engine).
+function Get-CsEventFields($WinEvent) {
+    # EventData fields (TargetUserName, IpAddress, SubjectUserSid, ...): language-independent, unlike the message text.
+    $fields = @{}
+    try {
+        $xml = [xml]$WinEvent.ToXml()
+        foreach ($d in @($xml.Event.EventData.Data)) {
+            if ($d -is [System.Xml.XmlElement] -and $d.GetAttribute("Name")) { $fields[$d.GetAttribute("Name")] = [string]$d.InnerText }
+        }
+    } catch {}
+    return $fields
+}
+
+function Format-CsEventDetails([int]$EventId, [hashtable]$Fields, [string]$Message) {
+    $parts = @("EventID=$EventId")
+    foreach ($k in "TargetUserName", "TargetDomainName", "IpAddress", "IpPort", "WorkstationName", "LogonType",
+                   "SubjectUserName", "SubjectUserSid", "SubjectDomainName", "Status", "SubStatus") {
+        if ($Fields -and $Fields.ContainsKey($k) -and $Fields[$k] -and $Fields[$k] -ne "-") { $parts += "$k=$($Fields[$k])" }
+    }
+    if ($parts.Count -eq 1 -and $Message) { $parts += ($Message -split "`r?`n")[0] }
+    return (Sanitize-Field ($parts -join " ") 240)
+}
+
+function Test-CsFieldCondition($Condition, [hashtable]$Fields) {
+    # Sigma string matching is case-insensitive.
+    $name = [string]$Condition.field
+    if (-not $Fields -or -not $Fields.ContainsKey($name)) { return $false }
+    $v = [string]$Fields[$name]
+    $cmp = [System.StringComparison]::OrdinalIgnoreCase
+    foreach ($want in @($Condition.values)) {
+        $w = [string]$want
+        switch ([string]$Condition.op) {
+            "equals"     { if ([string]::Equals($v, $w, $cmp)) { return $true } }
+            "contains"   { if ($v.IndexOf($w, $cmp) -ge 0) { return $true } }
+            "startswith" { if ($v.StartsWith($w, $cmp)) { return $true } }
+            "endswith"   { if ($v.EndsWith($w, $cmp)) { return $true } }
+        }
+    }
+    return $false
+}
+
+function Test-CsRuleKeywords($Rule, [string]$Message, [hashtable]$Fields = @{}) {
+    # Compiled Sigma: keyword lists (OR inside, AND between, case-insensitive) and field selections (AND inside).
+    $cmp = [System.StringComparison]::OrdinalIgnoreCase
+    foreach ($group in @($Rule.keyword_groups)) {
+        if ($null -eq $group) { continue }
+        $hit = $false
+        foreach ($k in @($group)) { if ($k -and $Message.IndexOf([string]$k, $cmp) -ge 0) { $hit = $true; break } }
+        if (-not $hit) { return $false }
+    }
+    foreach ($k in @($Rule.keywords_exclude)) { if ($k -and $Message.IndexOf([string]$k, $cmp) -ge 0) { return $false } }
+    foreach ($sel in @($Rule.field_selections)) {
+        if ($null -eq $sel) { continue }
+        $all = $true
+        foreach ($c in @($sel.conditions)) { if (-not (Test-CsFieldCondition $c $Fields)) { $all = $false; break } }
+        if ([bool]$sel.negate -eq $all) { return $false }
+    }
+    # Hand-written rules: regex and case-sensitive keywords on the rendered message.
     if ($Rule.pattern -and $Message -cnotmatch [string]$Rule.pattern) { return $false }
     foreach ($k in @($Rule.keywords_all)) { if ($k -and -not $Message.Contains([string]$k)) { return $false } }
     $any = @($Rule.keywords_any | Where-Object { $_ })
@@ -299,13 +354,14 @@ function Test-CsRuleKeywords($Rule, [string]$Message) {
     return $true
 }
 
-function ConvertTo-CsAlert($Rule, [string]$Message, [string]$Source = "Security") {
+function ConvertTo-CsAlert($Rule, [string]$Message, [string]$Source = "Security", [hashtable]$Fields = @{}) {
     $cwe = if ($Rule.cwe) { $Rule.cwe } else { $Rule.cve }
     return @{
         id = [string]$Rule.id; title = [string]$Rule.title; cvss = [double]$Rule.cvss; severity = [string]$Rule.severity
         sla = [string]$Rule.sla; tactic = [string]$Rule.tactic; mitre = [string]$Rule.mitre; cwe = [string]$cwe
         compliance = [string]$Rule.compliance; event_id = [int]$Rule.event_id; source = $Source
         details = (Sanitize-Field $Message 240); threshold = $Rule.threshold; suppress_sec = $Rule.suppress_sec
+        group_by = $Rule.group_by; fields = $Fields
     }
 }
 
@@ -314,9 +370,12 @@ function Submit-CsCorrelation([hashtable]$Alert, [datetime]$Now = (Get-Date)) {
     $count = if ($thr -and $thr.count) { [int]$thr.count } else { 1 }
     $window = if ($thr -and $thr.window_sec) { [double]$thr.window_sec } else { 60 }
     $iocs = Extract-IoCs $Alert.details
+    $groupBy = if ($thr -and $thr.group_by) { [string]$thr.group_by } else { [string]$Alert.group_by }
     $group = "*"
-    if ($thr -and $thr.group_by -eq "ip") { $group = if ($iocs.IPs.Count) { $iocs.IPs[0] } else { "-" } }
-    if ($thr -and $thr.group_by -eq "user") { $group = if ($iocs.Users.Count) { $iocs.Users[0] } else { "-" } }
+    if ($groupBy -eq "ip") { $group = if ($iocs.IPs.Count) { $iocs.IPs[0] } else { "-" } }
+    if ($groupBy -eq "user") { $group = if ($iocs.Users.Count) { $iocs.Users[0] } else { "-" } }
+    $gf = if ($thr) { [string]$thr.group_by_field } else { "" }
+    if ($gf -and $Alert.fields -and $Alert.fields.ContainsKey($gf) -and $Alert.fields[$gf]) { $group = [string]$Alert.fields[$gf] }
     $key = "$($Alert.id)|$group"
     if ($count -gt 1) {
         if (-not $script:CsWindows.ContainsKey($key)) { $script:CsWindows[$key] = New-Object System.Collections.Generic.List[datetime] }
@@ -362,9 +421,10 @@ function Invoke-CsMonitor {
                 foreach ($e in $evts) {
                     if ([long]$e.RecordId -gt $lastId) { $lastId = [long]$e.RecordId }
                     $msg = [string]$e.Message
-                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg) } | Select-Object -First 1
+                    $fields = Get-CsEventFields $e
+                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg $fields) } | Select-Object -First 1
                     if (-not $rule) { continue }
-                    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule $msg "Security/$($e.Id)")
+                    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule (Format-CsEventDetails $e.Id $fields $msg) "Security/$($e.Id)" $fields)
                     if ($al) { Invoke-CsProcessAlert $cfg $al }
                 }
             }

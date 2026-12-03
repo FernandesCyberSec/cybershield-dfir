@@ -1,0 +1,31 @@
+title: Local User Account Created
+id: f72bb9ea-a5a3-4747-83b9-a813bb4f19e6
+status: test
+description: A user account was created (4720). Attackers create local accounts for persistence.
+references:
+    - https://attack.mitre.org/techniques/T1136/001/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.persistence
+    - attack.t1136.001
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4720
+    condition: selection
+falsepositives:
+    - Legitimate account provisioning by administrators
+level: high
+cybershield:
+    id: cs-win-4720
+    cvss: 8.0
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1136.001 Create Account: Local Account'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: Windows Security event log
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24
