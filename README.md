@@ -13,8 +13,8 @@
 
 | Language | Linux *(Ubuntu / Linux Mint / Debian)* | Windows *(Windows 10 / 11)* |
 | :--- | :--- | :--- |
-| **English** | `install-cybershield-dfir-linux.sh` | `install-cybershield-dfir-windows.bat` |
-| **Português** | `instalar-defesa-soc.sh` | `instalar-defesa-soc-windows.bat` |
+| **English** | `cybershield-dfir-Linux_EN.sh` | `cybershield-dfir-Windows_EN.bat` |
+| **Português** | `cybershield-dfir-Linux_PT.sh` | `cybershield-dfir-Windows_PT.bat` |
 
 ### Quick Start
 * **Linux:** Double-click the `.sh` file -> select **Run in Terminal** -> accept the MIT License & Disclaimer -> enter `sudo` password.
