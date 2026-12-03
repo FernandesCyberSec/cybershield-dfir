@@ -379,3 +379,44 @@ def test_siem_export_names_the_rule_even_below_the_queue_threshold(cfg):
     cs.process_alert(cfg, {"id": "cs-lin-001", "cvss": 6.0, "severity": "MEDIUM", "mitre": "T", "title": "sudo", "details": ""})
     siem = [json.loads(l) for l in open(cs.vault_paths(cfg)["siem"], encoding="utf-8")]
     assert siem[-1]["rule_id"] == "cs-lin-001" and cs.read_alerts(cfg, 5) == []
+
+
+# ---------------------------------------------------------------- mirror on a volume mounted at login (e.g. VeraCrypt)
+
+def test_mirror_catches_up_entries_written_while_unmounted(cfg, tmp_path):
+    import shutil as _sh
+    nas = cfg["net_log_dir"]
+    _sh.rmtree(nas)                                   # volume not mounted
+    for i in range(3):
+        cs.append_tamper_evident_log(cfg, 5.0, "LOW", "T0000", f"while unmounted {i}")
+    assert not os.path.exists(nas), "nothing is created where the volume would be mounted"
+    assert "not found" in cs.check_vault(cfg)[1]
+    os.makedirs(nas)                                  # volume mounted, folder empty
+    assert "nothing mirrored yet" in cs.check_vault(cfg)[1]
+    assert cs.sync_mirror(cfg) == 3
+    assert cs.sync_mirror(cfg) == 0, "idempotent"
+    cs.append_tamper_evident_log(cfg, 5.0, "LOW", "T0000", "after mount")
+    code, msg = cs.check_vault(cfg)
+    assert code == 0 and "cross-checked (4 entries)" in msg
+
+
+def test_late_mounted_read_only_mirror_restarts_once(cfg, monkeypatch):
+    def read_only(_cfg):
+        raise OSError(cs.errno.EROFS, "Read-only file system")
+    monkeypatch.setattr(cs, "sync_mirror", read_only)
+    with pytest.raises(SystemExit) as e:
+        cs.maintain_mirror(cfg, present_at_start=False)
+    assert e.value.code == 75
+    assert cs.maintain_mirror(cfg, present_at_start=True) == 0, "a volume read-only from the start must not cause a restart loop"
+
+
+def test_other_mirror_errors_never_restart(cfg, monkeypatch):
+    def denied(_cfg):
+        raise OSError(cs.errno.EACCES, "Permission denied")
+    monkeypatch.setattr(cs, "sync_mirror", denied)
+    assert cs.maintain_mirror(cfg, present_at_start=False) == 0
+
+
+def test_no_mirror_configured(cfg):
+    cfg["net_log_dir"] = ""
+    assert cs.mirror_path(cfg) is None and cs.sync_mirror(cfg) == 0 and cs.maintain_mirror(cfg, False) == 0

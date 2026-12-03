@@ -1,0 +1,8 @@
+<!-- CyberShield DFIR: append this block to C:\Program Files (x86)\ossec-agent\ossec.conf on the Windows agent, then: Restart-Service WazuhSvc -->
+<ossec_config>
+  <localfile>
+    <location>C:\ProgramData\CyberShield-Vault\cybershield-siem.jsonl</location>
+    <log_format>json</log_format>
+    <label key="@source">cybershield</label>
+  </localfile>
+</ossec_config>

@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.6.0] - 2026-12-03
+### Added
+- **Wazuh integration** (`integrations/wazuh/`): rules generated from the compiled Sigma rules by `tools/wazuh_rules.py` (stable ids 100200–100222, level from the score, MITRE technique; CI fails if they drift), agent `localfile` blocks for Linux and Windows, 15 test events and `logtest.py`, which checks every rule with `wazuh-logtest` inside your manager, and a guide for a Wazuh 4.14.11 Docker lab.
+- The guide binds every Wazuh port to 127.0.0.1: the official compose file publishes them on all interfaces with default passwords.
+- **Mirror on a volume mounted at login** (e.g. a VeraCrypt container): every 30 s the daemon copies to the mirror any vault entry it is missing, so entries written while the volume was unmounted arrive as soon as it is mounted. If the volume appears after the service started and the systemd sandbox keeps it read-only, the daemon exits once (status 75) and systemd restarts it with write access; it never does so for a volume that was already present, so there is no restart loop.
+
+### Changed
+- `--verify` distinguishes a mirror folder that is absent (volume not mounted) from one that has no entries yet, instead of reporting both as "not reachable"; nothing is written where an unmounted volume would be.
+
+### Not verified here
+- The Wazuh rules could not be loaded into a real Wazuh manager while they were written (no access to Docker Hub or the Wazuh package repository); they are checked for structure and against a reference matcher. Run `integrations/wazuh/logtest.py` in your lab.
+
 ## [4.5.2] - 2026-12-03
 ### Documentation
 - The README, CHANGELOG, SECURITY, `docs/` and the emulation report now state clearly that the project was built with AI assistance (Claude, by Anthropic), what the author and the assistant each did, and that it is a learning project about how SOC/DFIR tools work and what the day-to-day work is like. Release v4.5.1 was tagged before this disclosure was added to the files.

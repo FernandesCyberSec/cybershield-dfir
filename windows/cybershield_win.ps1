@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.5 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.6 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.5.2"
+$CsVersion  = "4.6.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64

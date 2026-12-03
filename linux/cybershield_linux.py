@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.5 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.6 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -14,6 +14,7 @@ Usage (the installer creates the `cybershield` wrapper):
                                  the console opens by itself for scores >= auto_open_min_cvss (default 7.5)
 """
 import argparse
+import errno
 import getpass
 import hashlib
 import hmac
@@ -34,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.5.2"
+__version__ = "4.6.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -191,12 +192,12 @@ def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None, que
             _append_private(p["alerts"], json.dumps(queued) + "\n")
         except OSError as e:
             warn(f"alert queue write failed: {e}")
-    net_dir = str(cfg.get("net_log_dir", "") or "").strip()
-    if net_dir:
+    mpath = mirror_path(cfg)
+    if mpath and os.path.isdir(os.path.dirname(mpath)):
         try:
-            _append_private(os.path.join(net_dir, f"cybershield-{host}-audit.log"), entry + "\n")
+            _append_private(mpath, entry + "\n")
         except OSError as e:
-            warn(f"remote mirror write failed ({net_dir}): {e}")
+            warn(f"remote mirror write failed ({mpath}): {e}; it will be caught up when writable")
     return entry
 
 
@@ -245,8 +246,11 @@ def check_vault(cfg):
                 return 2, (f"[TAMPER] {len(missing)} entries in the remote mirror are missing from the local "
                            f"vault (first at mirror line {missing[0]}).")
             mirror_note = f" Remote mirror cross-checked ({len(remote)} entries)."
-        except OSError:
-            mirror_note = " Remote mirror not reachable: cross-check skipped."
+        except FileNotFoundError:
+            mirror_note = (" Remote mirror folder is empty: nothing mirrored yet." if os.path.isdir(net_dir)
+                           else " Remote mirror folder not found (volume not mounted?): cross-check skipped.")
+        except OSError as e:
+            mirror_note = f" Remote mirror not readable ({e.strerror}): cross-check skipped."
     mode = "HMAC-SHA256" if key else "plain SHA-256, no key: anyone with write access could rebuild the chain"
     return 0, f"[VERIFIED] All {len(lines)} audit entries intact ({mode}).{mirror_note}"
 
@@ -509,8 +513,55 @@ def process_alert(cfg, alert):
                                      alert=alert, queue=queue)
 
 
+def mirror_path(cfg):
+    net_dir = str(cfg.get("net_log_dir", "") or "").strip()
+    if not net_dir:
+        return None
+    return os.path.join(net_dir, f"cybershield-{sanitize_field(os.uname().nodename, 64)}-audit.log")
+
+
+def sync_mirror(cfg):
+    """Appends to the mirror every vault entry it does not have yet (e.g. written while the volume was
+    unmounted). Returns the number of entries copied; 0 when no mirror is configured or its folder is absent."""
+    path = mirror_path(cfg)
+    if not path or not os.path.isdir(os.path.dirname(path)):
+        return 0
+    try:
+        local = _read_vault_lines(vault_paths(cfg)["log"])
+    except FileNotFoundError:
+        return 0
+    try:
+        present = set(_read_vault_lines(path))
+    except FileNotFoundError:
+        present = set()
+    missing = [l for l in local if l not in present]
+    if missing:
+        _append_private(path, "\n".join(missing) + "\n")
+    return len(missing)
+
+
+def maintain_mirror(cfg, present_at_start):
+    """Run by the daemon every reload cycle. A volume mounted after the service started can stay read-only
+    inside the systemd sandbox; then the daemon exits once (status 75) so systemd restarts it with write access.
+    It never exits when the folder was already there at start, so a genuinely read-only volume cannot loop."""
+    try:
+        copied = sync_mirror(cfg)
+    except OSError as e:
+        if e.errno == errno.EROFS and not present_at_start:
+            warn("mirror folder appeared after start but is read-only inside the service sandbox; restarting to get write access")
+            raise SystemExit(75)
+        warn(f"mirror sync failed: {e}")
+        return 0
+    if copied:
+        print(f"[cybershield] mirror caught up: {copied} entries copied to {mirror_path(cfg)}", flush=True)
+    return copied
+
+
 def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     cfg = cfg or load_config()
+    mp = mirror_path(cfg)
+    mirror_present_at_start = bool(mp) and os.path.isdir(os.path.dirname(mp))
+    maintain_mirror(cfg, mirror_present_at_start)
     rules = load_sigma_rules("linux")
     follower = LogFollower(watch_paths(rules, cfg), from_end=True)
     correlator = AlertCorrelator()
@@ -522,6 +573,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 cfg, rules = load_config(), load_sigma_rules("linux")
                 for p in watch_paths(rules, cfg):
                     follower.add(p, from_end=True)
+                maintain_mirror(cfg, mirror_present_at_start)
                 last_reload = time.monotonic()
             for source, line in follower.poll():
                 al = evaluate_sigma_line(line, rules, source)
@@ -968,7 +1020,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.5 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.6 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -989,7 +1041,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.5 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.6 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],

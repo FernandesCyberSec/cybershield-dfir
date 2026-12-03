@@ -1,0 +1,8 @@
+<!-- CyberShield DFIR: append this block to /var/ossec/etc/ossec.conf on the Linux agent, then: sudo systemctl restart wazuh-agent -->
+<ossec_config>
+  <localfile>
+    <location>/var/lib/cybershield-vault/cybershield-siem.jsonl</location>
+    <log_format>json</log_format>
+    <label key="@source">cybershield</label>
+  </localfile>
+</ossec_config>

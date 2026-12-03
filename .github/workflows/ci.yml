@@ -26,7 +26,7 @@ jobs:
       - name: Compile & lint Python
         run: |
           python -m py_compile linux/cybershield_linux.py
-          python -m pyflakes linux/ tests/ tools/ emulation/
+          python -m pyflakes linux/ tests/ tools/ emulation/ integrations/
       - name: Run tests
         run: python -m pytest -q tests/
 
@@ -43,6 +43,8 @@ jobs:
         run: sigma check --fail-on-error --fail-on-issues rules/sigma/
       - name: Engine JSON is compiled from the current Sigma rules
         run: python tools/sigma_compile.py --check
+      - name: Wazuh rules are generated from the current engine rules
+        run: python tools/wazuh_rules.py --check
       - name: Convert to Splunk SPL and Elastic ES|QL
         run: |
           mkdir -p dist/queries
