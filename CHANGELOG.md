@@ -2,6 +2,20 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.5.0] - 2026-12-03
+### Added
+- **Adversary emulation:** `emulation/run_emulation.py` runs the Atomic Red Team tests in `emulation/plan.json` in a disposable VM (it refuses otherwise), restores `/etc/sudoers` after atomics that have no cleanup, and reports DETECTED / PARTIAL / MISSED / GAP-CONFIRMED per test from CyberShield's SIEM export. Guide: `docs/EMULATION.md`.
+- **First results** (`emulation/results/`): the 6 Linux atomics and the SSH brute force were all detected when executed against a real Ubuntu 24.04 system.
+- **Rules for the gaps found while mapping the atomics:** local account created with useradd (cs-lin-005), account with UID/GID 0 (cs-lin-006, critical), sudoers modified through sudo (cs-lin-007), shell or password changed for a service account such as `nobody` (cs-lin-008), member added to Administrators by SID (cs-win-4732). Log formats taken from the shadow-utils source and confirmed on a real system.
+- SIEM export lines carry `rule_id`, also for alerts below the triage threshold.
+
+### Changed
+- When several rules match one event, the **most severe** one wins (a specific rule such as sudoers-modified beats the generic sudo rule).
+
+### Known gaps (documented)
+- Clearing the Windows *System* log (event 104) is not monitored; only the Security log is.
+- Interactive `sudo visudo` does not show the file path, so only the generic sudo rule fires.
+
 ## [4.4.1] - 2026-12-03
 ### Fixed
 - **ATT&CK v19:** the Defense Evasion tactic was split into Stealth (TA0005) and Defense Impairment (TA0112), and Clear Windows Event Logs moved from T1070.001 to **T1685.005** (Disable or Modify Tools). The 1102 rule is retagged; `sigma check` in CI caught the outdated tags.

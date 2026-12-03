@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.4.1 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.5 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -34,7 +34,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.4.1"
+__version__ = "4.5.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -145,8 +145,8 @@ def _read_head(path):
         return None
 
 
-def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None):
-    """Appends one chained entry. `alert` (optional) is also queued for the triage console."""
+def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None, queue=True):
+    """Appends one chained entry. `alert` names the rule in the SIEM export and, if `queue`, goes to the triage queue."""
     p = vault_paths(cfg)
     os.makedirs(p["dir"], exist_ok=True)
     key, kstat = load_vault_key(cfg)
@@ -178,13 +178,13 @@ def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None):
             if fcntl:
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
-    record = {"timestamp": ts, "host": host, "cvss": cvss_f, "severity": sev_s, "mitre": mit_s,
-              "title": tit_s, "prev_hash": prev, "entry_digest": digest}
+    record = {"timestamp": ts, "host": host, "rule_id": (alert or {}).get("id"), "cvss": cvss_f, "severity": sev_s,
+              "mitre": mit_s, "title": tit_s, "prev_hash": prev, "entry_digest": digest}
     try:
         _append_private(p["siem"], json.dumps(record) + "\n")
     except OSError as e:
         warn(f"SIEM export failed: {e}")
-    if alert is not None:
+    if alert is not None and queue:
         queued = {k: v for k, v in alert.items() if isinstance(v, (str, int, float, bool))}
         queued.update({"timestamp": ts, "host": host, "entry_digest": digest})
         try:
@@ -382,12 +382,16 @@ def rule_matches(rule, line, source=None):
 
 
 def evaluate_sigma_line(line, rules, source=None):
+    """When several rules match one line, the most severe wins (a specific rule beats a generic one)."""
+    best = None
     for r in rules:
-        if rule_matches(r, line, source):
-            al = dict(r)
-            al["details"] = sanitize_field(line, 240)
-            return al
-    return None
+        if rule_matches(r, line, source) and (best is None or _score(r) > _score(best)):
+            best = r
+    if best is None:
+        return None
+    al = dict(best)
+    al["details"] = sanitize_field(line, 240)
+    return al
 
 
 class AlertCorrelator:
@@ -502,7 +506,7 @@ def process_alert(cfg, alert):
         queue = True
     return append_tamper_evident_log(cfg, alert.get("cvss", 0), alert.get("severity", "INFO"),
                                      alert.get("mitre", ""), alert.get("title", "Security event"),
-                                     alert=alert if queue else None)
+                                     alert=alert, queue=queue)
 
 
 def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
@@ -964,7 +968,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.4.1 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.5 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -985,7 +989,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.4.1 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.5 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],

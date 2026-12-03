@@ -62,7 +62,8 @@ def windows_match(rule, event_id, fields, message):
 @pytest.mark.parametrize("sample", WINDOWS, ids=[s["note"][:50] for s in WINDOWS])
 def test_windows_corpus(sample):
     rules = [r for r in json.load(open(RULES, encoding="utf-8")) if r["platform"] == "windows"]
-    hit = next((r["id"] for r in rules if windows_match(r, sample["event_id"], sample["fields"], sample["message"])), None)
+    matches = [r for r in rules if windows_match(r, sample["event_id"], sample["fields"], sample["message"])]
+    hit = max(matches, key=lambda r: float(r["cvss"]))["id"] if matches else None  # most severe wins, as in the engine
     assert hit == sample["expect"], sample["note"]
 
 

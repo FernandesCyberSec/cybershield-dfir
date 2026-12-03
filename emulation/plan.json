@@ -1,0 +1,196 @@
+{
+  "description": "Atomic Red Team tests run by emulation/run_emulation.py. Only local tests: nothing downloads or executes code from the internet. Run ONLY in a disposable VM with a snapshot.",
+  "atomic_red_team": "https://github.com/redcanaryco/atomic-red-team (atomics follow MITRE ATT&CK v19)",
+  "tests": [
+    {
+      "id": "lin-T1136.001-1",
+      "platform": "linux",
+      "technique": "T1136.001",
+      "name": "Create a user account on a Linux system",
+      "atomic": {
+        "guid": "40d8eabd-e394-46f6-8785-b9bfa1d011d2"
+      },
+      "expect": [
+        "cs-lin-005"
+      ]
+    },
+    {
+      "id": "lin-T1136.001-6",
+      "platform": "linux",
+      "technique": "T1136.001",
+      "name": "Create a new user in Linux with root UID and GID",
+      "atomic": {
+        "guid": "a1040a30-d28b-4eda-bd99-bb2861a4616c"
+      },
+      "expect": [
+        "cs-lin-006"
+      ]
+    },
+    {
+      "id": "lin-T1078.003-8",
+      "platform": "linux",
+      "technique": "T1078.003",
+      "name": "Create local account (Linux) and su to it",
+      "atomic": {
+        "guid": "02a91c34-8a5b-4bed-87af-501103eb5357"
+      },
+      "expect": [
+        "cs-lin-005"
+      ]
+    },
+    {
+      "id": "lin-T1078.003-11",
+      "platform": "linux",
+      "technique": "T1078.003",
+      "name": "Login as nobody (shell and password for a service account)",
+      "atomic": {
+        "guid": "3d2cd093-ee05-41bd-a802-59ee5c301b85"
+      },
+      "expect": [
+        "cs-lin-008"
+      ]
+    },
+    {
+      "id": "lin-T1548.003-3",
+      "platform": "linux",
+      "technique": "T1548.003",
+      "name": "Unlimited sudo cache timeout",
+      "atomic": {
+        "guid": "a7b17659-dd5e-46f7-b7d1-e6792c91d0bc"
+      },
+      "expect": [
+        "cs-lin-007"
+      ],
+      "restore_files": [
+        "/etc/sudoers"
+      ],
+      "note": "The atomic has no cleanup; the harness restores /etc/sudoers from a copy and checks it with visudo -c."
+    },
+    {
+      "id": "lin-T1548.003-5",
+      "platform": "linux",
+      "technique": "T1548.003",
+      "name": "Disable tty_tickets for sudo caching",
+      "atomic": {
+        "guid": "91a60b03-fb75-4d24-a42e-2eb8956e8de1"
+      },
+      "expect": [
+        "cs-lin-007"
+      ],
+      "restore_files": [
+        "/etc/sudoers"
+      ],
+      "note": "The atomic has no cleanup; the harness restores /etc/sudoers."
+    },
+    {
+      "id": "lin-ssh-bruteforce",
+      "platform": "linux",
+      "technique": "T1110.001",
+      "name": "Six wrong SSH passwords from one source (custom)",
+      "custom": {
+        "requires": [
+          "sshd",
+          "sshpass"
+        ],
+        "command": "for i in 1 2 3 4 5 6; do sshpass -p 'Wrong-Pass-1' ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no -o ConnectTimeout=5 cs-nobody-here@127.0.0.1 true; done; true"
+      },
+      "expect": [
+        "cs-lin-003"
+      ]
+    },
+    {
+      "id": "lin-suricata-testmynids",
+      "platform": "linux",
+      "technique": "T1190",
+      "name": "Suricata test signature via testmynids.org (custom)",
+      "custom": {
+        "requires": [
+          "suricata",
+          "curl"
+        ],
+        "command": "curl -s -m 10 http://testmynids.org/uid/index.html >/dev/null; true"
+      },
+      "expect": [
+        "cs-lin-004"
+      ],
+      "note": "Fetches a harmless page whose content ('uid=0(root)') triggers Suricata's GPL ATTACK_RESPONSE rule."
+    },
+    {
+      "id": "win-T1136.001-4",
+      "platform": "windows",
+      "technique": "T1136.001",
+      "name": "Create a new user in a command prompt",
+      "atomic": {
+        "guid": "6657864e-0323-4206-9344-ac9cd7265a4f"
+      },
+      "expect": [
+        "cs-win-4720"
+      ]
+    },
+    {
+      "id": "win-T1136.001-5",
+      "platform": "windows",
+      "technique": "T1136.001",
+      "name": "Create a new user in PowerShell",
+      "atomic": {
+        "guid": "bc8be0ac-475c-4fbf-9b1d-9fffd77afbde"
+      },
+      "expect": [
+        "cs-win-4720"
+      ]
+    },
+    {
+      "id": "win-T1078.003-1",
+      "platform": "windows",
+      "technique": "T1078.003",
+      "name": "Create local account with admin privileges",
+      "atomic": {
+        "guid": "a524ce99-86de-4db6-b4f9-e08f35a47a15"
+      },
+      "expect": [
+        "cs-win-4720",
+        "cs-win-4732"
+      ]
+    },
+    {
+      "id": "win-T1685.005-1-system",
+      "platform": "windows",
+      "technique": "T1685.005",
+      "name": "Clear Logs (atomic default: System log)",
+      "atomic": {
+        "guid": "e6abb60e-26b8-41da-8aae-0c35174b0967"
+      },
+      "expect": [],
+      "note": "Known gap: clearing the System log writes event 104 to the System log, which CyberShield does not monitor."
+    },
+    {
+      "id": "win-T1685.005-1-security",
+      "platform": "windows",
+      "technique": "T1685.005",
+      "name": "Clear Logs (Security log)",
+      "atomic": {
+        "guid": "e6abb60e-26b8-41da-8aae-0c35174b0967",
+        "input_args": {
+          "log_name": "Security"
+        }
+      },
+      "expect": [
+        "cs-win-1102"
+      ]
+    },
+    {
+      "id": "win-logon-bruteforce",
+      "platform": "windows",
+      "technique": "T1110.001",
+      "name": "Six failed network logons from one source (custom)",
+      "custom": {
+        "requires": [],
+        "command": "1..6 | ForEach-Object { net use \\\\127.0.0.1\\IPC$ /user:cs-nobody-here 'Wrong-Pass-1' 2>$null | Out-Null }; net use \\\\127.0.0.1\\IPC$ /delete 2>$null | Out-Null"
+      },
+      "expect": [
+        "cs-win-4625"
+      ],
+      "note": "Requires failure auditing for Logon (auditpol /set /subcategory:\"Logon\" /failure:enable)."
+    }
+  ]
+}

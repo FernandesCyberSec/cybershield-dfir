@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.4 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.5 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.4.1"
+$CsVersion  = "4.5.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -197,7 +197,7 @@ function Read-CsHead([string]$Path) {
     } catch { return $null }
 }
 
-function Write-TamperEvidentLog([double]$Cvss, [string]$Severity, [string]$Mitre, [string]$Title, [hashtable]$Alert = $null) {
+function Write-TamperEvidentLog([double]$Cvss, [string]$Severity, [string]$Mitre, [string]$Title, [hashtable]$Alert = $null, [bool]$Queue = $true) {
     $p = Get-CsPaths
     New-Item -ItemType Directory -Force -Path $p.Dir | Out-Null
     $k = Get-CsVaultKey
@@ -218,9 +218,10 @@ function Write-TamperEvidentLog([double]$Cvss, [string]$Severity, [string]$Mitre
         return @{ Entry = $entry; Prev = $prev; Digest = $digest }
     }
 
-    $json = [ordered]@{ timestamp = $ts; host = $h; cvss = $Cvss; severity = $s; mitre = $m; title = $t; prev_hash = $res.Prev; entry_digest = $res.Digest }
+    $ruleId = if ($Alert) { [string]$Alert.id } else { $null }
+    $json = [ordered]@{ timestamp = $ts; host = $h; rule_id = $ruleId; cvss = $Cvss; severity = $s; mitre = $m; title = $t; prev_hash = $res.Prev; entry_digest = $res.Digest }
     try { [System.IO.File]::AppendAllText($p.Siem, (($json | ConvertTo-Json -Compress) + "`n"), $script:CsUtf8) } catch { Write-Warning "SIEM export failed: $_" }
-    if ($Alert) {
+    if ($Alert -and $Queue) {
         $q = [ordered]@{}
         foreach ($key in $Alert.Keys) { $v = $Alert[$key]; if ($v -is [string] -or $v -is [ValueType]) { $q[$key] = $v } }
         $q.timestamp = $ts; $q.host = $h; $q.entry_digest = $res.Digest
@@ -399,8 +400,7 @@ function Submit-CsCorrelation([hashtable]$Alert, [datetime]$Now = (Get-Date)) {
 
 function Invoke-CsProcessAlert($Cfg, [hashtable]$Alert) {
     $queue = ([double]$Alert.cvss -ge [double]$Cfg.min_cvss)
-    $q = if ($queue) { $Alert } else { $null }
-    Write-TamperEvidentLog ([double]$Alert.cvss) $Alert.severity $Alert.mitre $Alert.title $q | Out-Null
+    Write-TamperEvidentLog ([double]$Alert.cvss) $Alert.severity $Alert.mitre $Alert.title $Alert $queue | Out-Null
 }
 
 function Invoke-CsMonitor {
@@ -422,7 +422,8 @@ function Invoke-CsMonitor {
                     if ([long]$e.RecordId -gt $lastId) { $lastId = [long]$e.RecordId }
                     $msg = [string]$e.Message
                     $fields = Get-CsEventFields $e
-                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg $fields) } | Select-Object -First 1
+                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg $fields) } |
+                        Sort-Object -Property @{ Expression = { [double]$_.cvss }; Descending = $true } | Select-Object -First 1   # most severe wins
                     if (-not $rule) { continue }
                     $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule (Format-CsEventDetails $e.Id $fields $msg) "Security/$($e.Id)" $fields)
                     if ($al) { Invoke-CsProcessAlert $cfg $al }

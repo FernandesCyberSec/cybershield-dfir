@@ -1,0 +1,36 @@
+title: Linux Local User Account Created With useradd
+id: 968a29ca-1a16-4603-acbf-701e22cee2bd
+status: test
+description: |
+    useradd created an account ("new user: name=..., UID=..., from=..."). Attackers add local accounts for persistence.
+    Accounts with UID or GID 0 are reported by the more severe rule cs-lin-006.
+references:
+    - https://attack.mitre.org/techniques/T1136/001/
+    - https://github.com/shadow-maint/shadow/blob/master/src/useradd.c
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.persistence
+    - attack.t1136.001
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords_process:
+        - ' useradd['
+    keywords_new_user:
+        - 'new user: name='
+    condition: keywords_process and keywords_new_user
+falsepositives:
+    - Administrators creating accounts; package installation creating service accounts
+level: high
+cybershield:
+    id: cs-lin-005
+    cvss: 8.0
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1136.001 Create Account: Local Account'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: Linux auth log (shadow-utils useradd)
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18

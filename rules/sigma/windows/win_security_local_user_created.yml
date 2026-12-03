@@ -1,4 +1,4 @@
-title: Local User Account Created
+title: Windows Local User Account Created
 id: f72bb9ea-a5a3-4747-83b9-a813bb4f19e6
 status: test
 description: A user account was created (4720). Attackers create local accounts for persistence.

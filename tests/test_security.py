@@ -372,3 +372,10 @@ def test_notifier_opens_one_console_at_a_time(cfg, tmp_path, monkeypatch):
     opened[0].closed = True
     alert(8.5, "log cleared")    # previous console closed: opens again
     assert [o.digest for o in opened] == [cs.read_alerts(cfg, 3)[2]["entry_digest"], cs.read_alerts(cfg, 1)[0]["entry_digest"]]
+
+
+def test_siem_export_names_the_rule_even_below_the_queue_threshold(cfg):
+    cfg["min_cvss"] = 7.0
+    cs.process_alert(cfg, {"id": "cs-lin-001", "cvss": 6.0, "severity": "MEDIUM", "mitre": "T", "title": "sudo", "details": ""})
+    siem = [json.loads(l) for l in open(cs.vault_paths(cfg)["siem"], encoding="utf-8")]
+    assert siem[-1]["rule_id"] == "cs-lin-001" and cs.read_alerts(cfg, 5) == []

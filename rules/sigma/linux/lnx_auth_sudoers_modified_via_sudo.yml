@@ -1,0 +1,43 @@
+title: Sudoers Configuration Modified Through Sudo
+id: 7a04644c-a52e-4b00-8175-908435f84975
+status: test
+description: |
+    A sudo command that writes to /etc/sudoers, e.g. disabling tty_tickets or the credential cache timeout.
+    Read-only views (cat, less) and syntax checks (visudo -c) are excluded.
+references:
+    - https://attack.mitre.org/techniques/T1548/003/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.privilege-escalation
+    - attack.t1548.003
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords_process:
+        - ' sudo:'
+        - ' sudo['
+    keywords_command:
+        - 'COMMAND='
+    keywords_target:
+        - '/etc/sudoers'
+    filter_read_only:
+        - 'COMMAND=/usr/bin/cat '
+        - 'COMMAND=/bin/cat '
+        - 'COMMAND=/usr/bin/less '
+        - 'visudo -c'
+    condition: keywords_process and keywords_command and keywords_target and not 1 of filter_*
+falsepositives:
+    - Administrators editing sudoers on purpose (prefer visudo and change management)
+level: high
+cybershield:
+    id: cs-lin-007
+    cvss: 7.8
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0004 Privilege Escalation
+    mitre: T1548.003 Sudo and Sudo Caching
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: Linux auth log (sudo)
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.2

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.4 — Windows uninstaller (keeps the audit vault unless -DeleteVault is given).
+CyberShield DFIR v4.5 — Windows uninstaller (keeps the audit vault unless -DeleteVault is given).
 #>
 [CmdletBinding()]
 param([switch]$DeleteVault)

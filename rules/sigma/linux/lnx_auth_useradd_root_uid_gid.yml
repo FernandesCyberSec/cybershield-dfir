@@ -1,0 +1,37 @@
+title: Local Account Created With Root UID or GID
+id: 405a25bd-cf9f-4b7c-9b00-ccfe40e51b7c
+status: test
+description: A new account with UID 0 or GID 0 gets root's identity or group, a classic hidden-backdoor technique.
+references:
+    - https://attack.mitre.org/techniques/T1136/001/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1136.001
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords_process:
+        - ' useradd['
+    keywords_new_user:
+        - 'new user: name='
+    keywords_root_ids:
+        - ', UID=0,'
+        - ', GID=0,'
+    condition: keywords_process and keywords_new_user and keywords_root_ids
+falsepositives:
+    - Very unlikely; there is almost never a reason to create a second account in group 0
+level: critical
+cybershield:
+    id: cs-lin-006
+    cvss: 9.0
+    sla: 5 min (Immediate)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1136.001 Create Account: Local Account'
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: Linux auth log (shadow-utils useradd)
+    compliance: NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.18

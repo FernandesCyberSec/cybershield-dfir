@@ -1,0 +1,34 @@
+title: Member Added to the Local Administrators Group
+id: 319d312d-8152-4dee-98cb-bbe6ccc5c188
+status: test
+description: Event 4732 where the group is BUILTIN\Administrators (SID S-1-5-32-544), in any display language.
+references:
+    - https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4732
+    - https://attack.mitre.org/techniques/T1098/007/
+author: Joao Fernandes
+date: 2026-12-03
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1098.007
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: 4732
+        TargetSid: 'S-1-5-32-544'
+    condition: selection
+falsepositives:
+    - Planned administrator onboarding
+level: high
+cybershield:
+    id: cs-win-4732
+    cvss: 8.0
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1098.007 Account Manipulation: Additional Local or Domain Groups'
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: Windows Security event log
+    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18

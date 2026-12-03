@@ -119,6 +119,154 @@
     ]
   },
   {
+    "id": "cs-lin-005",
+    "title": "Linux Local User Account Created With useradd",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        " useradd["
+      ],
+      [
+        "new user: name="
+      ]
+    ],
+    "cvss": 8.0,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1136.001 Create Account: Local Account",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Linux auth log (shadow-utils useradd)",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "sigma_id": "968a29ca-1a16-4603-acbf-701e22cee2bd",
+    "tags": [
+      "attack.persistence",
+      "attack.t1136.001"
+    ]
+  },
+  {
+    "id": "cs-lin-006",
+    "title": "Local Account Created With Root UID or GID",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        " useradd["
+      ],
+      [
+        "new user: name="
+      ],
+      [
+        ", UID=0,",
+        ", GID=0,"
+      ]
+    ],
+    "cvss": 9.0,
+    "severity": "CRITICAL",
+    "sla": "5 min (Immediate)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1136.001 Create Account: Local Account",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Linux auth log (shadow-utils useradd)",
+    "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "sigma_id": "405a25bd-cf9f-4b7c-9b00-ccfe40e51b7c",
+    "tags": [
+      "attack.persistence",
+      "attack.privilege-escalation",
+      "attack.t1136.001"
+    ]
+  },
+  {
+    "id": "cs-lin-007",
+    "title": "Sudoers Configuration Modified Through Sudo",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        " sudo:",
+        " sudo["
+      ],
+      [
+        "COMMAND="
+      ],
+      [
+        "/etc/sudoers"
+      ]
+    ],
+    "keywords_exclude": [
+      "COMMAND=/usr/bin/cat ",
+      "COMMAND=/bin/cat ",
+      "COMMAND=/usr/bin/less ",
+      "visudo -c"
+    ],
+    "cvss": 7.8,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0004 Privilege Escalation",
+    "mitre": "T1548.003 Sudo and Sudo Caching",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Linux auth log (sudo)",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.2",
+    "sigma_id": "7a04644c-a52e-4b00-8175-908435f84975",
+    "tags": [
+      "attack.privilege-escalation",
+      "attack.t1548.003"
+    ]
+  },
+  {
+    "id": "cs-lin-008",
+    "title": "Shell or Password Changed for a Service Account",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        " chsh[",
+        " usermod["
+      ],
+      [
+        "changed user '",
+        "change user '",
+        "lock user '",
+        "unlock user '"
+      ],
+      [
+        "'nobody'",
+        "'www-data'",
+        "'daemon'",
+        "'bin'",
+        "'sys'",
+        "'games'",
+        "'man'",
+        "'lp'",
+        "'mail'",
+        "'news'",
+        "'uucp'",
+        "'proxy'",
+        "'backup'",
+        "'list'",
+        "'irc'"
+      ]
+    ],
+    "cvss": 7.5,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:N",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1078.003 Valid Accounts: Local Accounts",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Linux auth log (shadow-utils chsh/usermod)",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "sigma_id": "c20df968-7027-47c4-b909-47af79c64049",
+    "tags": [
+      "attack.persistence",
+      "attack.t1078.003"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",
@@ -229,7 +377,7 @@
   },
   {
     "id": "cs-win-4720",
-    "title": "Local User Account Created",
+    "title": "Windows Local User Account Created",
     "platform": "windows",
     "event_id": 4720,
     "cvss": 8.0,
@@ -245,6 +393,41 @@
     "tags": [
       "attack.persistence",
       "attack.t1136.001"
+    ]
+  },
+  {
+    "id": "cs-win-4732",
+    "title": "Member Added to the Local Administrators Group",
+    "platform": "windows",
+    "event_id": 4732,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "TargetSid",
+            "op": "equals",
+            "values": [
+              "S-1-5-32-544"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 8.0,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1098.007 Account Manipulation: Additional Local or Domain Groups",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "Windows Security event log",
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "sigma_id": "319d312d-8152-4dee-98cb-bbe6ccc5c188",
+    "tags": [
+      "attack.persistence",
+      "attack.privilege-escalation",
+      "attack.t1098.007"
     ]
   }
 ]

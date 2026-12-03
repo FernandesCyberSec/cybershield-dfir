@@ -69,6 +69,8 @@ try {
     Invoke-CsProcessAlert @{ min_cvss = 7.0 } @{ id = "high"; cvss = 9.0; severity = "HIGH"; mitre = "T"; title = "high"; details = ""; threshold = $rule.threshold }
     $q = @(Get-CsAlerts 10)
     Assert ($q.Count -eq 1 -and $q[0].id -eq "high") "only alerts above min_cvss are queued"
+    $siem = @([System.IO.File]::ReadAllLines((Join-Path $env:CYBERSHIELD_VAULT_DIR "cybershield-siem.jsonl")) | ForEach-Object { $_ | ConvertFrom-Json })
+    Assert (($siem | Where-Object { $_.rule_id -eq "low" }).Count -eq 1) "SIEM export names the rule even below the queue threshold"
 
     # Rules file
     $rules = Get-Content (Join-Path $PSScriptRoot "..\rules\sigma_rules.json") -Raw | ConvertFrom-Json
@@ -83,7 +85,8 @@ try {
         $s = $line | ConvertFrom-Json
         $f = @{}
         foreach ($p in $s.fields.PSObject.Properties) { $f[$p.Name] = [string]$p.Value }
-        $hit = $winRules | Where-Object { [int]$_.event_id -eq [int]$s.event_id -and (Test-CsRuleKeywords $_ ([string]$s.message) $f) } | Select-Object -First 1
+        $hit = $winRules | Where-Object { [int]$_.event_id -eq [int]$s.event_id -and (Test-CsRuleKeywords $_ ([string]$s.message) $f) } |
+            Sort-Object -Property @{ Expression = { [double]$_.cvss }; Descending = $true } | Select-Object -First 1
         $got = if ($hit) { [string]$hit.id } else { "" }
         $want = if ($s.expect) { [string]$s.expect } else { "" }
         Assert ($got -eq $want) "corpus: $($s.note) (expected '$want', got '$got')"
