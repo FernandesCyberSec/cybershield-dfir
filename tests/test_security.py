@@ -145,7 +145,7 @@ def test_rules_file_schema():
         assert 0.0 <= float(r["cvss"]) <= 10.0
         assert "cve" not in r, "use 'cwe'; generic CVE references were removed"
         if r["platform"] == "linux":
-            assert r.get("logsource") and (r.get("keywords_all") or r.get("keywords_any"))
+            assert r.get("logsource") and (r.get("keywords_all") or r.get("keywords_any") or r.get("pattern"))
         else:
             assert isinstance(r.get("event_id"), int)
 
@@ -239,3 +239,82 @@ def test_gui_refuses_root(monkeypatch, cfg):
     monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
     monkeypatch.delenv("CYBERSHIELD_ALLOW_ROOT_GUI", raising=False)
     assert cs.launch_triage_gui(dict(cs.DEMO_ALERT), cfg) == 1
+
+
+# ---------------------------------------------------------------- v4.2: su rule, actors, notifications
+
+SU_PAM = "2026-12-03T14:16:35.277483+00:00 oem su: pam_unix(su-l:auth): authentication failure; logname=mint uid=1000 euid=0 tty=/dev/pts/0 ruser=mint rhost=  user=root"
+SU_FAILED = "2026-12-03T14:16:37.974679+00:00 oem su[194410]: FAILED SU (to root) mint on pts/0"
+SUDO_LINE = "2026-12-03T14:09:31.633144+00:00 oem sudo:     mint : PWD=/home/mint ; USER=root ; COMMAND=/usr/bin/mint-refresh-cache"
+
+
+def test_su_rule_matches_both_log_formats_but_not_sudo():
+    rules = cs.load_sigma_rules("linux", [RULES])
+    assert cs.evaluate_sigma_line(SU_PAM, rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+    assert cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+    assert cs.evaluate_sigma_line(SUDO_LINE, rules, "/var/log/auth.log")["id"] == "cs-lin-001"
+    assert cs.evaluate_sigma_line("oem su[1]: pam_unix(su-l:session): session closed for user root", rules, "/var/log/auth.log") is None
+
+
+def test_one_su_attempt_is_one_alert():
+    rules = cs.load_sigma_rules("linux", [RULES])
+    now = [0.0]
+    c = cs.AlertCorrelator(clock=lambda: now[0])
+    first = c.submit(cs.evaluate_sigma_line(SU_PAM, rules, "/var/log/auth.log"))
+    now[0] = 2.0
+    second = c.submit(cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log"))
+    now[0] = 60.0
+    later = c.submit(cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log"))
+    assert first and second is None and later
+
+
+@pytest.mark.parametrize("line, actors, targets", [
+    (SU_PAM, ["mint"], ["root"]),
+    (SU_FAILED, ["mint"], ["root"]),
+    (SUDO_LINE, ["mint"], ["root"]),
+    ("sshd[1]: Failed password for invalid user admin from 185.220.101.42 port 22 ssh2", [], ["admin"]),
+    ("pam_unix(sudo:session): session opened for user root(uid=0) by mint(uid=1000)", [], ["root"]),
+])
+def test_actor_and_target_are_separated(line, actors, targets):
+    iocs = cs.extract_iocs(line)
+    assert iocs["actors"] == actors and iocs["users"] == targets
+
+
+def test_invalid_rule_pattern_is_disabled(tmp_path):
+    p = tmp_path / "rules.json"
+    p.write_text(json.dumps([{"id": "bad", "platform": "linux", "pattern": "("}, {"id": "ok", "platform": "linux", "pattern": "x"}]))
+    assert [r["id"] for r in cs.load_sigma_rules("linux", [str(p)])] == ["ok"]
+
+
+def test_notifications_single_and_burst():
+    alerts = [{"id": "cs-lin-002", "title": "su <test>", "cvss": 6.8, "severity": "MEDIUM", "details": SU_PAM, "entry_digest": "d1"}]
+    [(summary, body, urgency, digest)] = cs.build_notifications(alerts, "PT")
+    assert summary == "CyberShield: su <test>" and urgency == "normal" and digest == "d1"
+    assert "mint → root" in body and "<" not in body
+    burst = alerts * 3 + [{"id": "x", "title": "Suricata", "cvss": 8.8, "severity": "CRITICAL", "details": ""}]
+    [(summary, body, urgency, digest)] = cs.build_notifications(burst, "EN")
+    assert summary == "CyberShield: 4 new alerts" and "Suricata" in body and urgency == "critical" and digest is None
+    assert cs.build_notifications([], "EN") == []
+
+
+def test_find_alert_by_digest(cfg):
+    cs.process_alert(cfg, {"id": "a", "cvss": 5, "severity": "LOW", "mitre": "T", "title": "first", "details": ""})
+    cs.process_alert(cfg, {"id": "b", "cvss": 5, "severity": "LOW", "mitre": "T", "title": "second", "details": ""})
+    second = cs.read_alerts(cfg, 1)[0]
+    assert cs.find_alert(cfg, second["entry_digest"])["title"] == "second"
+    assert cs.find_alert(cfg, "0" * 64) is None
+
+
+def test_notifier_refuses_root_and_exits_quietly_without_group(cfg, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    assert cs.run_notifier(cfg) == 1
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(cs.shutil, "which", lambda name: "/usr/bin/notify-send")
+    real_open = open
+
+    def deny(path, *a, **k):
+        if str(path).endswith("cybershield-alerts.jsonl"):
+            raise PermissionError(path)
+        return real_open(path, *a, **k)
+    monkeypatch.setattr("builtins.open", deny)
+    assert cs.run_notifier(cfg) == 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.1 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.2 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -10,6 +10,7 @@ Usage (the installer creates the `cybershield` wrapper):
   cybershield --triage [N]       open the triage console for the N-th most recent alert (run as a normal user)
   cybershield --demo             open the console with a sample alert (nothing is written to the vault)
   sudo cybershield --block IP    block a public IPv4/IPv6 address with UFW and record it in the vault
+  cybershield --notify           desktop notifications for new alerts (started automatically at login)
 """
 import argparse
 import getpass
@@ -22,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
@@ -31,7 +33,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.1.0"
+__version__ = "4.2.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -261,6 +263,12 @@ IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 IPV6_RE = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])")
 
 
+# Target account: the account being logged into / switched to.
+TARGET_RE = re.compile(r"(?:(?<![A-Za-z])user=|\bUSER=|for invalid user |for user |\bfor |\(to |Account Name:\s*)([A-Za-z0-9._-]+)")
+# Acting account: who ran sudo/su or requested the authentication.
+ACTOR_RE = re.compile(r"(?:\bruser=|\blogname=)([A-Za-z0-9._-]+)|(?:\bsudo(?:\[\d+\])?:\s+|\(to [A-Za-z0-9._-]+\) )([A-Za-z0-9._-]+)")
+
+
 def extract_iocs(text):
     ips = []
     for match in IPV4_RE.findall(text) + IPV6_RE.findall(text):
@@ -270,10 +278,11 @@ def extract_iocs(text):
             continue
         if not ip_obj.is_loopback and not ip_obj.is_unspecified and str(ip_obj) not in ips:
             ips.append(str(ip_obj))
-    users = list(dict.fromkeys(re.findall(r"(?:user=|for invalid user |for |Account Name:\s*)([a-zA-Z0-9._-]+)", text)))
-    users = [u for u in users if u not in ("invalid", "user")]
+    targets = [m for m in TARGET_RE.findall(text) if m not in ("invalid", "user")]
+    actors = [a or b for a, b in ACTOR_RE.findall(text)]
     cmds = list(dict.fromkeys(re.findall(r"COMMAND=([^\n;]+)", text)))
-    return {"ips": ips, "users": users, "commands": [c.strip()[:120] for c in cmds]}
+    return {"ips": ips, "users": list(dict.fromkeys(targets)), "actors": list(dict.fromkeys(actors)),
+            "commands": [c.strip()[:120] for c in cmds]}
 
 
 def blockable_ip(value):
@@ -319,7 +328,15 @@ def load_sigma_rules(platform="linux", paths=None):
         except (OSError, ValueError) as e:
             warn(f"cannot load rules from {sp}: {e}")
             continue
-        return [r for r in data if isinstance(r, dict) and r.get("platform") == platform]
+        rules = [r for r in data if isinstance(r, dict) and r.get("platform") == platform]
+        for r in list(rules):
+            if r.get("pattern"):
+                try:
+                    _compiled(r["pattern"])
+                except re.error as e:
+                    warn(f"rule {r.get('id')}: invalid pattern ({e}); rule disabled")
+                    rules.remove(r)
+        return rules
     warn("no detection rules found; nothing will be detected")
     return []
 
@@ -327,12 +344,25 @@ def load_sigma_rules(platform="linux", paths=None):
 load_detection_rules = load_sigma_rules
 
 
+_PATTERN_CACHE = {}
+
+
+def _compiled(pattern):
+    rx = _PATTERN_CACHE.get(pattern)
+    if rx is None:
+        rx = _PATTERN_CACHE[pattern] = re.compile(pattern)
+    return rx
+
+
 def rule_matches(rule, line, source=None):
     logsource = rule.get("logsource")
     if source and logsource and os.path.abspath(logsource) != os.path.abspath(source):
         return False
     kw_all, kw_any = rule.get("keywords_all") or [], rule.get("keywords_any") or []
-    if not kw_all and not kw_any:
+    pattern = rule.get("pattern")
+    if not kw_all and not kw_any and not pattern:
+        return False
+    if pattern and not _compiled(pattern).search(line):
         return False
     if kw_all and not all(k in line for k in kw_all):
         return False
@@ -365,13 +395,15 @@ class AlertCorrelator:
             return iocs["ips"][0] if iocs["ips"] else "-"
         if group_by == "user":
             return iocs["users"][0] if iocs["users"] else "-"
+        if group_by == "actor":
+            return iocs["actors"][0] if iocs["actors"] else "-"
         return "*"
 
     def submit(self, alert):
         thr = alert.get("threshold") or {}
         count = max(1, int(thr.get("count", 1) or 1))
         window = float(thr.get("window_sec", 60) or 60)
-        group = self._group(alert, thr.get("group_by"))
+        group = self._group(alert, thr.get("group_by") or alert.get("group_by"))
         key = (alert.get("id"), group)
         now = self.clock()
         if len(self.windows) > 5000:
@@ -503,6 +535,119 @@ def read_alerts(cfg, limit=10):
         except ValueError:
             continue
     return out
+
+
+# --------------------------------------------------------------------------- desktop notifications
+
+NOTIFY_TEXT = {
+    "EN": {"many": "CyberShield: {n} new alerts", "highest": "Highest: [{sev}] {title}", "list": "Run: cybershield --list",
+           "open": "Open triage", "score": "score"},
+    "PT": {"many": "CyberShield: {n} novos alertas", "highest": "Mais grave: [{sev}] {title}", "list": "Execute: cybershield --list",
+           "open": "Abrir triagem", "score": "score"},
+}
+
+
+def _urgency(alert):
+    sev = str(alert.get("severity", "")).upper()
+    return "critical" if sev in ("CRITICAL", "HIGH") else "normal" if sev == "MEDIUM" else "low"
+
+
+def _markup_safe(text):
+    # Most notification servers interpret a small HTML subset in the body.
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def build_notifications(alerts, lang="EN", burst=3):
+    """Returns [(summary, body, urgency, entry_digest_or_None)]. More than `burst` alerts become one summary."""
+    t = NOTIFY_TEXT.get(lang, NOTIFY_TEXT["EN"])
+    if not alerts:
+        return []
+    if len(alerts) > burst:
+        def score(a):
+            try:
+                return float(a.get("cvss", 0))
+            except (TypeError, ValueError):
+                return 0.0
+        worst = max(alerts, key=score)
+        body = t["highest"].format(sev=worst.get("severity", "?"), title=worst.get("title", "")) + "\n" + t["list"]
+        return [(t["many"].format(n=len(alerts)), _markup_safe(body), _urgency(worst), None)]
+    out = []
+    for a in alerts:
+        iocs = extract_iocs(a.get("details", ""))
+        who = f"{', '.join(iocs['actors']) or '?'} → {', '.join(iocs['users']) or '?'}"
+        src = ", ".join(iocs["ips"]) or a.get("host", "local")
+        body = f"{a.get('id', '?')} | {t['score']} {a.get('cvss', '?')} [{a.get('severity', '?')}]\n{who} | {src}"
+        out.append((f"CyberShield: {a.get('title', 'Security event')}", _markup_safe(body), _urgency(a), a.get("entry_digest")))
+    return out
+
+
+def find_alert(cfg, digest):
+    """Finds a queued alert by its vault entry digest (alert numbers shift as new alerts arrive)."""
+    with open(vault_paths(cfg)["alerts"], "r", encoding="utf-8") as f:
+        for line in f:
+            if digest not in line:
+                continue
+            try:
+                al = json.loads(line)
+            except ValueError:
+                continue
+            if al.get("entry_digest") == digest:
+                return al
+    return None
+
+
+def _send_notification(notify_send, summary, body, urgency, digest, label, with_actions):
+    cmd = [notify_send, "--app-name=CyberShield DFIR", f"--urgency={urgency}", "--icon=security-high"]
+    if not with_actions:
+        subprocess.Popen(cmd + [summary, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+
+    def wait_for_click():
+        try:
+            r = subprocess.run(cmd + [f"--action=open={label}", "--wait", summary, body], capture_output=True, text=True)
+        except Exception:  # noqa: BLE001 - a lost notification must not stop the notifier
+            return
+        if r.stdout.strip() == "open":
+            args = ["--triage-digest", digest] if digest else ["--triage"]
+            subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    threading.Thread(target=wait_for_click, daemon=True).start()
+
+
+def run_notifier(cfg=None, poll_sec=2.0):
+    cfg = cfg or load_config()
+    if os.geteuid() == 0:
+        print("Notifications run in the desktop session of a normal user, not as root.", file=sys.stderr)
+        return 1
+    notify_send = shutil.which("notify-send")
+    if not notify_send:
+        print("notify-send not found. Install it with: sudo apt install libnotify-bin", file=sys.stderr)
+        return 1
+    path = vault_paths(cfg)["alerts"]
+    try:
+        with open(path, "rb"):
+            pass
+    except PermissionError:
+        # Started from autostart for every user: users outside the 'cybershield' group just exit quietly.
+        print("No access to the alert queue (not in the 'cybershield' group); notifications disabled.", file=sys.stderr)
+        return 0
+    except FileNotFoundError:
+        pass
+    with_actions = "--action" in run_safe([notify_send, "--help"])
+    lang = cfg.get("lang", "EN") if cfg.get("lang") in NOTIFY_TEXT else "EN"
+    label = NOTIFY_TEXT[lang]["open"]
+    follower = LogFollower([path], from_end=True)
+    while True:
+        new = []
+        for _, line in follower.poll():
+            try:
+                new.append(json.loads(line))
+            except ValueError:
+                continue
+        for summary, body, urgency, digest in build_notifications(new, lang):
+            _send_notification(notify_send, summary, body, urgency, digest, label, with_actions)
+        time.sleep(poll_sec)
 
 
 # --------------------------------------------------------------------------- evidence & reports
@@ -685,7 +830,8 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
     ioc_table = [
         ("Source IP Address", ", ".join(iocs["ips"]) or "None (local event)", "Public: can be contained" if block_ip else "Not blockable (internal/none)"),
-        ("Target / Affected User", ", ".join(iocs["users"]) or "Not present in the log line", "Review account activity"),
+        ("Acting user (origin)", ", ".join(iocs["actors"]) or "Not present in the log line", "Who ran / requested it"),
+        ("Target account", ", ".join(iocs["users"]) or "Not present in the log line", "Review account activity"),
         ("Command / Vector", ", ".join(iocs["commands"]) or str(alert_data.get("mitre", "n/a")), "Recorded in the report"),
     ]
     base_meta = {
@@ -774,7 +920,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.1 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.2 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -795,7 +941,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.1 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.2 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -911,12 +1057,13 @@ def launch_triage_gui(alert_data, cfg=None):
     case_hint = f"CASE-{alert_data.get('id', 'manual')}-<UTC>"
     src = ", ".join(iocs["ips"]) or f"{host} (local)"
     tgt = ", ".join(iocs["users"]) or "-"
+    actor = ", ".join(iocs["actors"]) or "-"
     card(tabs[0], (f"INCIDENT TRIAGE (NIST SP 800-61)\nRule: {alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}\n"
                    f"Detected: {alert_data.get('timestamp', utc_stamp())} | Host: {host} | Analyst: {analyst}\n"
                    f"Score: {cvss_v}/10 [{sev}] (rule-assigned, CVSS scale) | SLA: {alert_data.get('sla', 'n/a')}\n"
                    f"MITRE ATT&CK: {alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}\n"
                    f"Weakness: {alert_data.get('cwe') or alert_data.get('cve', 'n/a')}\n"
-                   f"Source: {src} | Target user: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
+                   f"Source: {src} | Acting user: {actor} -> Target account: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
                    f"Compliance reference: {alert_data.get('compliance', 'n/a')}"), mono=True)
     code_step(tabs[0], t["s1"], "who -a")
     code_step(tabs[0], t["s2"], "last -n 5")
@@ -1000,6 +1147,8 @@ def main(argv=None):
     g.add_argument("--triage", nargs="?", const=1, type=int, metavar="N", help="open the console for the N-th most recent alert")
     g.add_argument("--demo", action="store_true", help="open the console with a sample alert")
     g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
+    g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
+    g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
     a = ap.parse_args(argv)
     cfg = load_config()
@@ -1008,6 +1157,18 @@ def main(argv=None):
         return run_daemon(cfg)
     if a.verify:
         return verify_vault(cfg=cfg)
+    if a.notify:
+        return run_notifier(cfg)
+    if a.triage_digest:
+        try:
+            al = find_alert(cfg, a.triage_digest)
+        except OSError as e:
+            print(f"Cannot read the alert queue: {e}", file=sys.stderr)
+            return 1
+        if not al:
+            print("Alert not found in the queue.", file=sys.stderr)
+            return 1
+        return launch_triage_gui(al, cfg)
     if a.block:
         ok, msg = block_ip_safely(a.block, cfg)
         print(msg)

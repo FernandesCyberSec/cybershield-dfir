@@ -1,4 +1,4 @@
-# CyberShield DFIR v4.1 — Architecture & Threat Model
+# CyberShield DFIR v4.2 — Architecture & Threat Model
 
 ## 1. Components and data flow
 
@@ -23,6 +23,7 @@
  triage console (analyst, unprivileged on Linux) ── reports & evidence in the analyst's home
           │
           └── containment: pkexec/elevation → --block → firewall + vault entry
+ desktop notifier (analyst session, autostart) ── notify-send → "Open triage" → console
 ```
 
 The detection process never opens windows: on Linux it runs as a sandboxed systemd service (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`, no network address families, only `CAP_DAC_READ_SEARCH`), on Windows as a SYSTEM scheduled task in session 0. The console runs as the analyst and reads only the alert queue (Linux: through the `cybershield` group).

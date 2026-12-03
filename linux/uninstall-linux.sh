@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.1 — Uninstaller (Linux)
+# CyberShield DFIR v4.2 — Uninstaller (Linux)
 # License: MIT | Educational & lab use only
 # Keeps the audit vault (log + HMAC key) unless you explicitly choose to delete it.
 set -euo pipefail
@@ -11,7 +11,7 @@ fi
 VAULT_DIR=/var/lib/cybershield-vault
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.1 — Uninstaller (Linux)"
+echo "  CyberShield DFIR v4.2 — Uninstaller (Linux)"
 echo "=================================================================="
 read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 [ "${ACK^^}" = "YES" ] || exit 1
@@ -20,7 +20,8 @@ systemctl disable --now cybershield-dfir.service 2>/dev/null || true
 rm -f /etc/systemd/system/cybershield-dfir.service
 systemctl daemon-reload
 rm -rf /usr/local/lib/cybershield /etc/cybershield
-rm -f /usr/local/bin/cybershield
+rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop
+pkill -f "cybershield_linux.py --notify" 2>/dev/null || true
 
 read -r -p "Also delete the audit vault and its HMAC key ($VAULT_DIR)? This cannot be undone. [y/N]: " DEL_VAULT
 if [[ "${DEL_VAULT,,}" == "y" ]]; then

@@ -24,23 +24,24 @@
     "title": "Privilege / User Context Switch (su)",
     "platform": "linux",
     "logsource": "/var/log/auth.log",
-    "keywords_all": [
-      "su:"
-    ],
+    "pattern": "\\bsu(\\[\\d+\\])?: ",
     "keywords_any": [
       "(to ",
       "FAILED SU",
       "authentication failure"
     ],
+    "group_by": "actor",
+    "suppress_sec": 10,
     "cvss": 6.8,
     "severity": "MEDIUM",
     "sla": "15 min",
     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
     "tactic": "TA0004 Privilege Escalation",
-    "mitre": "T1548.003 Substitute User (su)",
+    "mitre": "T1078.003 Valid Accounts: Local Accounts",
     "cwe": "CWE-269 (Privilege Mgmt)",
     "sensor": "Linux System (PAM/su) + Auditd",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24"
+    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "note": "Matches 'su:' and 'su[PID]:'. One failed attempt logs both a PAM line and a FAILED SU line; suppress_sec collapses them into one alert per acting user."
   },
   {
     "id": "cs-lin-003",

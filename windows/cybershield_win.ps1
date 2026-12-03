@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.1 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.2 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.1.0"
+$CsVersion  = "4.2.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -108,7 +108,7 @@ function Extract-IoCs([string]$RawText) {
         }
     }
     $users = New-Object System.Collections.Generic.List[string]
-    foreach ($m in [regex]::Matches([string]$RawText, '(?:Account Name:|TargetUserName:|user=|for invalid user |for )\s*([a-zA-Z0-9._$-]+)')) {
+    foreach ($m in [regex]::Matches([string]$RawText, '(?:Account Name:|TargetUserName:|(?<![A-Za-z])user=|for invalid user |for )\s*([a-zA-Z0-9._$-]+)')) {
         $u = $m.Groups[1].Value
         if ($u -and $u -ne "-" -and -not $u.EndsWith('$') -and -not $users.Contains($u)) { $users.Add($u) }
     }
@@ -290,7 +290,8 @@ function Get-CsRules {
 }
 
 function Test-CsRuleKeywords($Rule, [string]$Message) {
-    # Optional keyword filters on the rendered event message (case-sensitive, like the Linux engine).
+    # Optional keyword / regex filters on the rendered event message (case-sensitive, like the Linux engine).
+    if ($Rule.pattern -and $Message -cnotmatch [string]$Rule.pattern) { return $false }
     foreach ($k in @($Rule.keywords_all)) { if ($k -and -not $Message.Contains([string]$k)) { return $false } }
     $any = @($Rule.keywords_any | Where-Object { $_ })
     if ($any.Count -gt 0 -and -not ($any | Where-Object { $Message.Contains([string]$_) })) { return $false }

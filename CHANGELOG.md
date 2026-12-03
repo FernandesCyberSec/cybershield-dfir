@@ -2,6 +2,27 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.2.0] - 2026-12-03
+### Added
+- **Desktop notifications:** `cybershield --notify` shows a notification for each queued alert with an "Open triage" button, and one summary notification when several alerts arrive together. Started automatically at login for members of the `cybershield` group (`/etc/xdg/autostart`); disable with `--no-notify` or in Startup Applications.
+- **Regex rule patterns** (`pattern`) in both engines; invalid patterns disable only that rule.
+- Reports and console show the **acting user** (who ran `su`/`sudo`) separately from the **target account**.
+
+### Fixed
+- `su` rule missed `su[PID]: FAILED SU …` lines; it now matches both formats and counts one attempt once (10 s suppression per acting user).
+- `user=` inside `ruser=` was reported as a target account.
+- `su` rule mapped to T1548.003 (that is Sudo and Sudo Caching); now T1078.003 Valid Accounts: Local Accounts.
+- CI: `actions/checkout@v5` and `actions/setup-python@v6` (Node.js 20 deprecation).
+- Linux installer failed on reinstall (`chown … Operation not permitted`): the append-only attribute blocks ownership changes even for root; it is now lifted and restored around them.
+
+### Changed
+- Installer profile accepts `LAB`, `PROD` or any minimum score from 0 to 10 (e.g. `6.0`).
+
+## [4.1.1] - 2026-12-03
+### Fixed
+- Windows: second vault write failed because PowerShell passes `$null` to .NET as an empty string (`File.Replace`); found by CI.
+- PDF section numbering when there is no custody section; installers accept `yes` in any case.
+
 ## [4.1.0] - 2026-12-03
 ### Fixed
 - **Linux installer** copied the engine from `linux/linux/…` and aborted; it now resolves paths from its own location, installs the rules to `/etc/cybershield/`, writes `config.json` safely (no JSON injection) and supports `--yes` for unattended installs.

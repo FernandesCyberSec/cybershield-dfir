@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.1 — Linux installer
+# CyberShield DFIR v4.2 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
-# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice
+# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice [--no-notify]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,13 +17,14 @@ VAULT_DIR=/var/lib/cybershield-vault
 VAULT_LOG="$VAULT_DIR/cybershield-audit.log"
 KEY_FILE="$VAULT_DIR/.vault.key"
 UNIT=/etc/systemd/system/cybershield-dfir.service
+AUTOSTART=/etc/xdg/autostart/cybershield-notify.desktop
 GROUP=cybershield
 
 if [ "$(id -u)" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
-ASSUME_YES=0 LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+ASSUME_YES=0 NOTIFY="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
@@ -31,6 +32,7 @@ while [ $# -gt 0 ]; do
         --profile)  PROF_SEL="${2:-}"; shift ;;
         --net-dir)  NET_DIR="${2:-}"; NET_DIR_SET=1; shift ;;
         --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
+        --no-notify) NOTIFY="n" ;;
         -h|--help)  sed -n '2,7p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -51,7 +53,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.1 — Installer (Linux)"
+echo "  CyberShield DFIR v4.2 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -62,8 +64,18 @@ fi
 [ -n "$LANG_SEL" ] || ask LANG_SEL "Language [EN/PT] (default EN): " "EN"
 LANG_SEL="${LANG_SEL^^}"; [ "$LANG_SEL" = "PT" ] || LANG_SEL="EN"
 
-[ -n "$PROF_SEL" ] || ask PROF_SEL "Profile [LAB = queue every alert / PROD = queue score >= 7.0] (default LAB): " "LAB"
-MIN_CVSS="0.0"; [ "${PROF_SEL^^}" = "PROD" ] && MIN_CVSS="7.0"
+[ -n "$PROF_SEL" ] || ask PROF_SEL "Profile [LAB = queue every alert / PROD = queue score >= 7.0 / or a minimum score 0-10] (default LAB): " "LAB"
+case "${PROF_SEL^^}" in
+    LAB|"") MIN_CVSS="0.0" ;;
+    PROD)   MIN_CVSS="7.0" ;;
+    *)
+        if [[ "$PROF_SEL" =~ ^([0-9]|10)(\.[0-9])?$ ]] && python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= 10 else 1)' "$PROF_SEL"; then
+            MIN_CVSS="$PROF_SEL"
+        else
+            echo "[ERROR] Profile must be LAB, PROD or a number between 0 and 10." >&2; exit 1
+        fi ;;
+esac
+echo "[INFO] Alerts with score >= $MIN_CVSS will be queued for triage (all alerts are always written to the vault)."
 
 [ "$NET_DIR_SET" -eq 1 ] || ask NET_DIR "Optional mounted network share for the off-host log mirror (blank = none): " ""
 if [ -n "$NET_DIR" ]; then
@@ -81,6 +93,8 @@ if [ "$ADD_USER_SET" -ne 1 ] && [ -n "$ADD_USER" ] && [ "$ASSUME_YES" -ne 1 ]; t
     read -r -p "Allow user '$ADD_USER' to open the triage console (adds them to the '$GROUP' group)? [Y/n]: " A
     [[ "${A,,}" == "n" ]] && ADD_USER=""
 fi
+
+[ -n "$NOTIFY" ] || ask NOTIFY "Show desktop notifications for new alerts (group members, at login)? [Y/n]: " "Y"
 
 # --- files -------------------------------------------------------------------
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
@@ -109,7 +123,9 @@ if [ ! -s "$KEY_FILE" ]; then
 fi
 chown root:root "$KEY_FILE"; chmod 0600 "$KEY_FILE"
 
+# An append-only (+a) file refuses chown/chmod even for root: lift it, fix ownership, set it again.
 touch "$VAULT_LOG"
+chattr -a "$VAULT_LOG" 2>/dev/null || true
 chown root:root "$VAULT_LOG"; chmod 0600 "$VAULT_LOG"
 chattr +a "$VAULT_LOG" 2>/dev/null || echo "[WARN] chattr +a not supported on this filesystem."
 for q in cybershield-alerts.jsonl cybershield-siem.jsonl; do
@@ -130,6 +146,25 @@ if [ -n "$ADD_USER" ] && id "$ADD_USER" >/dev/null 2>&1; then
     echo "[OK] '$ADD_USER' added to '$GROUP' (log out and back in for it to take effect)."
 fi
 
+# Desktop notifications: started by each graphical session; users outside the group exit quietly.
+if [[ "${NOTIFY,,}" == "n" ]]; then
+    rm -f "$AUTOSTART"
+else
+    install -d -m 0755 /etc/xdg/autostart
+    cat > "$AUTOSTART" <<'EOF_DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=CyberShield DFIR notifications
+Comment=Desktop notifications for new CyberShield DFIR alerts
+Exec=/usr/local/bin/cybershield --notify
+Icon=security-high
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF_DESKTOP
+    chmod 0644 "$AUTOSTART"
+    command -v notify-send >/dev/null || echo "[WARN] notify-send not found: sudo apt install libnotify-bin"
+fi
+
 # --- service: detection only, no GUI; sandboxed --------------------------------
 RW_PATHS="$VAULT_DIR"
 CAPS="CAP_DAC_READ_SEARCH"
@@ -139,7 +174,7 @@ if [ -n "$NET_DIR" ]; then
 fi
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.1 detection daemon (educational)
+Description=CyberShield DFIR v4.2 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -181,10 +216,13 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.1 installed.
+[OK] CyberShield DFIR v4.2 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)
   cybershield --demo            open the console with a sample alert
   sudo cybershield --block IP   block a public IP with UFW
+  cybershield --notify          desktop notifications (starts automatically at your next login)
+
+Log out and back in (or reboot) so group membership and notifications take effect.
 EOF_DONE
