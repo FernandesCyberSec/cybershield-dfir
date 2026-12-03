@@ -156,7 +156,7 @@ def test_rule_evaluation_and_logsource_scoping():
     line = "Dec 3 11:45:00 host sshd[123]: Failed password for root from 185.220.101.42 port 22"
     assert cs.evaluate_sigma_line(line, rules, "/var/log/auth.log")["id"] == "cs-lin-003"
     assert cs.evaluate_sigma_line(line, rules, "/var/log/suricata/fast.log") is None
-    assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**] [Priority: 2] {TCP}", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-004"
+    assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**] [Priority: 2] {TCP}", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-009"
     assert cs.evaluate_sigma_line("oem su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
 
 
@@ -420,3 +420,15 @@ def test_other_mirror_errors_never_restart(cfg, monkeypatch):
 def test_no_mirror_configured(cfg):
     cfg["net_log_dir"] = ""
     assert cs.mirror_path(cfg) is None and cs.sync_mirror(cfg) == 0 and cs.maintain_mirror(cfg, False) == 0
+
+
+def test_known_false_positives_from_sigma_reach_the_alert():
+    """The Sigma `falsepositives` of a rule travel with the alert, so the console and the PDF can show them."""
+    rules = cs.load_sigma_rules()
+    al = cs.evaluate_sigma_line("12/03/2026-19:12:38.784017  [**] [1:2210054:1] SURICATA STREAM excessive retransmissions [**] "
+                                "[Classification: Generic Protocol Command Decode] [Priority: 3] {TCP} 172.67.157.37:443 -> 192.168.88.249:55056",
+                                rules, "/var/log/suricata/fast.log")
+    assert al["id"] == "cs-lin-010" and al["cvss"] < 4
+    assert "retransmissions" in cs.known_false_positives(al)
+    assert cs.known_false_positives({"falsepositives": ["a|b\nc"]}) == "a b c"
+    assert cs.known_false_positives({}) == ""

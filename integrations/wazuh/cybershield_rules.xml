@@ -51,7 +51,7 @@
   <rule id="100213" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-lin-004$</field>
-    <description>CyberShield cs-lin-004: Suricata IDS Signature Alert on $(host) (score 8.8)</description>
+    <description>CyberShield cs-lin-004: Suricata Priority 1 Signature Alert on $(host) (score 8.8)</description>
     <mitre>
       <id>T1190</id>
     </mitre>
@@ -96,6 +96,26 @@
       <id>T1078.003</id>
     </mitre>
     <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100223" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-009$</field>
+    <description>CyberShield cs-lin-009: Suricata Priority 2 Signature Alert on $(host) (score 5.3)</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100224" level="4">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-010$</field>
+    <description>CyberShield cs-lin-010: Suricata Priority 3 Event or Protocol Anomaly on $(host) (score 3.1)</description>
+    <mitre>
+      <id>T1595</id>
+    </mitre>
+    <group>linux,sigma,low,</group>
   </rule>
 
   <rule id="100218" level="12">

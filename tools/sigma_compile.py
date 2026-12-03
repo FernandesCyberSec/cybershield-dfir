@@ -11,6 +11,7 @@ The engines evaluate a subset of Sigma; anything outside it is a compile error, 
   * conditions: identifiers joined by 'and', each optionally negated, plus 'not 1 of prefix*'
   * correlation rules of type event_count (gte N, timespan, one group-by field) referencing one base rule
   * CyberShield metadata in a top-level `cybershield:` block (engine id, score, SLA, MITRE names, ...)
+  * Sigma `falsepositives` are kept, so the consoles and reports show the known benign causes next to each alert
 
 Usage:
   python3 tools/sigma_compile.py            write rules/sigma_rules.json
@@ -39,7 +40,7 @@ GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName
 METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "note", "sigma_id", "sigma_correlation_id", "tags"]
+             "sensor", "compliance", "note", "falsepositives", "sigma_id", "sigma_correlation_id", "tags"]
 
 
 class CompileError(Exception):
@@ -169,7 +170,8 @@ def compile_rules(sigma_dir=SIGMA_DIR):
         if not meta.get("id"):
             raise CompileError(f"{where}: missing cybershield.id")
         rule = {"id": meta["id"], "title": doc["title"], **compile_detection(doc, where),
-                "severity": str(doc.get("level", "medium")).upper(), "sigma_id": doc["id"], "tags": doc.get("tags", [])}
+                "severity": str(doc.get("level", "medium")).upper(), "sigma_id": doc["id"], "tags": doc.get("tags", []),
+                "falsepositives": [str(f) for f in doc.get("falsepositives") or []]}
         rule.update({k: meta[k] for k in METADATA if k in meta})
         if rule["id"] in rules:
             raise CompileError(f"{where}: duplicate engine id {rule['id']}")

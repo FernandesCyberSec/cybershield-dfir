@@ -22,6 +22,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (PAM/sudo)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Routine administration and desktop maintenance tasks (e.g. mint-refresh-cache)"
+    ],
     "sigma_id": "94388a10-53e0-4ee6-9178-cdf90d222851",
     "tags": [
       "attack.privilege-escalation",
@@ -55,6 +58,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (PAM/su)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Administrators switching user on purpose"
+    ],
     "sigma_id": "67bdb9d4-d8bc-4fdc-abb4-5c43f5d9d15c",
     "tags": [
       "attack.privilege-escalation",
@@ -86,6 +92,9 @@
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Linux auth log (PAM/sshd)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Users mistyping their password"
+    ],
     "sigma_id": "981823f1-5584-4993-8025-f7eb06970110",
     "sigma_correlation_id": "986e6c9a-a98a-4066-803d-9d8e59ec1634",
     "tags": [
@@ -95,12 +104,12 @@
   },
   {
     "id": "cs-lin-004",
-    "title": "Suricata IDS Signature Alert",
+    "title": "Suricata Priority 1 Signature Alert",
     "platform": "linux",
     "logsource": "/var/log/suricata/fast.log",
     "keyword_groups": [
       [
-        "[Priority: "
+        "[Priority: 1]"
       ]
     ],
     "cvss": 8.8,
@@ -112,6 +121,9 @@
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Suricata IDS/IPS",
     "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Noisy or informational signatures (tune with suppress lists in Suricata)"
+    ],
     "sigma_id": "0a8287ae-a446-4146-8cf8-211375f0c506",
     "tags": [
       "attack.initial-access",
@@ -140,6 +152,9 @@
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Linux auth log (shadow-utils useradd)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "falsepositives": [
+      "Administrators creating accounts; package installation creating service accounts"
+    ],
     "sigma_id": "968a29ca-1a16-4603-acbf-701e22cee2bd",
     "tags": [
       "attack.persistence",
@@ -172,6 +187,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (shadow-utils useradd)",
     "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "falsepositives": [
+      "Very unlikely; there is almost never a reason to create a second account in group 0"
+    ],
     "sigma_id": "405a25bd-cf9f-4b7c-9b00-ccfe40e51b7c",
     "tags": [
       "attack.persistence",
@@ -211,6 +229,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (sudo)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.2",
+    "falsepositives": [
+      "Administrators editing sudoers on purpose (prefer visudo and change management)"
+    ],
     "sigma_id": "7a04644c-a52e-4b00-8175-908435f84975",
     "tags": [
       "attack.privilege-escalation",
@@ -260,10 +281,73 @@
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Linux auth log (shadow-utils chsh/usermod)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "falsepositives": [
+      "Rare administrative fixes to service accounts"
+    ],
     "sigma_id": "c20df968-7027-47c4-b909-47af79c64049",
     "tags": [
       "attack.persistence",
       "attack.t1078.003"
+    ]
+  },
+  {
+    "id": "cs-lin-009",
+    "title": "Suricata Priority 2 Signature Alert",
+    "platform": "linux",
+    "logsource": "/var/log/suricata/fast.log",
+    "keyword_groups": [
+      [
+        "[Priority: 2]"
+      ]
+    ],
+    "cvss": 5.3,
+    "severity": "MEDIUM",
+    "sla": "4 h (Standard)",
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+    "tactic": "TA0043 Reconnaissance",
+    "mitre": "T1595 Active Scanning",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Suricata IDS/IPS",
+    "compliance": "ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "note": "Read the Classification field before acting; Priority 2 is a signature class, not a confirmed attack.",
+    "falsepositives": [
+      "Port scans by the network's own monitoring tools",
+      "Policy signatures for allowed software"
+    ],
+    "sigma_id": "266a6149-2de1-4e38-b2ed-0316ae3eef07",
+    "tags": [
+      "attack.reconnaissance",
+      "attack.t1595"
+    ]
+  },
+  {
+    "id": "cs-lin-010",
+    "title": "Suricata Priority 3 Event or Protocol Anomaly",
+    "platform": "linux",
+    "logsource": "/var/log/suricata/fast.log",
+    "keyword_groups": [
+      [
+        "[Priority: 3]"
+      ]
+    ],
+    "cvss": 3.1,
+    "severity": "LOW",
+    "sla": "24 h (Low)",
+    "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+    "tactic": "TA0043 Reconnaissance",
+    "mitre": "T1595 Active Scanning",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Suricata IDS/IPS",
+    "compliance": "ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "note": "Read the Classification field before acting; Priority 3 is a signature class, not a confirmed attack.",
+    "falsepositives": [
+      "Packet loss, Wi-Fi or VPN drops (excessive retransmissions)",
+      "CDN and cloud services (e.g. Cloudflare ranges) during normal browsing"
+    ],
+    "sigma_id": "b700fe50-f0df-41d0-8660-444bb09792aa",
+    "tags": [
+      "attack.reconnaissance",
+      "attack.t1595"
     ]
   },
   {
@@ -280,6 +364,9 @@
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.15",
+    "falsepositives": [
+      "Planned log maintenance (rare; should be change-managed)"
+    ],
     "sigma_id": "48802cef-a463-47c7-93a2-9f893a179700",
     "tags": [
       "attack.defense-impairment",
@@ -306,6 +393,9 @@
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Users mistyping their password"
+    ],
     "sigma_id": "6ab38b39-0454-4fb0-bd75-69d309293a42",
     "sigma_correlation_id": "cd343118-2b34-412f-9dd7-83960e23672d",
     "tags": [
@@ -369,6 +459,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Administrators logging on interactively"
+    ],
     "sigma_id": "37261f43-feca-4fad-adee-fab9acfae63e",
     "tags": [
       "attack.privilege-escalation",
@@ -389,6 +482,9 @@
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "falsepositives": [
+      "Legitimate account provisioning by administrators"
+    ],
     "sigma_id": "f72bb9ea-a5a3-4747-83b9-a813bb4f19e6",
     "tags": [
       "attack.persistence",
@@ -423,6 +519,9 @@
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "falsepositives": [
+      "Planned administrator onboarding"
+    ],
     "sigma_id": "319d312d-8152-4dee-98cb-bbe6ccc5c188",
     "tags": [
       "attack.persistence",

@@ -35,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.6.1"
+__version__ = "4.6.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -650,6 +650,14 @@ def _markup_safe(text):
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def known_false_positives(alert):
+    """The rule's Sigma `falsepositives`, joined for display ("" when the rule lists none)."""
+    fps = alert.get("falsepositives") or []
+    if isinstance(fps, str):
+        fps = [fps]
+    return "; ".join(sanitize_field(str(f), 120) for f in fps if str(f).strip())
+
+
 def build_notifications(alerts, lang="EN", burst=3):
     """Returns [(summary, body, urgency, entry_digest_or_None)]. More than `burst` alerts become one summary."""
     t = NOTIFY_TEXT.get(lang, NOTIFY_TEXT["EN"])
@@ -1006,7 +1014,8 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     meta = dict(base_meta, **{"Detection timestamp": alert_data.get("timestamp", f"{now_loc} ({now_utc})"),
                               "Log source": alert_data.get("source", alert_data.get("logsource", "n/a")),
                               "Response SLA (rule)": alert_data.get("sla", "n/a"),
-                              "Compliance reference": alert_data.get("compliance", "n/a")})
+                              "Compliance reference": alert_data.get("compliance", "n/a"),
+                              "Known false positives (rule)": known_false_positives(alert_data) or "None listed"})
     secs = [("3. Analysis & Containment", [
         ("STEP 1 — Active sessions (who):", who_out.strip() or "No active TTY"),
         ("STEP 2 — Recent logins (last -n 5):", last_out.strip()),
@@ -1164,7 +1173,9 @@ def launch_triage_gui(alert_data, cfg=None):
                    f"MITRE ATT&CK: {alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}\n"
                    f"Weakness: {alert_data.get('cwe') or alert_data.get('cve', 'n/a')}\n"
                    f"Source: {src} | Acting user: {actor} -> Target account: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
-                   f"Compliance reference: {alert_data.get('compliance', 'n/a')}"), mono=True)
+                   f"Compliance reference: {alert_data.get('compliance', 'n/a')}"
+                   + (f"\nKnown false positives: {known_false_positives(alert_data)}" if known_false_positives(alert_data) else "")
+                   + (f"\nAnalyst note: {alert_data['note']}" if alert_data.get("note") else "")), mono=True)
     code_step(tabs[0], t["s1"], "who -a")
     code_step(tabs[0], t["s2"], "last -n 5")
     if block_ip:

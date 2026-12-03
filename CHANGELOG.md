@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.6.2] - 2026-12-03
+### Fixed
+- **Suricata alerts were all critical.** Every `fast.log` line scored 8.8 with T1190, so a `SURICATA STREAM excessive retransmissions` engine event (Priority 3, Cloudflare traffic during normal browsing) opened the console as an exploit attempt and offered to block a CDN address. Found by the author on his own PC. The rule is now split by Suricata priority:
+  - `cs-lin-004` Priority 1: critical, 8.8, T1190 (unchanged id and Wazuh id 100213);
+  - `cs-lin-009` Priority 2: medium, 5.3, T1595 (new, Wazuh 100223);
+  - `cs-lin-010` Priority 3 and engine events: low, 3.1, T1595 (new, Wazuh 100224).
+- The testmynids emulation expects `cs-lin-009` (its signature is Priority 2).
+
+### Added
+- **Known false positives next to each alert:** the compiler keeps each rule's Sigma `falsepositives`, and the Linux and Windows consoles and PDF reports show them, plus the rule's analyst note. The analyst still decides; the line only lists the usual benign causes.
+- Labelled samples: the author's real retransmission line (→ `cs-lin-010`) and a Priority 1 exploit line (→ `cs-lin-004`).
+
 ## [4.6.1] - 2026-12-03
 ### Verified
 - **Wazuh rules validated on a real Wazuh 4.14.11 manager** by the author: 15/15 test events with `wazuh-logtest`, and an end-to-end alert (failed `su` → `cs-lin-002` → agent → Wazuh rule 100211, level 9, MITRE T1078.003). This replaces the "not verified here" note of 4.6.0.

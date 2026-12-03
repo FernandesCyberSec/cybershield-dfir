@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.6.1"
+$CsVersion  = "4.6.2"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -363,6 +363,7 @@ function ConvertTo-CsAlert($Rule, [string]$Message, [string]$Source = "Security"
         compliance = [string]$Rule.compliance; event_id = [int]$Rule.event_id; source = $Source
         details = (Sanitize-Field $Message 240); threshold = $Rule.threshold; suppress_sec = $Rule.suppress_sec
         group_by = $Rule.group_by; fields = $Fields
+        falsepositives = (@($Rule.falsepositives) | Where-Object { $_ }) -join "; "
     }
 }
 
@@ -489,6 +490,7 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
         "MITRE ATT&CK" = "$($Alert.tactic) | $($Alert.mitre)"
         "Weakness (CWE)" = $Alert.cwe
         "Compliance reference" = $Alert.compliance
+        "Known false positives (rule)" = $(if ($Alert.falsepositives) { $Alert.falsepositives } else { "None listed" })
         "Source IPs / users" = "$(($iocs.IPs) -join ', ') / $(($iocs.Users) -join ', ')"
         "Host / analyst" = "$env:COMPUTERNAME | $env:USERNAME"
         "Audit vault" = $vault
@@ -576,7 +578,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         (& $f "Tab1").Header = if ($isPt) { "1. Resumo & Contenção" } else { "1. Summary & Containment" }
         (& $f "Tab2").Header = if ($isPt) { "2. Estado Volátil" } else { "2. Volatile State" }
         (& $f "Tab3").Header = if ($isPt) { "3. Cadeia de Custódia" } else { "3. Chain of Custody" }
-        (& $f "TxtMeta").Text = "RULE: $($Alert.id) — $($Alert.title)`nDETECTED: $($Alert.timestamp) | HOST: $env:COMPUTERNAME`nSCORE: $($Alert.cvss)/10 [$($Alert.severity)] (rule-assigned, CVSS scale) | SLA: $($Alert.sla)`nMITRE: $($Alert.tactic) | $($Alert.mitre)`nCWE: $($Alert.cwe)`nSOURCE: $(($iocs.IPs) -join ', ') | USERS: $(($iocs.Users) -join ', ')`nGRC: $($Alert.compliance)`n`nEVENT: $($Alert.details)"
+        (& $f "TxtMeta").Text = "RULE: $($Alert.id) — $($Alert.title)`nDETECTED: $($Alert.timestamp) | HOST: $env:COMPUTERNAME`nSCORE: $($Alert.cvss)/10 [$($Alert.severity)] (rule-assigned, CVSS scale) | SLA: $($Alert.sla)`nMITRE: $($Alert.tactic) | $($Alert.mitre)`nCWE: $($Alert.cwe)`nSOURCE: $(($iocs.IPs) -join ', ') | USERS: $(($iocs.Users) -join ', ')`nGRC: $($Alert.compliance)$(if ($Alert.falsepositives) { "`nKNOWN FALSE POSITIVES: $($Alert.falsepositives)" })`n`nEVENT: $($Alert.details)"
         (& $f "LblS1").Text = if ($isPt) { "PASSO 1 — Sessões e ligações ativas:" } else { "STEP 1 — Active sessions and network connections:" }
         (& $f "BoxS1").Text = "qwinsta; Get-NetTCPConnection -State Established"
         (& $f "LblS2").Text = if ($isPt) { "PASSO 2 — Contenção na Firewall do Windows (elevado):" } else { "STEP 2 — Containment in Windows Defender Firewall (elevated):" }

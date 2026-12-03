@@ -111,9 +111,9 @@
         "command": "curl -s -m 10 http://testmynids.org/uid/index.html >/dev/null; true"
       },
       "expect": [
-        "cs-lin-004"
+        "cs-lin-009"
       ],
-      "note": "Fetches a harmless page whose content ('uid=0(root)') triggers Suricata's GPL ATTACK_RESPONSE rule."
+      "note": "Fetches a harmless page whose content ('uid=0(root)') triggers Suricata's GPL ATTACK_RESPONSE rule (Priority 2)."
     },
     {
       "id": "win-T1136.001-4",

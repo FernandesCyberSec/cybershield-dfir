@@ -14,7 +14,7 @@ CyberShield's detections are measured, not assumed: `emulation/run_emulation.py`
 | lin-T1078.003-8 / -11 | T1078.003 | cs-lin-005 / cs-lin-008 | New account + su; `nobody` turned into a login |
 | lin-T1548.003-3 / -5 | T1548.003 | cs-lin-007 | Sudoers weakened (these atomics have **no cleanup**: the harness restores the file) |
 | lin-ssh-bruteforce | T1110.001 | cs-lin-003 | Six wrong SSH passwords (needs `openssh-server`, `sshpass`) |
-| lin-suricata-testmynids | T1190 | cs-lin-004 | Suricata's classic test page (needs Suricata) |
+| lin-suricata-testmynids | T1595 | cs-lin-009 | Suricata's classic test page (needs Suricata) |
 | win-T1136.001-4 / -5 | T1136.001 | cs-win-4720 | `net user /add`, `New-LocalUser` |
 | win-T1078.003-1 | T1078.003 | cs-win-4720 + cs-win-4732 | New account added to Administrators |
 | win-T1685.005-1-system | T1685.005 | none (**known gap**) | The atomic's default clears *System* (event 104), which is not monitored |

@@ -1,7 +1,7 @@
-title: Suricata IDS Signature Alert
+title: Suricata Priority 1 Signature Alert
 id: 0a8287ae-a446-4146-8cf8-211375f0c506
 status: test
-description: Any alert written by Suricata to fast.log. Tune the score per signature class for production use.
+description: Suricata alert with Priority 1, the most severe signature classes (exploit attempts, trojan activity, successful compromise). Priority 2 and 3 alerts have their own, lower-scored rules.
 references:
     - https://docs.suricata.io/en/latest/output/eve/index.html
 author: Joao Fernandes
@@ -14,7 +14,7 @@ logsource:
     service: fast_log
 detection:
     keywords:
-        - '[Priority: '
+        - '[Priority: 1]'
     condition: keywords
 falsepositives:
     - Noisy or informational signatures (tune with suppress lists in Suricata)

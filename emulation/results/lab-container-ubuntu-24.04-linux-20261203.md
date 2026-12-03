@@ -16,7 +16,7 @@
 | lin-T1548.003-3 — Unlimited sudo cache timeout | T1548.003 | cs-lin-007 | cs-lin-001, cs-lin-007 | **DETECTED** | cs-lin-001: `visudo -c` syntax check |
 | lin-T1548.003-5 — Disable tty_tickets | T1548.003 | cs-lin-007 | cs-lin-001, cs-lin-007 | **DETECTED** | sudo logs the `sh -c` argument in quotes |
 | lin-ssh-bruteforce — Six wrong SSH passwords (custom) | T1110.001 | cs-lin-003 | cs-lin-003 | **DETECTED** | 6 failures → exactly one alert; from 127.0.0.1 the group shows `-` (loopback is not an IoC) |
-| lin-suricata-testmynids (custom) | T1190 | cs-lin-004 | - | not run | Suricata not available in the container |
+| lin-suricata-testmynids (custom) | T1595 | cs-lin-009 | - | not run | Suricata not available in the container |
 
 Real log lines captured during this run were added to `tests/samples/linux_logs.jsonl`. The audit vault verified intact afterwards (HMAC-SHA256).
 
