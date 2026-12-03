@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.2 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR v4.3 — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -26,7 +26,7 @@
 | **Rules** | Keyword/regex rules in `rules/sigma_rules.json` (Sigma-*inspired*, not the Sigma format) with per-log-source scoping, `keywords_all/any/none`, `pattern`, thresholds (e.g. 5 SSH failures from one IP in 60 s) and suppression | Same file: rules by `event_id` plus optional keyword filters (4625 brute force, 4672, 4720, 1102 log cleared) |
 | **Audit vault** | Append-only (`chattr +a`) log, each entry chained with **HMAC-SHA256** (root-only key), a head file that detects removal of the newest entries, optional off-host mirror cross-checked by `--verify` | Same design with a SYSTEM/Administrators-only ACL and a named mutex |
 | **Triage console** | Tkinter, run **as the analyst** (`cybershield --triage`), never as root | WPF, run elevated by the analyst (`-Triage`) |
-| **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised (`cybershield --notify`, autostarted) | — |
+| **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised; the console opens by itself for scores ≥ 7.5 (one at a time, configurable) | — |
 | **Containment** | `--block IP` / console button → `ufw prepend deny` (placed before existing allow rules), through `pkexec` | `-Block IP` / console button → inbound + outbound Windows Firewall rules |
 | **Evidence** | Collects sockets, processes and sessions (RFC 3227 order), SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
 | **Reports** | PDF (ReportLab) or text fallback | HTML |

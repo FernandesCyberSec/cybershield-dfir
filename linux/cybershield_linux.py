@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.2 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.3 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -10,7 +10,8 @@ Usage (the installer creates the `cybershield` wrapper):
   cybershield --triage [N]       open the triage console for the N-th most recent alert (run as a normal user)
   cybershield --demo             open the console with a sample alert (nothing is written to the vault)
   sudo cybershield --block IP    block a public IPv4/IPv6 address with UFW and record it in the vault
-  cybershield --notify           desktop notifications for new alerts (started automatically at login)
+  cybershield --notify           desktop notifications for new alerts (started automatically at login);
+                                 the console opens by itself for scores >= auto_open_min_cvss (default 7.5)
 """
 import argparse
 import getpass
@@ -33,7 +34,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.2.0"
+__version__ = "4.3.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -42,6 +43,7 @@ GENESIS = "0" * 64
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULE_PATHS = ["/etc/cybershield/sigma_rules.json", os.path.join(os.path.dirname(HERE), "rules", "sigma_rules.json")]
 SIGMA_PATHS = RULE_PATHS  # backwards-compatible name
+DEFAULT_AUTO_OPEN = 7.5
 MAX_READ = 1024 * 1024
 MAX_PARTIAL = 64 * 1024
 
@@ -69,7 +71,8 @@ def _x(text):
 
 def load_config(path=None):
     cfg = {"lang": "EN", "min_cvss": 0.0, "net_log_dir": "", "vault_log": VAULT_LOG,
-           "key_file": "", "tlp": "TLP:AMBER", "evidence_dir": "", "watch_paths": []}
+           "key_file": "", "tlp": "TLP:AMBER", "evidence_dir": "", "watch_paths": [],
+           "auto_open_min_cvss": DEFAULT_AUTO_OPEN}
     try:
         with open(path or CONFIG_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -547,6 +550,33 @@ NOTIFY_TEXT = {
 }
 
 
+def _score(alert):
+    try:
+        return float(alert.get("cvss", 0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def auto_open_threshold(cfg):
+    """Score at or above which the notifier opens the console by itself; None when disabled."""
+    value = cfg.get("auto_open_min_cvss", DEFAULT_AUTO_OPEN)
+    if value is None or str(value).strip().lower() in ("", "off", "false", "none", "no"):
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_AUTO_OPEN
+    return value if 0.0 <= value <= 10.0 else None
+
+
+def pick_auto_open(alerts, threshold):
+    """The most severe alert at or above the threshold (the console opens for at most one at a time)."""
+    if threshold is None:
+        return None
+    candidates = [a for a in alerts if _score(a) >= threshold]
+    return max(candidates, key=_score) if candidates else None
+
+
 def _urgency(alert):
     sev = str(alert.get("severity", "")).upper()
     return "critical" if sev in ("CRITICAL", "HIGH") else "normal" if sev == "MEDIUM" else "low"
@@ -563,12 +593,7 @@ def build_notifications(alerts, lang="EN", burst=3):
     if not alerts:
         return []
     if len(alerts) > burst:
-        def score(a):
-            try:
-                return float(a.get("cvss", 0))
-            except (TypeError, ValueError):
-                return 0.0
-        worst = max(alerts, key=score)
+        worst = max(alerts, key=_score)
         body = t["highest"].format(sev=worst.get("severity", "?"), title=worst.get("title", "")) + "\n" + t["list"]
         return [(t["many"].format(n=len(alerts)), _markup_safe(body), _urgency(worst), None)]
     out = []
@@ -596,6 +621,12 @@ def find_alert(cfg, digest):
     return None
 
 
+def open_console(digest=None):
+    args = ["--triage-digest", digest] if digest else ["--triage"]
+    return subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, start_new_session=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def _send_notification(notify_send, summary, body, urgency, digest, label, with_actions):
     cmd = [notify_send, "--app-name=CyberShield DFIR", f"--urgency={urgency}", "--icon=security-high"]
     if not with_actions:
@@ -608,14 +639,12 @@ def _send_notification(notify_send, summary, body, urgency, digest, label, with_
         except Exception:  # noqa: BLE001 - a lost notification must not stop the notifier
             return
         if r.stdout.strip() == "open":
-            args = ["--triage-digest", digest] if digest else ["--triage"]
-            subprocess.Popen([sys.executable, os.path.abspath(__file__)] + args, start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            open_console(digest)
 
     threading.Thread(target=wait_for_click, daemon=True).start()
 
 
-def run_notifier(cfg=None, poll_sec=2.0):
+def run_notifier(cfg=None, poll_sec=2.0, reload_sec=30.0, opener=None):
     cfg = cfg or load_config()
     if os.geteuid() == 0:
         print("Notifications run in the desktop session of a normal user, not as root.", file=sys.stderr)
@@ -637,14 +666,22 @@ def run_notifier(cfg=None, poll_sec=2.0):
     with_actions = "--action" in run_safe([notify_send, "--help"])
     lang = cfg.get("lang", "EN") if cfg.get("lang") in NOTIFY_TEXT else "EN"
     label = NOTIFY_TEXT[lang]["open"]
+    opener = opener or open_console
     follower = LogFollower([path], from_end=True)
+    auto_open, auto_console, last_reload = auto_open_threshold(cfg), None, time.monotonic()
     while True:
+        if time.monotonic() - last_reload >= reload_sec:
+            auto_open, last_reload = auto_open_threshold(load_config()), time.monotonic()
         new = []
         for _, line in follower.poll():
             try:
                 new.append(json.loads(line))
             except ValueError:
                 continue
+        severe = pick_auto_open(new, auto_open)
+        # Only one automatically opened console at a time: no window storms during an attack.
+        if severe and (auto_console is None or auto_console.poll() is not None):
+            auto_console = opener(severe.get("entry_digest"))
         for summary, body, urgency, digest in build_notifications(new, lang):
             _send_notification(notify_send, summary, body, urgency, digest, label, with_actions)
         time.sleep(poll_sec)
@@ -920,7 +957,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.2 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.3 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -941,7 +978,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.2 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.3 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],

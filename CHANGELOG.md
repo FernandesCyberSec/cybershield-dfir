@@ -2,6 +2,10 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.3.0] - 2026-12-03
+### Added
+- **Automatic console for severe alerts:** the notifier opens the triage console by itself for alerts scoring at or above `auto_open_min_cvss` (default **7.5**; `off` disables it). Only one automatically opened console exists at a time, so an attack cannot flood the desktop with windows; other alerts still get a notification. Asked by the installer (`--auto-open 7.5|off`) and re-read from `config.json` every 30 s.
+
 ## [4.2.0] - 2026-12-03
 ### Added
 - **Desktop notifications:** `cybershield --notify` shows a notification for each queued alert with an "Open triage" button, and one summary notification when several alerts arrive together. Started automatically at login for members of the `cybershield` group (`/etc/xdg/autostart`); disable with `--no-notify` or in Startup Applications.

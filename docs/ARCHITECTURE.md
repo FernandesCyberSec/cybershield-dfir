@@ -1,4 +1,4 @@
-# CyberShield DFIR v4.2 — Architecture & Threat Model
+# CyberShield DFIR v4.3 — Architecture & Threat Model
 
 ## 1. Components and data flow
 

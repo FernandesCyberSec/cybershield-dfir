@@ -318,3 +318,56 @@ def test_notifier_refuses_root_and_exits_quietly_without_group(cfg, monkeypatch)
         return real_open(path, *a, **k)
     monkeypatch.setattr("builtins.open", deny)
     assert cs.run_notifier(cfg) == 0
+
+
+# ---------------------------------------------------------------- v4.3: automatic console for severe alerts
+
+@pytest.mark.parametrize("value, expected", [(None, None), ("off", None), ("OFF", None), (7.5, 7.5), ("8", 8.0),
+                                             (11, None), (-1, None), ("abc", cs.DEFAULT_AUTO_OPEN)])
+def test_auto_open_threshold(value, expected):
+    assert cs.auto_open_threshold({"auto_open_min_cvss": value}) == expected
+    assert cs.auto_open_threshold({}) == 7.5
+
+
+def test_pick_auto_open():
+    su = {"id": "su", "cvss": 6.8}
+    suricata = {"id": "ids", "cvss": 8.8}
+    win = {"id": "4720", "cvss": 8.0}
+    assert cs.pick_auto_open([su], 7.5) is None
+    assert cs.pick_auto_open([su, win, suricata], 7.5)["id"] == "ids"
+    assert cs.pick_auto_open([{"id": "edge", "cvss": "7.5"}], 7.5)["id"] == "edge"
+    assert cs.pick_auto_open([suricata], None) is None
+
+
+def test_notifier_opens_one_console_at_a_time(cfg, tmp_path, monkeypatch):
+    import threading
+    import time as _time
+    fake = tmp_path / "notify-send"
+    fake.write_text("#!/bin/sh\nexit 0\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(cs.shutil, "which", lambda name: str(fake))
+    opened = []
+
+    class Console:  # stands in for the console process
+        def __init__(self, digest):
+            self.digest, self.closed = digest, False
+            opened.append(self)
+
+        def poll(self):
+            return 0 if self.closed else None
+
+    cfg = dict(cfg, auto_open_min_cvss=7.5)
+    threading.Thread(target=cs.run_notifier, kwargs={"cfg": cfg, "poll_sec": 0.05, "opener": Console}, daemon=True).start()
+    _time.sleep(0.3)
+
+    def alert(cvss, title):
+        cs.process_alert(cfg, {"id": title, "cvss": cvss, "severity": "HIGH", "mitre": "T", "title": title, "details": ""})
+        _time.sleep(0.3)
+
+    alert(6.8, "su")             # below the threshold: notification only
+    alert(8.8, "suricata 1")     # opens the console
+    alert(8.8, "suricata 2")     # console still open: notification only
+    opened[0].closed = True
+    alert(8.5, "log cleared")    # previous console closed: opens again
+    assert [o.digest for o in opened] == [cs.read_alerts(cfg, 3)[2]["entry_digest"], cs.read_alerts(cfg, 1)[0]["entry_digest"]]

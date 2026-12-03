@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.2 — Linux installer
+# CyberShield DFIR v4.3 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
-# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice [--no-notify]
+# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice \
+#                                                    [--no-notify] [--auto-open 7.5|off]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +25,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
-ASSUME_YES=0 NOTIFY="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+ASSUME_YES=0 NOTIFY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
         --net-dir)  NET_DIR="${2:-}"; NET_DIR_SET=1; shift ;;
         --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
         --no-notify) NOTIFY="n" ;;
+        --auto-open) AUTO_OPEN="${2:-}"; shift ;;
         -h|--help)  sed -n '2,7p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -46,6 +48,10 @@ command -v python3 >/dev/null || { echo "[ERROR] python3 is required." >&2; exit
 command -v systemctl >/dev/null || { echo "[ERROR] systemd is required." >&2; exit 1; }
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$RULES_SRC" || { echo "[ERROR] rules file is not valid JSON." >&2; exit 1; }
 
+valid_score() { # 0, 6, 6.5, 10 (one decimal, at most 10)
+    [[ "$1" =~ ^([0-9]|10)(\.[0-9])?$ ]] && python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= 10 else 1)' "$1"
+}
+
 ask() { # ask VAR "prompt" default
     local __v
     if [ "$ASSUME_YES" -eq 1 ]; then __v="$3"; else read -r -p "$2" __v; __v="${__v:-$3}"; fi
@@ -53,7 +59,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.2 — Installer (Linux)"
+echo "  CyberShield DFIR v4.3 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -69,7 +75,7 @@ case "${PROF_SEL^^}" in
     LAB|"") MIN_CVSS="0.0" ;;
     PROD)   MIN_CVSS="7.0" ;;
     *)
-        if [[ "$PROF_SEL" =~ ^([0-9]|10)(\.[0-9])?$ ]] && python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) <= 10 else 1)' "$PROF_SEL"; then
+        if valid_score "$PROF_SEL"; then
             MIN_CVSS="$PROF_SEL"
         else
             echo "[ERROR] Profile must be LAB, PROD or a number between 0 and 10." >&2; exit 1
@@ -95,6 +101,18 @@ if [ "$ADD_USER_SET" -ne 1 ] && [ -n "$ADD_USER" ] && [ "$ASSUME_YES" -ne 1 ]; t
 fi
 
 [ -n "$NOTIFY" ] || ask NOTIFY "Show desktop notifications for new alerts (group members, at login)? [Y/n]: " "Y"
+if [[ "${NOTIFY,,}" == "n" ]]; then
+    AUTO_OPEN="off"
+else
+    [ -n "$AUTO_OPEN" ] || ask AUTO_OPEN "Open the triage console automatically for alerts with score >= (0-10, 'off' to disable) (default 7.5): " "7.5"
+fi
+if [[ "${AUTO_OPEN,,}" == "off" ]]; then
+    AUTO_OPEN_JSON="null"
+elif valid_score "$AUTO_OPEN"; then
+    AUTO_OPEN_JSON="$AUTO_OPEN"
+else
+    echo "[ERROR] The automatic-open score must be a number between 0 and 10, or 'off'." >&2; exit 1
+fi
 
 # --- files -------------------------------------------------------------------
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
@@ -132,10 +150,12 @@ for q in cybershield-alerts.jsonl cybershield-siem.jsonl; do
     touch "$VAULT_DIR/$q"; chown root:"$GROUP" "$VAULT_DIR/$q"; chmod 0640 "$VAULT_DIR/$q"
 done
 
-LANG_SEL="$LANG_SEL" MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" python3 - "$ETC_DIR/config.json" <<'EOF_PY'
+LANG_SEL="$LANG_SEL" MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" AUTO_OPEN_JSON="$AUTO_OPEN_JSON" \
+    python3 - "$ETC_DIR/config.json" <<'EOF_PY'
 import json, os, sys
 cfg = {"lang": os.environ["LANG_SEL"], "min_cvss": float(os.environ["MIN_CVSS"]),
-       "net_log_dir": os.environ["NET_DIR"], "vault_log": os.environ["VAULT_LOG"], "tlp": "TLP:AMBER"}
+       "net_log_dir": os.environ["NET_DIR"], "vault_log": os.environ["VAULT_LOG"], "tlp": "TLP:AMBER",
+       "auto_open_min_cvss": json.loads(os.environ["AUTO_OPEN_JSON"])}
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2)
 EOF_PY
@@ -174,7 +194,7 @@ if [ -n "$NET_DIR" ]; then
 fi
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.2 detection daemon (educational)
+Description=CyberShield DFIR v4.3 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -216,7 +236,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.2 installed.
+[OK] CyberShield DFIR v4.3 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)
