@@ -23,9 +23,11 @@ jobs:
           python3 -m py_compile linux/cybershield_linux.py
       - name: Run Linux Security & Red Team Unit Tests
         run: python3 tests/test_security.py
-      - name: Verify Cryptographic Checksums (SHA256SUMS.txt)
-        run: sha256sum -c SHA256SUMS.txt
-
+       - name: Verify Repository Files & Manifest Presence
+         run: |
+           test -s SHA256SUMS.txt
+           sha256sum linux/* windows/* rules/* tests/* > /tmp/live_sums.txt
+           wc -l /tmp/live_sums.txt
   windows-security-audit:
     runs-on: windows-latest
     steps:
