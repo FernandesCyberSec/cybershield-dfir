@@ -78,6 +78,47 @@ echo "$USER ALL=(root) NOPASSWD: /usr/bin/chattr, /usr/bin/gcore" | sudo tee /et
 sudo chmod 440 /etc/sudoers.d/soc-forense
 
 echo "[6/7] Installing engine /usr/local/bin/alertas-seguranca.sh..."
+# === ENTERPRISE CONFIGURATION (MODE & VAULT) ===
+MIN_CVSS="0.0"
+NET_LOG_DIR=""
+if command -v zenity >/dev/null 2>&1 && [ -n "$DISPLAY" ]; then
+    MODO_SEL=$(zenity --list --radiolist --title="CyberShield DFIR - Operation Profile" \
+        --text="Select the alerting threshold profile:" \
+        --column="Select" --column="Mode" --column="Description" \
+        TRUE "LAB" "Lab / Learning Mode (Show all alerts: CVSS >= 0.0)" \
+        FALSE "PROD" "Enterprise / Production Mode (Popups only for High/Critical: CVSS >= 7.0)" \
+        --width=600 --height=240 2>/dev/null || echo "LAB")
+    [ "$MODO_SEL" = "PROD" ] && MIN_CVSS="7.0"
+
+    DEST_SEL=$(zenity --list --radiolist --title="CyberShield DFIR - Log Vault Destination" \
+        --text="Where should tamper-evident SHA-256 audit logs be stored?" \
+        --column="Select" --column="Storage" --column="Details" \
+        TRUE "LOCAL" "Local Hardened Vault Only (/var/lib/cybershield-vault)" \
+        FALSE "NETWORK" "Dual Write: Local Vault + Network Share Path (NAS / SMB / NFS)" \
+        --width=620 --height=240 2>/dev/null || echo "LOCAL")
+    if [ "$DEST_SEL" = "NETWORK" ]; then
+        NET_LOG_DIR=$(zenity --entry --title="Network Log Directory" \
+            --text="Enter mounted network folder path (e.g. /mnt/soc-logs):" \
+            --entry-text="/mnt/soc-logs" --width=480 2>/dev/null || echo "")
+    fi
+fi
+
+sudo mkdir -p /etc/cybershield /var/lib/cybershield-vault
+sudo chown root:root /etc/cybershield /var/lib/cybershield-vault
+sudo chmod 755 /etc/cybershield
+sudo chmod 750 /var/lib/cybershield-vault
+sudo touch /var/lib/cybershield-vault/cybershield-audit.log
+sudo chmod 640 /var/lib/cybershield-vault/cybershield-audit.log
+sudo chattr +a /var/lib/cybershield-vault/cybershield-audit.log 2>/dev/null || true
+
+sudo tee /etc/cybershield/config.env >/dev/null << EOF_CFG
+MIN_CVSS="$MIN_CVSS"
+VAULT_LOG="/var/lib/cybershield-vault/cybershield-audit.log"
+NET_LOG_DIR="$NET_LOG_DIR"
+EOF_CFG
+sudo chmod 644 /etc/cybershield/config.env
+[ -n "$NET_LOG_DIR" ] && sudo mkdir -p "$NET_LOG_DIR" 2>/dev/null || true
+
 sudo tee /usr/local/bin/alertas-seguranca.sh > /dev/null << 'EOF'
 #!/bin/bash
 export DISPLAY=${DISPLAY:-:0}
@@ -597,7 +638,19 @@ C_EOF
                     lsattr "$master" 2>/dev/null || true
                     echo ""
                     echo "=== CHRONOLOGICAL LOG & CUSTODY SIGNATURES ==="
-                    echo "[$(date -u '+%Y-%m-%d %H:%M:%S UTC')] | Case Opened, Sealed & Custody Logged by: $USER"
+                        [ -f /etc/cybershield/config.env ] && source /etc/cybershield/config.env
+    local min_cvss="${MIN_CVSS:-0.0}"
+    local prev_hash=$(sudo tail -n 1 /var/lib/cybershield-vault/cybershield-audit.log 2>/dev/null | sha256sum | awk '{print $1}')
+    [ -z "$prev_hash" ] && prev_hash="0000000000000000000000000000000000000000000000000000000000000000"
+    local entry_line="[$(date -u "+%Y-%m-%dT%H:%M:%SZ")] [HOST:$(hostname)] [CVSS:$cvss] [$severidade] [$mitre] $titulo | PREV_HASH:$prev_hash"
+    echo "$entry_line" | sudo tee -a /var/lib/cybershield-vault/cybershield-audit.log >/dev/null 2>&1 || true
+    if [ -n "$NET_LOG_DIR" ] && [ -d "$NET_LOG_DIR" ]; then
+        echo "$entry_line" | sudo tee -a "$NET_LOG_DIR/cybershield-$(hostname)-audit.log" >/dev/null 2>&1 || true
+    fi
+    if awk "BEGIN {exit !($cvss < $min_cvss)}"; then
+        return 0
+    fi
+    echo "[$(date -u '+%Y-%m-%d %H:%M:%S UTC')] | Case Opened, Sealed & Custody Logged by: $USER"
                     echo ""
                     echo "Released By (Name)  : __________________________________________"
                     echo "Received By (Name)  : __________________________________________"

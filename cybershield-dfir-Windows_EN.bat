@@ -32,6 +32,24 @@ if ($Resp -ne [System.Windows.Forms.DialogResult]::Yes) {
     exit 1
 }
 $ErrorActionPreference = "SilentlyContinue"
+# === ENTERPRISE CONFIGURATION (MODE & VAULT) ===
+$MinCvss = 0.0
+$NetLogDir = ""
+$ModeRes = [System.Windows.Forms.MessageBox]::Show("Enable Enterprise Production Mode (Popups ONLY for High/Critical threats: CVSS >= 7.0)?`r`n`r`nClick YES for Production Mode (CVSS >= 7.0)`r`nClick NO for Lab / Learning Mode (All alerts: CVSS >= 0.0)", "CyberShield DFIR - Operation Profile", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+if ($ModeRes -eq [System.Windows.Forms.DialogResult]::Yes) { $MinCvss = 7.0 }
+
+$NetRes = [System.Windows.Forms.MessageBox]::Show("Do you want to mirror tamper-evident SHA-256 logs to a Network Share (NAS / UNC Path) in addition to the local hardened vault?", "CyberShield DFIR - Log Vault Destination", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+if ($NetRes -eq [System.Windows.Forms.DialogResult]::Yes) {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $NetLogDir = [Microsoft.VisualBasic.Interaction]::InputBox("Enter Network Share UNC Path (e.g. \\192.168.1.50\SOC-Logs):", "Network Log Destination", "\\SERVER\SOC-Logs")
+}
+
+$VaultDir = "C:\ProgramData\CyberShield-Vault"
+if (-not (Test-Path $VaultDir)) { New-Item -ItemType Directory -Force -Path $VaultDir | Out-Null }
+icacls $VaultDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
+$CfgFile = Join-Path $VaultDir "config.json"
+@{ MinCvss = $MinCvss; NetLogDir = $NetLogDir; VaultLog = (Join-Path $VaultDir "cybershield-audit.log") } | ConvertTo-Json | Set-Content $CfgFile -Encoding UTF8
+
 $BaseDir = "C:\ProgramData\DefesaSOC"
 New-Item -ItemType Directory -Force -Path $BaseDir | Out-Null
 

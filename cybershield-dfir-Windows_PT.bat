@@ -32,6 +32,24 @@ if ($Resp -ne [System.Windows.Forms.DialogResult]::Yes) {
     exit 1
 }
 $ErrorActionPreference = "SilentlyContinue"
+# === CONFIGURACAO ENTERPRISE (PERFIL & COFRE DE LOGS) ===
+$MinCvss = 0.0
+$NetLogDir = ""
+$ModeRes = [System.Windows.Forms.MessageBox]::Show("Ativar Modo Empresa / Producao (Popups APENAS para ameacas Altas/Criticas: CVSS >= 7.0)?`r`n`r`nClique SIM para Modo Empresa (CVSS >= 7.0)`r`nClique NAO para Modo Laboratorio (Todos os alertas: CVSS >= 0.0)", "CyberShield DFIR - Perfil de Operacao", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+if ($ModeRes -eq [System.Windows.Forms.DialogResult]::Yes) { $MinCvss = 7.0 }
+
+$NetRes = [System.Windows.Forms.MessageBox]::Show("Deseja espelhar os logs selados com SHA-256 para uma Pasta Partilhada na Rede (NAS / Caminho UNC) alem do cofre local blindado?", "CyberShield DFIR - Destino do Cofre de Logs", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+if ($NetRes -eq [System.Windows.Forms.DialogResult]::Yes) {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    $NetLogDir = [Microsoft.VisualBasic.Interaction]::InputBox("Indique o caminho UNC da pasta de rede (ex: \\192.168.1.50\SOC-Logs):", "Destino de Logs na Rede", "\\SERVIDOR\SOC-Logs")
+}
+
+$VaultDir = "C:\ProgramData\CyberShield-Vault"
+if (-not (Test-Path $VaultDir)) { New-Item -ItemType Directory -Force -Path $VaultDir | Out-Null }
+icacls $VaultDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
+$CfgFile = Join-Path $VaultDir "config.json"
+@{ MinCvss = $MinCvss; NetLogDir = $NetLogDir; VaultLog = (Join-Path $VaultDir "cybershield-audit.log") } | ConvertTo-Json | Set-Content $CfgFile -Encoding UTF8
+
 $BaseDir = "C:\ProgramData\DefesaSOC"
 New-Item -ItemType Directory -Force -Path $BaseDir | Out-Null
 
