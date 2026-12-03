@@ -14,7 +14,7 @@ echo "=================================================================="
 echo "  CyberShield DFIR v4.1 — Uninstaller (Linux)"
 echo "=================================================================="
 read -r -p "Type YES to stop the service and remove CyberShield: " ACK
-[ "$ACK" = "YES" ] || exit 1
+[ "${ACK^^}" = "YES" ] || exit 1
 
 systemctl disable --now cybershield-dfir.service 2>/dev/null || true
 rm -f /etc/systemd/system/cybershield-dfir.service

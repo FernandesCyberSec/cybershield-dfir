@@ -56,7 +56,7 @@ echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 if [ "$ASSUME_YES" -ne 1 ]; then
     read -r -p "Type YES to accept the MIT License & educational disclaimer: " ACK
-    [ "$ACK" = "YES" ] || exit 1
+    [ "${ACK^^}" = "YES" ] || exit 1
 fi
 
 [ -n "$LANG_SEL" ] || ask LANG_SEL "Language [EN/PT] (default EN): " "EN"

@@ -620,11 +620,13 @@ def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sectio
                 story.append(Paragraph(_x(b_lbl), st_lbl))
             if b_code:
                 story.extend([code_box(b_code, 14), Spacer(1, 4)])
+    next_sec = 4
     if custody_box:
-        story.append(Paragraph("4. Evidence Handling & Chain of Custody", st_sec))
+        story.append(Paragraph(f"{next_sec}. Evidence Handling & Chain of Custody", st_sec))
         story.append(code_box(custody_box))
+        next_sec += 1
 
-    story.append(Paragraph("5. Sign-Off", st_sec))
+    story.append(Paragraph(f"{next_sec}. Sign-Off", st_sec))
     sig = Table([
         [Paragraph("<b>Lead Analyst</b>", st_th), Paragraph("<b>Peer Review</b>", st_th)],
         [Paragraph(f"Examiner: {_x(getpass.getuser())}<br/>Role: Incident Responder / DFIR Lab<br/><br/>Signature: ____________________________", st_td),

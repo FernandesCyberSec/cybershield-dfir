@@ -29,7 +29,7 @@ Write-Host "  CyberShield DFIR v4.1 - Installer (Windows)"
 Write-Host "  MIT License | Educational & lab use only (no warranties)"
 Write-Host "=================================================================="
 if (-not $Yes) {
-    if ((Read-Host "Type YES to accept the MIT License & educational disclaimer") -cne "YES") { exit 1 }
+    if ((Read-Host "Type YES to accept the MIT License & educational disclaimer") -ne "YES") { exit 1 }
     if (-not $Lang) { $Lang = (Read-Host "Language [EN/PT] (default EN)").ToUpper() }
     if (-not $Mode) { $Mode = (Read-Host "Profile [LAB = queue every alert / PROD = queue score >= 7.0] (default LAB)").ToUpper() }
     if (-not $PSBoundParameters.ContainsKey("NetDir")) { $NetDir = Read-Host "Optional network share (UNC) for the off-host log mirror (blank = none)" }

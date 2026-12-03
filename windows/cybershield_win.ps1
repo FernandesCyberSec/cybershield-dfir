@@ -186,7 +186,7 @@ function Invoke-CsLocked([scriptblock]$Action) {
 function Write-CsHead([string]$Path, [int]$Count, [string]$Digest, [string]$Ts) {
     $tmp = "$Path.tmp"
     [System.IO.File]::WriteAllText($tmp, (@{ count = $Count; last_digest = $Digest; updated = $Ts } | ConvertTo-Json -Compress), $script:CsUtf8)
-    if (Test-Path -LiteralPath $Path) { [System.IO.File]::Replace($tmp, $Path, $null) } else { [System.IO.File]::Move($tmp, $Path) }
+    if (Test-Path -LiteralPath $Path) { [System.IO.File]::Replace($tmp, $Path, [NullString]::Value) } else { [System.IO.File]::Move($tmp, $Path) }
 }
 
 function Read-CsHead([string]$Path) {
