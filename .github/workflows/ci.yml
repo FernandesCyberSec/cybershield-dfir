@@ -1,0 +1,43 @@
+name: CyberShield DFIR Cross-Platform CI (Linux & Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  linux-security-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate Sigma Rules Schema & Shell Syntax
+        run: |
+          python3 -c 'import json; r=json.load(open("rules/sigma_rules.json")); assert len(r)>=7'
+          bash -n linux/install-linux.sh
+          bash -n linux/uninstall-linux.sh
+          python3 -m py_compile linux/cybershield_linux.py
+      - name: Run Linux Security & Red Team Unit Tests
+        run: python3 tests/test_security.py
+      - name: Verify Cryptographic Checksums (SHA256SUMS.txt)
+        run: sha256sum -c SHA256SUMS.txt
+
+  windows-security-audit:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PowerShell AST & Windows Engine Security
+        shell: pwsh
+        run: |
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("windows/cybershield_win.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { throw "PowerShell Syntax Errors: $errors" }
+          . ./windows/cybershield_win.ps1 -Verify
+          if (-not (Test-SafePublicIP "8.8.8.8")) { throw "Failed valid public IP" }
+          if (Test-SafePublicIP "192.168.1.1") { throw "Failed RFC1918 guardrail" }
+          if (Test-SafePublicIP "127.0.0.1") { throw "Failed loopback guardrail" }
+          Write-Host "[PASS] Windows PowerShell Engine AST & Guardrails verified."
