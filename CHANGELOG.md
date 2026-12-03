@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.5.2] - 2026-12-03
+### Documentation
+- The README, CHANGELOG, SECURITY, `docs/` and the emulation report now state clearly that the project was built with AI assistance (Claude, by Anthropic), what the author and the assistant each did, and that it is a learning project about how SOC/DFIR tools work and what the day-to-day work is like. Release v4.5.1 was tagged before this disclosure was added to the files.
+
 ## [4.5.1] - 2026-12-03
 ### Fixed
 - Windows PowerShell 5.1: a test counted a single filtered result with `.Count`, which is empty in 5.1 for one object; wrapped in `@()`. The engine was checked for the same pattern and had none.
