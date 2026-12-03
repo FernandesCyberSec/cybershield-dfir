@@ -121,13 +121,15 @@ try {
     [System.IO.File]::AppendAllText($html, "x")
     Assert ((Test-CsReport $html).Code -eq 1) "Test-CsReport flags an edited report"
     $case = Get-ChildItem $env:CYBERSHIELD_EVIDENCE_DIR -Directory | Where-Object { $_.Name -like "CASE-cs-win-4625-*" } | Select-Object -First 1
+    $acq = [System.IO.File]::ReadAllLines((Join-Path $case.FullName "01_IMMUTABLE_MASTER\ACQUISITION.sha256"))
+    Assert ($acq.Count -ge 2 -and $acq[0] -match "^[0-9a-f]{64}  volatile_") "Volatile files hashed at acquisition"
     $manifest = [System.IO.File]::ReadAllLines((Join-Path $case.FullName "01_IMMUTABLE_MASTER\CHAIN-OF-CUSTODY.sha256"))
     $ok = $true
     foreach ($row in $manifest) {
         $d, $name = $row -split "  ", 2
         if ((Get-FileHash (Join-Path $case.FullName "02_WORKING_COPY\$name") -Algorithm SHA256).Hash.ToLower() -ne $d) { $ok = $false }
     }
-    Assert ($manifest.Count -eq 3 -and $ok) "custody manifest matches working copy"
+    Assert ($manifest.Count -eq 4 -and $ok) "custody manifest (3 volatile files + ACQUISITION.sha256) matches working copy"
 } finally {
     Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

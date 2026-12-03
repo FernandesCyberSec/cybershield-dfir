@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.7.2] - 2026-12-03
+### Fixed
+- **Volatile evidence is hashed at acquisition.** The volatile capture (sockets, processes, sessions) was only hashed later, when the chain of custody was sealed, and the manual memory-dump steps (`gcore`, `/proc/<PID>/exe`, ProcDump) had no hashing step. Memory and live state change constantly, so a later dump never matches: the digest has to be taken at once. Pointed out by the author.
+  - The volatile export writes `ACQUISITION.sha256` (sha256sum format) in the master folder and lists the digests in the report.
+  - The console's Volatile State steps hash each file right after acquiring it, and step 4 verifies the working copy with `sha256sum -c` before looking at it (Linux and Windows).
+
 ## [4.7.1] - 2026-12-03
 ### Added
 - **Report integrity steps**, asked for by the author:

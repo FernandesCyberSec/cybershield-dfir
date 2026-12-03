@@ -471,3 +471,13 @@ def test_report_explains_how_to_verify_itself():
     steps = cs.report_integrity_steps("/x/Relatorios-SOC/SECURITY-INCIDENT-1.pdf")
     assert "R='SECURITY-INCIDENT-1.pdf'" in steps and 'sha256sum -c "$R.sha256"' in steps
     assert '--verify-report "$R"' in steps and "cannot contain its own hash" in steps
+
+
+def test_volatile_capture_is_hashed_at_acquisition(cfg, tmp_path):
+    path = cs.execute_forensic_action("volatile", dict(cs.DEMO_ALERT, timestamp="t"), cfg, base_dir=str(tmp_path / "ev"))
+    case = next(p for p in (tmp_path / "ev").iterdir() if p.name.startswith("CASE-"))
+    master = case / "01_IMMUTABLE_MASTER"
+    acq = (master / "ACQUISITION.sha256").read_text().splitlines()
+    assert [l.split("  ")[1] for l in acq] == sorted(p.name for p in master.glob("volatile_*"))
+    assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0
+    assert os.path.isfile(path + ".sha256")

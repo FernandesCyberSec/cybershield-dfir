@@ -36,7 +36,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.7.1"
+__version__ = "4.7.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -916,6 +916,18 @@ def _write_private(path, text):
         f.write(text)
 
 
+def hash_acquisition(master, names):
+    """Hashes freshly acquired files at once and appends them to ACQUISITION.sha256 (sha256sum format).
+
+    Memory and live state change every instant, so a second capture never has the same hash: the digest taken right
+    after acquisition is what later proves the file was not altered."""
+    lines = [f"{sha256_file(os.path.join(master, n))}  {n}" for n in names]
+    fd = os.open(os.path.join(master, "ACQUISITION.sha256"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return lines
+
+
 def capture_volatile(master):
     """RFC 3227: network sockets and processes first, then sessions. Returns {filename: content}."""
     captured = {
@@ -1042,16 +1054,19 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
     if action in ("ram", "volatile"):
         captured = capture_volatile(master)
+        acq = hash_acquisition(master, sorted(captured))
         summary = (f"Live collection of volatile system state on '{host}' following RFC 3227 order of volatility "
-                   "(network sockets, process list, sessions). Process memory was NOT dumped automatically; "
-                   "the manual procedure is listed below.")
+                   "(network sockets, process list, sessions), each file hashed (SHA-256) right after acquisition. "
+                   "Process memory was NOT dumped automatically; the manual procedure, with its hashing step, is listed below.")
         meta = dict(base_meta, **{"Acquisition timestamp": f"{now_loc} ({now_utc})"})
         secs = [("3. Collected Artifacts & Procedures", [
             ("[DONE] Volatile state captured to the master folder:", f"{master}\n" + "\n".join(f"- {fn}" for fn in captured)),
+            ("SHA-256 at acquisition (ACQUISITION.sha256):", "\n".join(acq)),
             ("Live sockets (ss -tunap), first lines:", "\n".join(captured["volatile_network_sockets.txt"].splitlines()[:6])),
             ("[MANUAL] Process memory acquisition (not performed by CyberShield):",
              f"sudo cp -p /proc/<PID>/exe '{master}/binary.dump'\nsudo gcore -o '{master}/ram_memory' <PID>\n"
-             "Full-RAM acquisition requires a dedicated tool such as AVML or LiME."),
+             f"cd '{master}' && sudo sha256sum -- binary.dump ram_memory.<PID> | sudo tee -a ACQUISITION.sha256   # hash at once\n"
+             "Full-RAM acquisition requires a dedicated tool such as AVML or LiME (hash its output the same way)."),
         ])]
         return export_pdf_report(os.path.join(out_dir, f"VOLATILE-STATE-{ts_id}.pdf"), "VOLATILE STATE ACQUISITION REPORT (RFC 3227)",
                                  summary, meta, ioc_table, secs, f"[{now_utc}] Artifacts stored in: {master}", tlp, status)
@@ -1129,12 +1144,13 @@ UI = {
         "v1": "STEP 1 (Volatile network, process and session state):",
         "v2": "STEP 2 (Manual — copy a suspicious process binary):",
         "v3": "STEP 3 (Manual — dump one process's memory without stopping it):",
-        "v4": "STEP 4 (Look for indicators in the working copy):",
+        "v4": "STEP 4 (Verify the working copy, then look for indicators in it):",
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
         "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
         "vol_obj": "OBJECTIVE: collect the most volatile state (connections, processes, sessions) before isolating or rebooting. "
-                   "The export button captures sockets, processes and sessions; process memory dumps stay manual.",
+                   "The export button captures sockets, processes and sessions; process memory dumps stay manual. "
+                   "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
         "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
@@ -1151,12 +1167,13 @@ UI = {
         "v1": "PASSO 1 (Estado volátil de rede, processos e sessões):",
         "v2": "PASSO 2 (Manual — copiar o binário de um processo suspeito):",
         "v3": "PASSO 3 (Manual — dump da memória de um processo sem o terminar):",
-        "v4": "PASSO 4 (Procurar indicadores na cópia de trabalho):",
+        "v4": "PASSO 4 (Verificar a cópia de trabalho e procurar indicadores nela):",
         "c1": "PASSO 1 (Criar as pastas do caso):", "c2": "PASSO 2 (Calcular os hashes das evidências originais):",
         "c3": "PASSO 3 (Copiar para a pasta de trabalho e verificar):", "c4": "PASSO 4 (Trancar as evidências originais; chattr +i exige root):",
         "c5": "PASSO 5 (Hash do relatório, selá-lo no cofre e verificá-lo antes de o entregar):",
         "vol_obj": "OBJETIVO: recolher o estado mais volátil (ligações, processos, sessões) antes de isolar ou reiniciar. "
-                   "O botão de exportação recolhe sockets, processos e sessões; o dump de memória de processos é manual.",
+                   "O botão de exportação recolhe sockets, processos e sessões; o dump de memória de processos é manual. "
+                   "Calcula o hash de cada ficheiro logo após a aquisição: a memória muda sempre, um novo dump nunca tem o mesmo hash.",
         "cus_obj": "OBJETIVO: preservar a integridade com pasta original/pasta de trabalho, hashes SHA-256 em formato sha256sum e original só de leitura.",
         "confirm": "Adicionar uma regra UFW a negar todo o tráfego de {ip}?\nSerá pedida a palavra-passe de administrador.",
         "done": "Guardado em:", "edu": "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT (SEM GARANTIAS)",
@@ -1295,10 +1312,14 @@ def launch_triage_gui(alert_data, cfg=None):
     code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
                                 'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
                                 'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
-                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"')
-    code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"')
-    code_step(tabs[1], t["v3"], 'sudo gcore -o "$CASE/01_IMMUTABLE_MASTER/ram_memory" <PID>')
+                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"\n'
+                                '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* >> ACQUISITION.sha256)   # hash at once')
+    code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"\n'
+                                '(cd "$CASE/01_IMMUTABLE_MASTER" && sudo sha256sum -- binary.dump | sudo tee -a ACQUISITION.sha256)')
+    code_step(tabs[1], t["v3"], 'sudo gcore -o "$CASE/01_IMMUTABLE_MASTER/ram_memory" <PID>\n'
+                                '(cd "$CASE/01_IMMUTABLE_MASTER" && sudo sha256sum -- ram_memory.<PID> | sudo tee -a ACQUISITION.sha256)')
     code_step(tabs[1], t["v4"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/* "$CASE/02_WORKING_COPY/"\n'
+                                '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/ACQUISITION.sha256)   # copies match\n'
                                 'strings "$CASE/02_WORKING_COPY/ram_memory.<PID>" | grep -E "https?://|([0-9]{1,3}\\.){3}[0-9]{1,3}"')
 
     card(tabs[2], f"ISO/IEC 27037 — {t['cus_obj']}")

@@ -23,7 +23,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.7.1"
+$CsVersion  = "4.7.2"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -501,7 +501,11 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     if ($Mode -eq "volatile" -or $Mode -eq "custody") {
         New-Item -ItemType Directory -Force -Path $master, $work | Out-Null
         Save-CsVolatile $master
-        $body += "<h3>Volatile state (RFC 3227)</h3><p>Network connections, processes and sessions saved to <code>$(ConvertTo-HtmlSafe $master)</code>. Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem).</p>"
+        # Hash at acquisition: live state changes constantly, so only the digest taken now proves the file was not altered later.
+        $acq = @(Get-ChildItem -LiteralPath $master -File -Filter "volatile_*" | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" })
+        [System.IO.File]::AppendAllText((Join-Path $master "ACQUISITION.sha256"), (($acq -join "`n") + "`n"), $script:CsUtf8)
+        $body += "<h3>Volatile state (RFC 3227)</h3><p>Network connections, processes and sessions saved to <code>$(ConvertTo-HtmlSafe $master)</code> and hashed right after acquisition (ACQUISITION.sha256). Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem, and hash its output at once).</p><pre>$(ConvertTo-HtmlSafe ($acq -join "`n"))</pre>"
     }
     if ($Mode -eq "custody") {
         $manifest = @(); $verif = @()
@@ -626,7 +630,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         (& $f "LblS3").Text = if ($isPt) { "PASSO 3 — Verificar o cofre de auditoria:" } else { "STEP 3 — Verify the audit vault:" }
         (& $f "BoxS3").Text = "powershell -ExecutionPolicy Bypass -File `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -Verify"
         $ev = '$Case = "$HOME\Desktop\evidence\CASE-manual"'
-        (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`""
+        (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Hash at once (memory changes constantly; only the digest taken now proves the file was not altered later)`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\volatile_*`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`"`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\*.dmp`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`""
         (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`"`n`n" +
             $(if ($isPt) { "# Relatório: hash e selo no cofre são feitos ao exportar (consola elevada); verificar antes de entregar:" } else { "# Report: the hash and the vault seal are done at export (elevated console); verify before handing it over:" }) +
             "`n`$Report = Get-ChildItem `"$(Get-CsEvidenceBase $Cfg)\Relatorios-SOC\*.html`" | Sort-Object LastWriteTime | Select-Object -Last 1`n" +
