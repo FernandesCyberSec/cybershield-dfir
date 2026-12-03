@@ -22,7 +22,9 @@ jobs:
           bash -n linux/uninstall-linux.sh
           python3 -m py_compile linux/cybershield_linux.py
       - name: Run Linux Security & Red Team Unit Tests
-        run: python3 tests/test_security.py
+        run: |
+         mkdir -p ~/Desktop/evidence
+         PYTHONPATH=. python3 tests/test_security.py      
        - name: Verify Repository Files & Manifest Presence
          run: |
            test -s SHA256SUMS.txt
