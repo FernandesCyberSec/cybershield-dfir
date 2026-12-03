@@ -2,6 +2,8 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+> 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
+
 ## [4.5.1] - 2026-12-03
 ### Fixed
 - Windows PowerShell 5.1: a test counted a single filtered result with `.Count`, which is empty in 5.1 for one object; wrapped in `@()`. The engine was checked for the same pattern and had none.

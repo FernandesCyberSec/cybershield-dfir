@@ -1,5 +1,7 @@
 # Adversary emulation with Atomic Red Team
 
+> 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
+
 CyberShield's detections are measured, not assumed: `emulation/run_emulation.py` runs the [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) tests listed in `emulation/plan.json` and reads, from CyberShield's own SIEM export, which rule fired for each one.
 
 > ⚠️ These tests really create accounts (one with GID 0), give `nobody` a shell and password, weaken `/etc/sudoers` and clear Windows logs. Run them **only in a disposable VM with a snapshot**. The harness refuses to run without `--i-am-in-a-disposable-vm` and on hardware it does not recognise as virtual.

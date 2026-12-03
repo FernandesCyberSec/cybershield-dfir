@@ -1,5 +1,7 @@
 # CyberShield DFIR emulation results (linux)
 
+> 🤖 This run was performed by the AI assistant (Claude, by Anthropic) in its own disposable sandbox, at the author's request, and this report was written by it. It has not yet been repeated by the author in his own VM.
+
 - Environment: disposable Ubuntu 24.04.5 LTS container (same base as Linux Mint 22), rsyslog writing `/var/log/auth.log`, OpenSSH server, CyberShield DFIR 4.5.0 daemon with a temporary HMAC vault.
 - Method: the commands of each Atomic Red Team test were executed **verbatim with their default inputs** directly in bash (PowerShell / Invoke-AtomicRedTeam could not be installed in that environment), followed by each test's cleanup. Detections were read from CyberShield's SIEM export (`rule_id`). `/etc/sudoers` was restored from a copy after the two sudo tests.
 - Date (UTC): 2026-12-03

@@ -1,5 +1,7 @@
 # Security Policy & Educational Disclaimer
 
+> 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
+
 ## Educational & Non-Commercial Purpose
 **CyberShield DFIR** is an open-source project developed strictly for **educational, self-learning, and controlled lab simulation purposes**. It is not a commercial product and carries no service-level agreements (SLA), warranties, or legal liability.
 

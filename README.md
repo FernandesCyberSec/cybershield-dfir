@@ -3,8 +3,15 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
 ![Purpose](https://img.shields.io/badge/purpose-education%20%26%20lab-orange)
+![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-blueviolet)
 
 **CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows** (English and Portuguese). It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
+
+> 🤖 **Built with AI assistance.** Most of the code, rules, tests and documentation in this repository were written with an AI coding assistant (Claude, by Anthropic) under the author's direction, and reviewed, applied and tested by the author. See the [Transparency Note](#-transparency-note) for who did what.
+
+## 🎓 Why this project exists
+
+This is a **learning project**. The goal was to understand **how the tools of a SOC and a DFIR team actually work** (log collection, detection rules, Sigma, SIEM queries, alert triage, containment, evidence handling, attack simulation) and **what the day-to-day work looks like in practice**: tuning noisy rules, separating real alerts from benign activity, documenting gaps honestly and verifying every change. Working alongside an AI assistant was part of that learning: asking why each fix was needed, applying and testing it, and seeing where the AI also got things wrong.
 
 ---
 
@@ -143,8 +150,12 @@ After changing code, regenerate the checksums: `find linux windows rules tests t
 ---
 
 ## 🤝 Transparency Note
-* **Human-led design:** the SOC triage workflow, rule content, MITRE ATT&CK mapping and the forensic workflow (ISO/IEC 27037, RFC 3227, NIST SP 800-61) were designed by the author.
-* **AI-assisted implementation:** the code was written with an AI coding assistant and is checked by the automated tests and CI in this repository.
+
+This project was built **with substantial help from an AI coding assistant** (Claude, by Anthropic), used as a learning aid: the intent was to understand how SOC/DFIR tools work and what the day-to-day work is really like, not to claim the implementation as solely the author's own. In detail:
+
+* **Author (João Fernandes):** the project idea and goals, the original SOC/DFIR triage workflow and console concept (v1–v4.0), the choice of standards (ISO/IEC 27037, RFC 3227, NIST SP 800-61), every request and decision about what to build next, reviewing and applying each change, installing and testing it on his own Linux Mint machine, choosing the alert thresholds, and publishing.
+* **AI assistant (Claude):** since v4.1, most of the implementation — the security review and fixes, the HMAC audit vault, the notifier, the Sigma rules and their ATT&CK v19 mapping, the Sigma compiler, the detection corpus, the Atomic Red Team harness, the tests, the CI and most of this documentation. The emulation results in `emulation/results/` were produced by the assistant in its own disposable sandbox, as stated in that file.
+* **Verification:** nothing is accepted on the assistant's word alone. Every change is checked by the automated tests and CI in this repository (pytest, PowerShell 5.1 and 7 tests, shellcheck, PSScriptAnalyzer, the official `sigma check`) and by the author's own testing. Mistakes made along the way, including by the AI, are recorded in the [CHANGELOG](CHANGELOG.md).
 
 ## ⚠️ Educational Purpose & Disclaimer
 1. **Educational & lab use only.** Test in a virtual machine before using it anywhere else.
