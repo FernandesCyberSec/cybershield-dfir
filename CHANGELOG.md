@@ -2,6 +2,10 @@
 
 All notable changes to **CyberShield DFIR** are documented here.
 
+## [4.4.1] - 2026-12-03
+### Fixed
+- **ATT&CK v19:** the Defense Evasion tactic was split into Stealth (TA0005) and Defense Impairment (TA0112), and Clear Windows Event Logs moved from T1070.001 to **T1685.005** (Disable or Modify Tools). The 1102 rule is retagged; `sigma check` in CI caught the outdated tags.
+
 ## [4.4.0] - 2026-12-03
 ### Added
 - **Real Sigma rules:** detection logic now lives in `rules/sigma/` as standard Sigma, validated in CI with the official `sigma check` and converted to **Splunk SPL** and **Elastic ES|QL** (download them from the `siem-queries` CI artifact). Brute force thresholds are Sigma 2.0 **correlation rules**.

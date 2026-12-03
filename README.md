@@ -114,7 +114,7 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-win-4625` logon brute force (correlation) | medium | 6.5 | T1110.001 | 2 |
 | `cs-win-4672` privileged human logon | high | 7.2 | T1078 | 1 |
 | `cs-win-4720` local user created | high | 8.0 | T1136.001 | 1 |
-| `cs-win-1102` audit log cleared | high | 8.5 | T1070.001 | 1 |
+| `cs-win-1102` audit log cleared | high | 8.5 | T1685.005 | 1 |
 
 Plus 17 negative samples (benign lines that must not alert, such as sessions, key logins, cron, service-account logons and lines in the wrong log file).
 

@@ -127,15 +127,15 @@
     "severity": "HIGH",
     "sla": "10 min",
     "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H",
-    "tactic": "TA0005 Defense Evasion",
-    "mitre": "T1070.001 Indicator Removal: Clear Windows Event Logs",
+    "tactic": "TA0112 Defense Impairment",
+    "mitre": "T1685.005 Disable or Modify Tools: Clear Windows Event Logs",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.15",
     "sigma_id": "48802cef-a463-47c7-93a2-9f893a179700",
     "tags": [
-      "attack.defense-evasion",
-      "attack.t1070.001"
+      "attack.defense-impairment",
+      "attack.t1685.005"
     ]
   },
   {

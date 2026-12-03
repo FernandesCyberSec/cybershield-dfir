@@ -52,7 +52,7 @@ Root (or SYSTEM/Administrators) on the same machine can always read the key. The
 
 | Reference | How it is used |
 | :--- | :--- |
-| MITRE ATT&CK | Technique per rule (T1110.001, T1548.003, T1190, T1134, T1136.001, T1070.001); containment logged as mitigation M1037 |
+| MITRE ATT&CK | Technique per rule, ATT&CK v19 (T1110.001, T1548.003, T1078.003, T1190, T1078, T1136.001, T1685.005); containment logged as mitigation M1037 |
 | NIST SP 800-61 | Incident report structure: detection, analysis, containment |
 | RFC 3227 | Collection order: network sockets → processes → sessions |
 | ISO/IEC 27037 | Master/working-copy split, SHA-256 manifest, read-only master, custody record with UTC time |
