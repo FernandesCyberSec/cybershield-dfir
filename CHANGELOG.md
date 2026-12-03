@@ -4,6 +4,21 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.8.0] - 2026-12-03
+### Added
+- **MITRE ATT&CK coverage**, asked for by the author:
+  - `tools/attack_layer.py` generates an **ATT&CK Navigator layer** (`integrations/attack/cybershield_layer.json`) and a coverage picture for the README (`docs/attack-coverage.svg`) from the compiled rules, the labelled samples and the emulation results; the CI fails if either drifts from the rules;
+  - cells are coloured by **validation level**, not by mere mapping: green = detected when the attack was emulated, amber = proven on labelled real log lines, grey = rule without evidence; each cell shows the level per platform (T1136.001: Linux emulated, Windows samples), so a green cell does not hide an unvalidated platform;
+  - `cybershield --coverage` (Windows: `-Coverage`) prints the same coverage in the terminal; the installers copy the layer next to the rules.
+- 8 tests for the layer: up to date, every rule technique and tactic present, unique entries, colours follow the evidence, a new rule without evidence is grey, a rule without a tactic tag is refused, the SVG shows every tactic and its gaps, the CLI reads validation from the layer.
+
+### Fixed
+- `SHA256SUMS.txt` of 4.6.2 listed Python cache files (`__pycache__/*.pyc`) that git does not track, so `sha256sum -c` failed in CI. Checksums are now generated from `git ls-files` by `tools/update_checksums.sh`, and CI fails if the list differs from the tracked files.
+
+### Changed
+- Mapped to **ATT&CK v20** (13 October 2026). None of the project's techniques changed id, tactic or status from v19.
+- The testmynids emulation is listed under T1595 (its signature is Priority 2, rule `cs-lin-009`).
+
 ## [4.7.2] - 2026-12-03
 ### Fixed
 - **Volatile evidence is hashed at acquisition.** The volatile capture (sockets, processes, sessions) was only hashed later, when the chain of custody was sealed, and the manual memory-dump steps (`gcore`, `/proc/<PID>/exe`, ProcDump) had no hashing step. Memory and live state change constantly, so a later dump never matches: the digest has to be taken at once. Pointed out by the author.

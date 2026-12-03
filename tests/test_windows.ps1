@@ -130,6 +130,8 @@ try {
         if ((Get-FileHash (Join-Path $case.FullName "02_WORKING_COPY\$name") -Algorithm SHA256).Hash.ToLower() -ne $d) { $ok = $false }
     }
     Assert ($manifest.Count -eq 4 -and $ok) "custody manifest (3 volatile files + ACQUISITION.sha256) matches working copy"
+    $cov = Get-CsCoverage
+    Assert ($cov -like "*T1110.001*" -and $cov -like "*cs-win-4625*" -and $cov -like "*Windows: samples*") "-Coverage lists techniques, rules and validation"
 } finally {
     Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

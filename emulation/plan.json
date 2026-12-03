@@ -101,7 +101,7 @@
     {
       "id": "lin-suricata-testmynids",
       "platform": "linux",
-      "technique": "T1190",
+      "technique": "T1595",
       "name": "Suricata test signature via testmynids.org (custom)",
       "custom": {
         "requires": [

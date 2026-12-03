@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.7 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.8 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -11,19 +11,20 @@ License: MIT | Purpose: Educational & lab use only (provided as-is, no warrantie
   -Demo               Open the console with a sample alert (nothing is written to the vault).
   -Block <IP>         Block a public IPv4/IPv6 address in Windows Defender Firewall and record it (Administrator).
   -VerifyReport <F>   Check a report against its .sha256 sidecar and the digest sealed in the vault (Administrator).
+  -Coverage           MITRE ATT&CK coverage of the installed rules and how each detection was validated.
 
 Dot-sourcing the script (". .\cybershield_win.ps1") only loads the functions; nothing runs.
 #>
 [CmdletBinding()]
 param(
-    [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List,
+    [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List, [switch]$Coverage,
     [int]$Index = 1,
     [string]$Block = "",
     [string]$VerifyReport = "",
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.7.2"
+$CsVersion  = "4.8.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -553,6 +554,46 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     return $htmlPath
 }
 
+function Get-CsCoverage {
+    # Rules from the installed sigma_rules.json; validation from the ATT&CK Navigator layer installed next to them.
+    $rulesPath = (Get-CsPaths).Rules
+    if (-not (Test-Path -LiteralPath $rulesPath)) { $rulesPath = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json" }
+    $rules = @([System.IO.File]::ReadAllText($rulesPath) | ConvertFrom-Json)
+    $layerPath = Join-Path $script:CsVaultDir "attack_layer.json"
+    if (-not (Test-Path -LiteralPath $layerPath)) { $layerPath = Join-Path (Split-Path -Parent $PSScriptRoot) "integrations\attack\cybershield_layer.json" }
+    $valid = @{}
+    if (Test-Path -LiteralPath $layerPath) {
+        foreach ($t in ([System.IO.File]::ReadAllText($layerPath) | ConvertFrom-Json).techniques) {
+            if ($t.comment) { $valid["$($t.techniqueID)|$($t.tactic)"] = ($t.comment -split ' \| ')[2] }
+        }
+    } else { $layerPath = $null }
+    $order = @("reconnaissance", "resource-development", "initial-access", "execution", "persistence", "privilege-escalation",
+               "stealth", "defense-impairment", "credential-access", "discovery", "lateral-movement", "collection",
+               "command-and-control", "exfiltration", "impact")
+    $rows = @{}
+    foreach ($r in $rules) {
+        if ([string]$r.mitre -notmatch '^(T\d{4}(?:\.\d{3})?)\s+(.*)$') { continue }
+        $tech = $Matches[1]; $name = $Matches[2]
+        $tactics = @($r.tags | Where-Object { $_ -like "attack.*" -and $_ -notmatch '^attack\.t\d' } | ForEach-Object { $_.Substring(7) })
+        foreach ($tac in $tactics) {
+            $k = "$tac|$tech"
+            if (-not $rows.ContainsKey($k)) { $rows[$k] = @{ Tactic = $tac; Tech = $tech; Name = $name; Rules = @() } }
+            $rows[$k].Rules += [string]$r.id
+        }
+    }
+    $sorted = $rows.Values | Sort-Object @{ Expression = { $i = [array]::IndexOf($order, $_.Tactic); if ($i -lt 0) { 99 } else { $i } } }, @{ Expression = { $_.Tech } }
+    $out = @("MITRE ATT&CK coverage: $(@($rows.Values | ForEach-Object { $_.Tech } | Sort-Object -Unique).Count) techniques, $($rules.Count) rules",
+             ("{0,-21} {1,-10} {2,-34} {3,-36} {4}" -f "Tactic", "Technique", "Name", "Rules", "Validation"))
+    foreach ($row in $sorted) {
+        $name = if ($row.Name.Length -le 34) { $row.Name } else { $row.Name.Substring(0, 33) + "~" }
+        $v = $valid["$($row.Tech)|$($row.Tactic)"]; if (-not $v) { $v = "unknown (layer not installed)" }
+        $out += ("{0,-21} {1,-10} {2,-34} {3,-36} {4}" -f $row.Tactic, $row.Tech, $name, (($row.Rules | Sort-Object) -join ", "), $v)
+    }
+    $out += ""
+    $out += "Full matrix: https://mitre-attack.github.io/attack-navigator/ -> Open Existing Layer -> Upload from local -> $(if ($layerPath) { $layerPath } else { 'integrations\attack\cybershield_layer.json' })"
+    return ($out -join "`n")
+}
+
 function Get-CsReportIntegritySteps([string]$ReportPath) {
     $leaf = Split-Path -Leaf $ReportPath
     return "This file's SHA-256 is in $leaf.sha256 and sealed in the CyberShield audit vault`n" +
@@ -672,6 +713,7 @@ $CsDemoAlert = @{
 if ($MyInvocation.InvocationName -eq ".") { return }   # dot-sourced: functions only
 
 if ($Verify) { exit (Verify-AuditVault) }
+if ($Coverage) { Write-Host (Get-CsCoverage); exit 0 }
 if ($VerifyReport) { $r = Test-CsReport $VerifyReport; Write-Host $r.Message; exit $r.Code }
 if ($Block) { $r = Block-AttackerIP $Block; Write-Host $r.Message; if ($r.Ok) { exit 0 } else { exit 1 } }
 if ($Monitor) { Invoke-CsMonitor; exit 0 }

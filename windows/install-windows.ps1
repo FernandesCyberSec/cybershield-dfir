@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.7 — Windows installer (MIT License, educational & lab use only).
+CyberShield DFIR v4.8 — Windows installer (MIT License, educational & lab use only).
 .EXAMPLE
   .\install-windows.ps1                                   # interactive
   .\install-windows.ps1 -Yes -Lang PT -Mode PROD -NetDir \\nas\cybershield
@@ -25,7 +25,7 @@ foreach ($f in $EngineSrc, $RulesSrc) { if (-not (Test-Path -LiteralPath $f)) { 
 $null = Get-Content -LiteralPath $RulesSrc -Raw | ConvertFrom-Json   # fails early on invalid JSON
 
 Write-Host "=================================================================="
-Write-Host "  CyberShield DFIR v4.7 - Installer (Windows)"
+Write-Host "  CyberShield DFIR v4.8 - Installer (Windows)"
 Write-Host "  MIT License | Educational & lab use only (no warranties)"
 Write-Host "=================================================================="
 if (-not $Yes) {
@@ -47,6 +47,7 @@ New-Item -ItemType Directory -Force -Path $VaultDir | Out-Null
 & icacls.exe $VaultDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls failed to restrict $VaultDir" }
 Copy-Item -LiteralPath $RulesSrc -Destination (Join-Path $VaultDir "sigma_rules.json") -Force
+Copy-Item -LiteralPath (Join-Path $Repo "integrations\attack\cybershield_layer.json") -Destination (Join-Path $VaultDir "attack_layer.json") -Force
 
 $log = Join-Path $VaultDir "cybershield-audit.log"
 $key = Join-Path $VaultDir ".vault.key"
@@ -76,7 +77,7 @@ Start-ScheduledTask -TaskName $TaskName
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $engine -Verify
 Write-Host ""
-Write-Host "[OK] CyberShield DFIR v4.7 installed. From an elevated PowerShell:"
+Write-Host "[OK] CyberShield DFIR v4.8 installed. From an elevated PowerShell:"
 Write-Host "  & '$engine' -Verify          verify the audit vault"
 Write-Host "  & '$engine' -List            list recent alerts"
 Write-Host "  & '$engine' -Triage          open the triage console for the latest alert"
