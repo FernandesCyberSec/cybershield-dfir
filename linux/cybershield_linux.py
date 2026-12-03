@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.6 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.7 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -35,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.6.2"
+__version__ = "4.7.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -911,13 +911,84 @@ def capture_volatile(master):
 
 
 def execute_forensic_action(action, alert_data, cfg=None, base_dir=None):
-    """action: 'incident' | 'volatile' (alias 'ram') | 'custody'. Returns the report path."""
+    """action: 'incident' | 'volatile' (alias 'ram') | 'custody'. Returns the report path.
+
+    Every report gets a SHA-256 sidecar (<report>.sha256, sha256sum format); as root it is also sealed in the vault."""
     cfg = cfg or load_config()
     old_umask = os.umask(0o077)
     try:
-        return _execute_forensic_action(action, alert_data, cfg, base_dir or evidence_base(cfg))
+        path = _execute_forensic_action(action, alert_data, cfg, base_dir or evidence_base(cfg))
+        write_report_digest(path)
+        if os.geteuid() == 0:
+            seal_report(path, cfg)
+        return path
     finally:
         os.umask(old_umask)
+
+
+REPORT_SEAL_RE = re.compile(r"Report sealed: (\S+) SHA256:([0-9a-f]{64})")
+
+
+def write_report_digest(path):
+    """Writes <path>.sha256 ("<digest>  <name>", checkable with sha256sum -c) and returns the digest.
+
+    The sidecar alone only detects accidental changes: whoever edits the report can rewrite it too. Sealing the
+    digest in the HMAC-chained vault (seal_report) is what makes a later edit detectable."""
+    digest = sha256_file(path)
+    _write_private(path + ".sha256", f"{digest}  {os.path.basename(path)}\n")
+    return digest
+
+
+def seal_report(path, cfg):
+    """Root: records the report's SHA-256 in the audit vault. Refuses if the file no longer matches its sidecar."""
+    if os.geteuid() != 0:
+        return False, f"Sealing needs root. Run: sudo cybershield --seal-report '{path}'"
+    if not os.path.isfile(path):
+        return False, f"Report not found: {path}"
+    digest, name = sha256_file(path), os.path.basename(path)
+    side = path + ".sha256"
+    if os.path.isfile(side):
+        with open(side, "r", encoding="utf-8") as f:
+            recorded = f.read().split()[:1]
+        if recorded and recorded[0] != digest:
+            return False, f"[MISMATCH] {name} changed after it was exported (sidecar {recorded[0][:16]}…, file {digest[:16]}…); not sealed."
+    else:
+        write_report_digest(path)
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report sealed: {sanitize_field(name, 90).replace(' ', '_')} SHA256:{digest}",
+                              queue=False)
+    return True, f"{name} sealed in the audit vault (SHA-256 {digest})."
+
+
+def verify_report(path, cfg):
+    """Compares a report with its sidecar and with the digests sealed in the vault. Returns (exit_code, message)."""
+    if not os.path.isfile(path):
+        return 2, f"Report not found: {path}"
+    digest, name = sha256_file(path), os.path.basename(path)
+    lines = [f"File SHA-256: {digest}"]
+    side, code = path + ".sha256", 0
+    if os.path.isfile(side):
+        with open(side, "r", encoding="utf-8") as f:
+            recorded = (f.read().split() or [""])[0]
+        ok = recorded == digest
+        lines.append(f"Sidecar {os.path.basename(side)}: {'OK' if ok else 'MISMATCH'}")
+        code = code if ok else 1
+    else:
+        lines.append("Sidecar: absent")
+    try:
+        with open(vault_paths(cfg)["log"], "r", encoding="utf-8") as f:
+            seals = [m.groups() for m in REPORT_SEAL_RE.finditer(f.read())]
+    except OSError as e:
+        lines.append(f"Vault: not readable ({e.strerror}); run with sudo to compare with the sealed digest.")
+        return code, "\n".join(lines)
+    mine = [d for n, d in seals if n == name.replace(" ", "_")]
+    if not mine:
+        lines.append("Vault: this report was never sealed (sudo cybershield --seal-report <file>).")
+    elif digest in mine:
+        lines.append("Vault: OK, matches the sealed digest. Run 'sudo cybershield --verify' to confirm the vault chain itself.")
+    else:
+        lines.append(f"Vault: MISMATCH, the report was modified after sealing (sealed {mine[-1][:16]}…).")
+        code = 1
+    return code, "\n".join(lines)
 
 
 def _execute_forensic_action(action, alert_data, cfg, base_ev):
@@ -1029,7 +1100,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.6 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.7 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -1050,7 +1121,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.6 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.7 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -1085,6 +1156,21 @@ def request_block(ip, cfg):
                            capture_output=True, text=True, timeout=180)
     except Exception as e:  # noqa: BLE001
         return False, f"Containment failed: {e}"
+    return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
+
+
+def request_seal(path, cfg):
+    """From the GUI: seal the report in the vault through polkit (the vault key is root-only)."""
+    if os.geteuid() == 0:
+        return seal_report(path, cfg)
+    pkexec = shutil.which("pkexec")
+    if not pkexec:
+        return False, f"Not sealed: pkexec is not available. Run: sudo cybershield --seal-report '{path}'"
+    try:
+        r = subprocess.run([pkexec, sys.executable, os.path.abspath(__file__), "--seal-report", path],
+                           capture_output=True, text=True, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        return False, f"Not sealed: {e}"
     return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
 
 
@@ -1230,7 +1316,10 @@ def launch_triage_gui(alert_data, cfg=None):
             return
         if shutil.which("xdg-open"):
             subprocess.Popen(["xdg-open", p_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        messagebox.showinfo("CyberShield DFIR", f"{t['done']}\n{p_out}")
+        digest = sha256_file(p_out)
+        ok, msg = request_seal(p_out, cfg)
+        (messagebox.showinfo if ok else messagebox.showwarning)(
+            "CyberShield DFIR", f"{t['done']}\n{p_out}\n\nSHA-256: {digest}\n{msg}")
 
     act_btn = tk.Button(btn_bar, text=t["buttons"][0], bg=ACCENT, fg="#ffffff", relief="flat", padx=16, pady=6, font=("Sans", 9, "bold"), command=export_active_tab)
     act_btn.pack(side="right")
@@ -1258,6 +1347,8 @@ def main(argv=None):
     g.add_argument("--triage", nargs="?", const=1, type=int, metavar="N", help="open the console for the N-th most recent alert")
     g.add_argument("--demo", action="store_true", help="open the console with a sample alert")
     g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
+    g.add_argument("--seal-report", metavar="FILE", help="record a report's SHA-256 in the audit vault (root)")
+    g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
@@ -1280,6 +1371,14 @@ def main(argv=None):
             print("Alert not found in the queue.", file=sys.stderr)
             return 1
         return launch_triage_gui(al, cfg)
+    if a.seal_report:
+        ok, msg = seal_report(os.path.abspath(a.seal_report), cfg)
+        print(msg)
+        return 0 if ok else 1
+    if a.verify_report:
+        code, msg = verify_report(os.path.abspath(a.verify_report), cfg)
+        print(msg)
+        return code
     if a.block:
         ok, msg = block_ip_safely(a.block, cfg)
         print(msg)

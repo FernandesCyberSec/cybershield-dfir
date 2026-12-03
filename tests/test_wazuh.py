@@ -56,6 +56,8 @@ def classify(event):
         return wr.PARENT_ID
     if field_ok(WAZUH.find(f"rule[@id='{wr.CONTAINMENT_ID}']"), "severity"):
         return wr.CONTAINMENT_ID
+    if field_ok(WAZUH.find(f"rule[@id='{wr.REPORT_SEAL_ID}']"), "severity"):
+        return wr.REPORT_SEAL_ID
     return None
 
 

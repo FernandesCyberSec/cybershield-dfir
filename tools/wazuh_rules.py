@@ -33,6 +33,7 @@ ID_MAP = os.path.join(OUT_DIR, "rule_ids.json")
 
 PARENT_ID = 100200
 CONTAINMENT_ID = 100201
+REPORT_SEAL_ID = 100202
 FIRST_RULE_ID = 100210
 # ATT&CK v19 ids that Wazuh's bundled ATT&CK database may not know yet -> the pre-v19 id it does know.
 WAZUH_LEGACY_MITRE = {"T1685.005": "T1070.001"}
@@ -85,6 +86,13 @@ def render(rules, id_map):
         '    <field name="severity" type="pcre2">^CONTAINED$</field>',
         "    <description>CyberShield DFIR containment: $(title)</description>",
         "    <group>active_response,</group>",
+        "  </rule>",
+        "",
+        f'  <rule id="{REPORT_SEAL_ID}" level="3">',
+        "    <decoded_as>json</decoded_as>",
+        '    <field name="severity" type="pcre2">^SEALED$</field>',
+        "    <description>CyberShield DFIR evidence handling: $(title)</description>",
+        "    <group>evidence,</group>",
         "  </rule>",
     ]
     for r in rules:

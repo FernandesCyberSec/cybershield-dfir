@@ -108,7 +108,7 @@ Windows: install the agent from the official MSI, append `agent-localfile-window
 python3 ~/cybershield-dfir/integrations/wazuh/logtest.py --compose-dir ~/wazuh-docker/single-node
 ```
 
-Each of the 17 test events is passed through `wazuh-logtest`; every line should say `PASS` and the last line `17/17 passed`. A `FAIL` with `got None` usually means the rules file was not loaded (step 2).
+Each of the 18 test events is passed through `wazuh-logtest`; every line should say `PASS` and the last line `18/18 passed`. A `FAIL` with `got None` usually means the rules file was not loaded (step 2).
 
 ## 5. See it end to end
 
@@ -121,5 +121,5 @@ In the dashboard, open **Threat Hunting / Security events** (filter `rule.groups
 ## Notes and limits
 
 * **ATT&CK versions:** Wazuh ships its own ATT&CK database. `cs-win-1102` uses T1685.005 (ATT&CK v19); in Wazuh it is tagged with the pre-v19 id T1070.001, as a comment in the XML explains. If `ossec.log` warns about another unknown technique id, that database is older than the rule.
-* **Containment** entries (`--block`) become rule 100201; a future CyberShield rule without a Wazuh mapping falls back to rule 100200 (level 3) until `python3 tools/wazuh_rules.py --assign` gives it its own id.
+* **Containment** entries (`--block`) become rule 100201 and sealed reports (`--seal-report`) rule 100202; a future CyberShield rule without a Wazuh mapping falls back to rule 100200 (level 3) until `python3 tools/wazuh_rules.py --assign` gives it its own id.
 * Stopping the lab: `cd ~/wazuh-docker/single-node && docker compose down` (add `-v` to delete the data volumes too).

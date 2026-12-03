@@ -1,6 +1,7 @@
 """Security & behaviour tests for the Linux engine. Run with: python3 -m pytest -q tests/"""
 import json
 import os
+import subprocess
 import sys
 
 import pytest
@@ -432,3 +433,35 @@ def test_known_false_positives_from_sigma_reach_the_alert():
     assert "retransmissions" in cs.known_false_positives(al)
     assert cs.known_false_positives({"falsepositives": ["a|b\nc"]}) == "a b c"
     assert cs.known_false_positives({}) == ""
+
+
+def test_report_digest_sidecar_is_sha256sum_format(tmp_path):
+    rep = tmp_path / "SECURITY-INCIDENT-x.pdf"
+    rep.write_bytes(b"%PDF-1.4 report")
+    digest = cs.write_report_digest(str(rep))
+    assert (tmp_path / "SECURITY-INCIDENT-x.pdf.sha256").read_text() == f"{digest}  SECURITY-INCIDENT-x.pdf\n"
+    assert subprocess.run(["sha256sum", "-c", "SECURITY-INCIDENT-x.pdf.sha256"], cwd=tmp_path, capture_output=True).returncode == 0
+
+
+def test_sealed_report_detects_later_edit(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    rep = tmp_path / "SECURITY-INCIDENT-y.pdf"
+    rep.write_bytes(b"%PDF-1.4 original")
+    cs.write_report_digest(str(rep))
+    ok, msg = cs.seal_report(str(rep), cfg)
+    assert ok, msg
+    assert cs.verify_report(str(rep), cfg)[0] == 0
+    rep.write_bytes(b"%PDF-1.4 edited")                       # attacker edits the report and rewrites the sidecar
+    cs.write_report_digest(str(rep))
+    code, out = cs.verify_report(str(rep), cfg)
+    assert code == 1 and "Vault: MISMATCH" in out and "Sidecar SECURITY-INCIDENT-y.pdf.sha256: OK" in out
+
+
+def test_seal_refuses_a_report_changed_since_export(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    rep = tmp_path / "r.pdf"
+    rep.write_bytes(b"a")
+    cs.write_report_digest(str(rep))
+    rep.write_bytes(b"b")
+    ok, msg = cs.seal_report(str(rep), cfg)
+    assert not ok and "MISMATCH" in msg

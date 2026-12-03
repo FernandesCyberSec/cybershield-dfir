@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.7.0] - 2026-12-03
+### Added
+- **Report integrity.** Every exported report (PDF/text on Linux, HTML on Windows) gets a SHA-256 sidecar, `<report>.sha256`, in `sha256sum -c` format. The digest is also **sealed in the HMAC-chained audit vault**: on Linux the console asks for it through `pkexec` after the export (or `sudo cybershield --seal-report FILE`); on Windows when run as administrator. Asked for by the author.
+- `cybershield --verify-report FILE` compares a report with its sidecar and with the sealed digest. A sidecar alone only catches accidental changes (whoever edits the report can rewrite it); the sealed digest is what makes a deliberate edit detectable. Sealing refuses a report that no longer matches its sidecar.
+- Wazuh rule 100202 (level 3, group `evidence`) for report seals, so the SIEM keeps its own copy of each report's digest.
+
+### Note
+- A report cannot contain its own hash (writing the hash changes the file), which is why the digest lives next to it and in the vault.
+
 ## [4.6.2] - 2026-12-03
 ### Fixed
 - **Suricata alerts were all critical.** Every `fast.log` line scored 8.8 with T1190, so a `SURICATA STREAM excessive retransmissions` engine event (Priority 3, Cloudflare traffic during normal browsing) opened the console as an exploit attempt and offered to block a CDN address. Found by the author on his own PC. The rule is now split by Suricata priority:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.6 — Linux installer
+# CyberShield DFIR v4.7 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -59,7 +59,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.6 — Installer (Linux)"
+echo "  CyberShield DFIR v4.7 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -194,7 +194,7 @@ if [ -n "$NET_DIR" ]; then
 fi
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.6 detection daemon (educational)
+Description=CyberShield DFIR v4.7 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -236,7 +236,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.6 installed.
+[OK] CyberShield DFIR v4.7 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

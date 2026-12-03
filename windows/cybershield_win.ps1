@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.6 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v4.7 — Windows detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
@@ -21,7 +21,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.6.2"
+$CsVersion  = "4.7.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -535,6 +535,14 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
             "<h3>Sign-off</h3><table><tr><th>Lead analyst: $(ConvertTo-HtmlSafe $env:USERNAME)</th><th>Reviewer</th></tr><tr><td>Signature: _______________________</td><td>Name / date (UTC): ___________________</td></tr></table></body></html>"
     $htmlPath = Join-Path $outDir "$($Mode.ToUpper())-$tsId.html"
     [System.IO.File]::WriteAllText($htmlPath, $html, $script:CsUtf8)
+    # Integrity: a sha256sum-format sidecar; as administrator the digest is also sealed in the HMAC-chained vault.
+    $leaf = Split-Path -Leaf $htmlPath
+    $digest = (Get-FileHash -LiteralPath $htmlPath -Algorithm SHA256).Hash.ToLower()
+    [System.IO.File]::WriteAllText("$htmlPath.sha256", "$digest  $leaf`n", $script:CsUtf8)
+    if (Test-CsAdmin) {
+        try { Write-TamperEvidentLog 0 "SEALED" "-" "Report sealed: $leaf SHA256:$digest" $null $false | Out-Null }
+        catch { Write-Warning "Report not sealed in the vault: $($_.Exception.Message)" }
+    }
     return $htmlPath
 }
 

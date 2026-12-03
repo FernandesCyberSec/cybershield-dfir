@@ -113,6 +113,8 @@ try {
     $html = Export-ForensicBrief "custody" $alert
     $content = [System.IO.File]::ReadAllText($html)
     Assert ($content -notlike "*<script>alert(1)*" -and $content -like "*&lt;script&gt;*") "HTML report escapes alert fields"
+    $side = [System.IO.File]::ReadAllText("$html.sha256").Trim()
+    Assert ($side -eq "$((Get-FileHash -LiteralPath $html -Algorithm SHA256).Hash.ToLower())  $(Split-Path -Leaf $html)") "Report has a sha256sum-format sidecar"
     $case = Get-ChildItem $env:CYBERSHIELD_EVIDENCE_DIR -Directory | Where-Object { $_.Name -like "CASE-cs-win-4625-*" } | Select-Object -First 1
     $manifest = [System.IO.File]::ReadAllLines((Join-Path $case.FullName "01_IMMUTABLE_MASTER\CHAIN-OF-CUSTODY.sha256"))
     $ok = $true

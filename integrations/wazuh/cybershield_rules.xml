@@ -18,6 +18,13 @@
     <group>active_response,</group>
   </rule>
 
+  <rule id="100202" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="severity" type="pcre2">^SEALED$</field>
+    <description>CyberShield DFIR evidence handling: $(title)</description>
+    <group>evidence,</group>
+  </rule>
+
   <rule id="100210" level="8">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-lin-001$</field>

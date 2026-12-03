@@ -1,4 +1,4 @@
-# CyberShield DFIR v4.6 — Architecture & Threat Model
+# CyberShield DFIR v4.7 — Architecture & Threat Model
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 
@@ -39,6 +39,7 @@ The detection process never opens windows: on Linux it runs as a sandboxed syste
 | Deleting the newest entries | Yes — head count/digest mismatch |
 | Root on the host deleting entries **and** rewriting the head with the key | Only with the off-host mirror (entries in the mirror missing locally) or the SIEM copy |
 | Root stopping the daemon before an attack | No — monitor the service from outside (SIEM heartbeat) |
+| Editing an exported report and rewriting its `.sha256` sidecar | Yes, once the report is sealed — `--verify-report` compares it with the digest in the HMAC chain (and in the SIEM copy) |
 
 Root (or SYSTEM/Administrators) on the same machine can always read the key. The local vault is *tamper-evident against non-privileged and careless changes*; the off-host mirror or SIEM is the real anchor.
 
@@ -57,5 +58,5 @@ Root (or SYSTEM/Administrators) on the same machine can always read the key. The
 | MITRE ATT&CK | Technique per rule, ATT&CK v19 (T1110.001, T1548.003, T1078.003, T1190, T1078, T1136.001, T1685.005); containment logged as mitigation M1037 |
 | NIST SP 800-61 | Incident report structure: detection, analysis, containment |
 | RFC 3227 | Collection order: network sockets → processes → sessions |
-| ISO/IEC 27037 | Master/working-copy split, SHA-256 manifest, read-only master, custody record with UTC time |
+| ISO/IEC 27037 | Master/working-copy split, SHA-256 manifest, read-only master, custody record with UTC time; each report's SHA-256 sealed in the vault |
 | CVSS v3.1 scale | Rule-level severity score only; not a vulnerability assessment |
