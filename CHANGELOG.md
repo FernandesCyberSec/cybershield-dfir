@@ -12,6 +12,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 - `cs-lin-004` (Suricata Priority 1) said CRITICAL with a score of 8.8, which is High in CVSS v3.1: its level is now `high`. It was the only one of the 17 rules out of line.
 - Tests: the bands at every edge (8.9 High, 9.0 Critical, ...), every rule's label matches its score band, distinct and readable badge colours, the Windows table equals the Linux one, notification urgency follows the score.
 
+### Checked before release
+- Applied on top of the published `main`, then: 220 pytest tests on Python 3.11 and 3.13, pyflakes, shellcheck, compiled rules, Wazuh rules and ATT&CK layer up to date, `SHA256SUMS.txt` valid and equal to the tracked files, CRLF + BOM on every PowerShell/batch file, `sigma check` with 0 errors and 0 issues against ATT&CK Enterprise 20.1, the Splunk and ES|QL conversions CI runs, and the single-file installer rebuilt byte for byte. PowerShell itself could not run in the assistant's sandbox: the Windows job in CI is the check for the Windows code.
+
+### Docs
+- README transparency note: ATT&CK mapping now v20; lists the coverage layer and the single-file installer.
+- The single-file installer takes its timestamp from the last commit that changed a bundled file, so a docs-only commit no longer changes the `.run` and every release's installer can be rebuilt from its tag byte for byte.
+
 ## [4.8.1] - 2026-12-07
 ### Changed
 - **Linux PDF reports fit on one page**, asked for by the author. The type size is unchanged (it was already small); instead:
