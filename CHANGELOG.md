@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.9.1] - 2026-12-07
+### Changed
+- **Report layout reviewed page by page**, asked for by the author. No layout standard exists for forensic reports (SWGDE and ISO/IEC 27037/27042 set the content), so the conventions of expert reports are followed:
+  - running header (title, case ID) from page 2 and footer (classification, report ID, version, "Page X of Y") on every page;
+  - a **document-control** table on the summary page (report ID, version, status, date, organisation, classification, distribution);
+  - one label-column width (150 pt) for every two-column table; justified body text, left-aligned notes that hold long paths; bulleted lists with hanging indent; a rule under every section heading;
+  - monospace for hashes, times, paths and commands, sized so a timestamp or file name never breaks; byte counts right-aligned with the locale's thousands separator; striped rows in long tables; absent values in italics;
+  - ruled fields for handwritten custody entries, the final disposition and the signatures (name, role, signature, date for examiner, reviewer and authoriser), kept on one page;
+  - a heading is never left alone at the bottom of a page, without leaving half-empty pages.
+- Portuguese reports: decimal comma in scores, the audit-vault status in Portuguese, "(vazio)", and the rule's own English texts marked "(texto da regra, em inglês)".
+
 ## [4.9.0] - 2026-12-07
 ### Changed
 - **Linux reports rewritten as forensic reports** (incident, volatile state, chain of custody), asked for by the author, following SWGDE 18-Q-002, ISO/IEC 27037/27042, RFC 3227 and the ACPO principles. A summary page for the SOC, then annexes:

@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.9.0"
+__version__ = "4.9.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -940,6 +940,15 @@ REPORT_TEXT = {
         "sig_examiner": "Examiner", "sig_reviewer": "Peer reviewer", "sig_authoriser": "Authorised by",
         "sig_name": "Name", "sig_role": "Role", "sig_signature": "Signature", "sig_date": "Date (UTC)",
         "version_original": "1 (original)",
+        "s_integrity_short": "Report integrity", "s_doc": "Document control", "k_version": "Version", "k_status": "Status",
+        "k_date": "Date (UTC)", "k_class": "Classification", "k_dist": "Distribution", "status_final": "Final",
+        "class_text": "{tlp}: limited disclosure, need-to-know within the organisation",
+        "dist_text": "Requester and persons authorised in section A; copies are numbered by the requester.",
+        "empty": "(empty)", "evt": "Event", "rule_lang": "", "public_suffix": " (public address)",
+        "c_final": "Final disposition (retained / returned / destroyed), date and by whom",
+        "c_originals": "Originals", "c_working": "Working copies", "c_report": "Report", "c_retention": "Retention",
+        "sig_rows": ["Name", "Role", "Signature", "Date (UTC)"],
+        "vault_codes": {0: "Verified at export", 2: "TAMPERING DETECTED", 3: "Not verified (requires root)"},
         "def_org": "CyberShield DFIR lab (personal)", "def_legal": "Owner's consent: examination of the examiner's own system",
         "def_role": "Incident responder / DFIR lab (training)",
         "def_retention": "as defined by the organisation's retention policy",
@@ -1044,6 +1053,15 @@ REPORT_TEXT = {
         "sig_examiner": "Examinador", "sig_reviewer": "Revisor", "sig_authoriser": "Autorizado por",
         "sig_name": "Nome", "sig_role": "Função", "sig_signature": "Assinatura", "sig_date": "Data (UTC)",
         "version_original": "1 (original)",
+        "s_integrity_short": "Integridade do relatório", "s_doc": "Controlo do documento", "k_version": "Versão",
+        "k_status": "Estado", "k_date": "Data (UTC)", "k_class": "Classificação", "k_dist": "Distribuição",
+        "status_final": "Final", "class_text": "{tlp}: divulgação limitada, apenas a quem precisa na organização",
+        "dist_text": "Requerente e pessoas autorizadas na secção A; as cópias são numeradas pelo requerente.",
+        "empty": "(vazio)", "evt": "Evento", "rule_lang": " (texto da regra, em inglês)", "public_suffix": " (endereço público)",
+        "c_final": "Destino final (conservada / devolvida / destruída), data e por quem",
+        "c_originals": "Originais", "c_working": "Cópias de trabalho", "c_report": "Relatório", "c_retention": "Conservação",
+        "sig_rows": ["Nome", "Função", "Assinatura", "Data (UTC)"],
+        "vault_codes": {0: "Verificado na exportação", 2: "ADULTERAÇÃO DETETADA", 3: "Não verificado (requer root)"},
         "def_org": "Laboratório CyberShield DFIR (pessoal)", "def_legal": "Consentimento do titular: exame de sistema próprio do examinador",
         "def_role": "Resposta a incidentes / laboratório DFIR (formação)",
         "def_retention": "conforme a política de conservação da entidade",
@@ -1066,6 +1084,33 @@ REPORT_TEXT = {
     },
 }
 BAND_PT = {"CRITICAL": "Crítica", "HIGH": "Alta", "MEDIUM": "Média", "LOW": "Baixa", "NONE": "Nenhuma"}
+
+
+VAULT_MSG_PT = (  # the vault's own messages, in Portuguese for PT reports
+    (r"^\[OK\] Vault is empty and ready\.$", "[OK] Cofre vazio e pronto."),
+    (r"^\[VERIFIED\] All (\d+) audit entries intact \(HMAC-SHA256\)\.?(.*)$", r"[VERIFICADO] As \1 entradas estão íntegras (HMAC-SHA256).\2"),
+    (r"^\[UNVERIFIED\].*$", "[NÃO VERIFICADO] A chave do cofre só é legível pelo root: sudo cybershield --verify"),
+    (r"^\[TAMPER\](.*)$", r"[ADULTERAÇÃO]\1"),
+)
+
+
+def report_vault_status(cfg, lang):
+    code, msg = check_vault(cfg)
+    if lang == "PT":
+        for pattern, repl in VAULT_MSG_PT:
+            if re.match(pattern, msg):
+                msg = re.sub(pattern, repl, msg)
+                break
+        msg = msg.replace("Remote mirror cross-checked", "Espelho remoto verificado").replace("entries", "entradas")
+    return f"{REPORT_TEXT[lang]['vault_codes'].get(code, '?')} — {msg}"
+
+
+def fmt_score(value, lang):
+    try:
+        text = f"{float(value):.1f}"
+    except (TypeError, ValueError):
+        return str(value)
+    return text.replace(".", ",") if lang == "PT" else text
 
 
 def report_integrity_steps(report_path, lang="EN"):
@@ -1191,8 +1236,8 @@ def capture_volatile(master, acq=None):
 
 
 def _excerpt(t, filename, content, n=12):
-    lines = content.splitlines()
-    return t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines)), "\n".join(lines[:n]) or "(empty)"
+    lines = content.strip("\n").splitlines()
+    return t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines)), "\n".join(lines[:n]) or t["empty"]
 
 
 def build_report_model(action, alert_data, cfg, ev):
@@ -1203,8 +1248,8 @@ def build_report_model(action, alert_data, cfg, ev):
     kind = {"ram": "volatile"}.get(action, action)
     rid = str(alert_data.get("id", "manual"))
     title = str(alert_data.get("title", "Security event"))
-    score = alert_data.get("cvss", "n/a")
-    band = severity_band(score)[0]
+    band = severity_band(alert_data.get("cvss", "n/a"))[0]
+    score = fmt_score(alert_data.get("cvss", "n/a"), lang)
     band_txt = BAND_PT.get(band, band) if lang == "PT" else band
     mitre = f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}"
     details = str(alert_data.get("details", ""))
@@ -1257,10 +1302,10 @@ def build_report_model(action, alert_data, cfg, ev):
                ok=ok_n[0], n=ok_n[1], lock=lock_note)
 
     ioc_rows = [
-        (t["ioc_ip"], ", ".join(iocs["ips"]) or t["ioc_none"], t["ioc_public"] if block_ip else t["ioc_internal"]),
-        (t["ioc_actor"], ", ".join(iocs["actors"]) or t["ioc_none"], ""),
-        (t["ioc_target"], ", ".join(iocs["users"]) or t["ioc_none"], ""),
-        (t["ioc_cmd"], ", ".join(iocs["commands"]) or t["ioc_none"], ""),
+        (t["ioc_ip"], ", ".join(iocs["ips"]) + (t["public_suffix"] if block_ip else "") if iocs["ips"] else t["ioc_none"]),
+        (t["ioc_actor"], ", ".join(iocs["actors"]) or t["ioc_none"]),
+        (t["ioc_target"], ", ".join(iocs["users"]) or t["ioc_none"]),
+        (t["ioc_cmd"], ", ".join(iocs["commands"]) or t["ioc_none"]),
     ]
     recommended = []
     if kind == "incident":
@@ -1315,8 +1360,13 @@ def build_report_model(action, alert_data, cfg, ev):
         "custody": [(t_end, t["c_collect"], examiner, "—", t["c_live"], t["c_hash_ok"])] + extra_custody,
         "disposition": t["c_disposition_text"].format(master=ev["master"], working=ev["working"], report=report_path,
                                                       retention=cfg.get("report_retention") or t["def_retention"]),
+        "disposition_rows": [(t["c_originals"], ev["master"]), (t["c_working"], ev["working"]), (t["c_report"], report_path),
+                             (t["c_retention"], cfg.get("report_retention") or t["def_retention"])],
+        "doc_control": [(t["k_report"], f"{report_id}"), (t["k_version"], t["version_original"]), (t["k_status"], t["status_final"]),
+                        (t["k_date"], t_report), (t["k_org"], cfg.get("report_org") or t["def_org"]),
+                        (t["k_class"], t["class_text"].format(tlp=cfg.get("tlp", "TLP:AMBER"))), (t["k_dist"], t["dist_text"])],
         "integrity": report_integrity_steps(report_path, lang),
-        "vault": vault_status_text(cfg),
+        "vault": report_vault_status(cfg, lang),
         "examiner": examiner, "role": cfg.get("report_examiner_role") or t["def_role"],
         "t": t,
     }
@@ -1345,18 +1395,31 @@ def render_report_text(model, path):
 
 
 def render_report_pdf(model, pdf_path):
-    """Summary page for the SOC, then annexes A-K for the case file; 'Page X of Y' on every page."""
+    """Summary page for the SOC, then annexes A-K for the case file.
+
+    Layout conventions of forensic and expert reports: running header and footer on every page with the case, report id,
+    classification and 'Page X of Y'; a document-control table; one label column width (150 pt) for every two-column
+    table; justified body text; monospace for hashes, times, paths and commands; numbers right-aligned; ruled fields for
+    handwritten entries and signatures."""
     try:
         from reportlab.lib import colors
+        from reportlab.lib.enums import TA_JUSTIFY, TA_RIGHT
         from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.styles import ParagraphStyle
         from reportlab.pdfgen import canvas as rl_canvas
-        from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+        from reportlab.platypus import (HRFlowable, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
+                                        TableStyle)
     except ImportError:
         return render_report_text(model, pdf_path[:-4] + ".txt" if pdf_path.endswith(".pdf") else pdf_path + ".txt")
 
     t = model["t"]
-    footer_left = f"{model['tlp']}  |  {model['report_id']}  |  v{model['version']}  |  {model['org']}"
+    W = A4[0] - 2 * 36                      # content width: 523.3 pt
+    LBL = 150                               # label column of every two-column table
+    ink, body_c, mute = colors.HexColor("#0f172a"), colors.HexColor("#1e293b"), colors.HexColor("#475569")
+    rule_c, zebra, code_bg, lbl_bg = colors.HexColor("#cbd5e1"), colors.HexColor("#f8fafc"), colors.HexColor("#f1f5f9"), colors.HexColor("#eef2f7")
+    head_left = f"{model['title']}"
+    head_right = f"{t['k_case']}: {model['case_id']}"
+    foot_left = f"{model['tlp']}  ·  {model['report_id']}  ·  v{model['version']}"
 
     class NumberedCanvas(rl_canvas.Canvas):
         def __init__(self, *a, **k):
@@ -1372,116 +1435,168 @@ def render_report_pdf(model, pdf_path):
             for state in self._pages:
                 self.__dict__.update(state)
                 self.saveState()
-                self.setStrokeColor(colors.HexColor("#cbd5e1"))
-                self.line(36, 42, A4[0] - 36, 42)
-                self.setFont("Helvetica", 7)
-                self.setFillColor(colors.HexColor("#475569"))
-                self.drawString(36, 30, footer_left[:120])
-                self.drawRightString(A4[0] - 36, 30, t["page"].format(p=self._pageNumber, n=total))
+                self.setStrokeColor(rule_c)
+                self.setLineWidth(0.5)
+                if self._pageNumber > 1:          # running header from page 2
+                    self.setFont("Helvetica-Bold", 7.5)
+                    self.setFillColor(ink)
+                    self.drawString(36, A4[1] - 30, head_left)
+                    self.setFont("Helvetica", 7.5)
+                    self.setFillColor(mute)
+                    self.drawRightString(A4[0] - 36, A4[1] - 30, head_right)
+                    self.line(36, A4[1] - 35, A4[0] - 36, A4[1] - 35)
+                self.line(36, 40, A4[0] - 36, 40)
+                self.setFont("Helvetica", 7.5)
+                self.setFillColor(mute)
+                self.drawString(36, 28, foot_left)
+                self.drawRightString(A4[0] - 36, 28, t["page"].format(p=self._pageNumber, n=total))
                 self.restoreState()
                 super().showPage()
             super().save()
 
-    styles = getSampleStyleSheet()
-    ink, line_c = colors.HexColor("#0f172a"), colors.HexColor("#cbd5e1")
-    st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=12, textColor=colors.white, leading=15)
-    st_b_sub = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
-    st_tlp = ParagraphStyle("TLP", parent=styles["Normal"], fontSize=8, textColor=colors.HexColor("#fbbf24"), alignment=2, fontName="Helvetica-Bold")
-    st_utc = ParagraphStyle("UTC", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#cbd5e1"), alignment=2)
-    st_sec = ParagraphStyle("SC", parent=styles["Heading2"], fontSize=10.5, textColor=ink, spaceBefore=8, spaceAfter=4)
-    st_body = ParagraphStyle("BD", parent=styles["Normal"], fontSize=8.8, leading=11.5, textColor=colors.HexColor("#1e293b"), spaceBefore=3, spaceAfter=4)
-    st_lbl = ParagraphStyle("LB", parent=styles["Normal"], fontSize=8.6, textColor=ink, fontName="Helvetica-Bold", spaceBefore=5, spaceAfter=2)
-    st_code = ParagraphStyle("CD", parent=styles["Code"], fontSize=7.2, leading=8.8, textColor=ink, leftIndent=0)
-    st_th = ParagraphStyle("TH", fontSize=8, leading=10, textColor=colors.white, fontName="Helvetica-Bold")
-    st_td = ParagraphStyle("TD", fontSize=8.2, leading=10.2, textColor=colors.HexColor("#1e293b"))
-    st_tdb = ParagraphStyle("TDB", parent=st_td, fontName="Helvetica-Bold")
-    st_mono = ParagraphStyle("TDM", fontSize=7, leading=8.6, fontName="Courier", textColor=ink)
-    grid = [("GRID", (0, 0), (-1, -1), 0.5, line_c), ("PADDING", (0, 0), (-1, -1), 3), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+    def style(name, **kw):
+        base = dict(fontName="Helvetica", fontSize=8.8, leading=12, textColor=body_c)
+        base.update(kw)
+        return ParagraphStyle(name, **base)
 
-    def p(text, style=st_td):
-        return Paragraph(_x(text).replace("\n", "<br/>"), style)
+    st_title = style("T", fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.white)
+    st_tlp = style("TLP", fontName="Helvetica-Bold", fontSize=8.5, textColor=colors.HexColor("#fbbf24"), alignment=TA_RIGHT)
+    st_bsub = style("BS", fontSize=7.5, leading=10, textColor=colors.HexColor("#cbd5e1"))
+    st_bsub_r = style("BSR", fontSize=7.5, leading=10, textColor=colors.HexColor("#cbd5e1"), alignment=TA_RIGHT)
+    st_h1 = style("H1", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=ink, spaceBefore=12, spaceAfter=2)
+    st_h2 = style("H2", fontName="Helvetica-Bold", fontSize=8.8, leading=11, textColor=ink, spaceBefore=8, spaceAfter=3)
+    st_body = style("B", alignment=TA_JUSTIFY, spaceAfter=4)
+    st_note = style("N", fontSize=8.2, leading=10.6, textColor=mute, spaceAfter=4)     # left-aligned: holds long paths
+    st_td_i = style("TDI", fontName="Helvetica-Oblique", fontSize=8.2, leading=10.4, textColor=mute)
+    st_bullet = style("BL", alignment=TA_JUSTIFY, leftIndent=12, bulletIndent=2, spaceAfter=1.5)
+    st_td = style("TD", fontSize=8.2, leading=10.4)
+    st_tdb = style("TDB", fontName="Helvetica-Bold", fontSize=8.2, leading=10.4, textColor=ink)
+    st_th = style("TH", fontName="Helvetica-Bold", fontSize=7.8, leading=10, textColor=colors.white)
+    st_th_r = style("THR", fontName="Helvetica-Bold", fontSize=7.8, leading=10, textColor=colors.white, alignment=TA_RIGHT)
+    st_mono = style("M", fontName="Courier", fontSize=6.8, leading=8.8, textColor=ink)
+    st_mono_r = style("MR", fontName="Courier", fontSize=6.8, leading=8.8, textColor=ink, alignment=TA_RIGHT)
+    st_code = style("C", fontName="Courier", fontSize=7.2, leading=9.2, textColor=ink)
+    pad = [("LEFTPADDING", (0, 0), (-1, -1), 5), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+           ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+    grid = [("GRID", (0, 0), (-1, -1), 0.5, rule_c)] + pad
 
-    def kv_table(rows, w0=150):
-        tbl = Table([[p(k, st_tdb), p(v)] for k, v in rows], colWidths=[w0, 523 - w0])
-        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f8fafc"))] + grid))
+    def para(text, st=st_td):
+        return Paragraph(_x(text).replace("\n", "<br/>"), st)
+
+    def h1(text):
+        return [Paragraph(_x(text), st_h1), HRFlowable(width="100%", thickness=0.8, color=ink, spaceBefore=1, spaceAfter=5)]
+
+    def h2(text):
+        return Paragraph(_x(text), st_h2)
+
+    def kv(rows, mono_values=False):
+        tbl = Table([[para(k, st_tdb), para(v, st_mono if mono_values else st_td)] for k, v in rows], colWidths=[LBL, W - LBL])
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), lbl_bg)] + grid))
         return tbl
 
-    def head_table(cols, rows, widths, mono_cols=(), blank_rows=0):
-        data = [[p(c, st_th) for c in cols]]
-        data += [[p(v, st_mono if i in mono_cols else st_td) for i, v in enumerate(r)] for r in rows]
-        data += [[""] * len(cols) for _ in range(blank_rows)]   # rows to fill in by hand (24 pt: room to write)
+    absent = {t["ioc_none"], "—"}
+
+    def cell_style(i, v, mono, right):
+        if i in mono and str(v) not in absent:
+            return st_mono_r if i in right else st_mono
+        return st_td_i if str(v) in absent else st_td
+
+    def table(cols, rows, widths, mono=(), right=(), blank_rows=0):
+        data = [[para(c, st_th_r if i in right else st_th) for i, c in enumerate(cols)]]
+        for r in rows:
+            data.append([para(v, cell_style(i, v, mono, right)) for i, v in enumerate(r)])
+        data += [[""] * len(cols) for _ in range(blank_rows)]
         tbl = Table(data, colWidths=widths, repeatRows=1, rowHeights=[None] * (1 + len(rows)) + [24] * blank_rows)
-        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ink)] + grid))
+        stripes = [("BACKGROUND", (0, i), (-1, i), zebra) for i in range(2, len(rows) + 1, 2)]
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ink)] + stripes + grid))
         return tbl
 
     def code(text):
-        box = Table([[Paragraph("<br/>".join(_x(l) for l in str(text).splitlines()) or " ", st_code)]], colWidths=[523])
-        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")), ("BOX", (0, 0), (-1, -1), 0.5, line_c),
-                                 ("PADDING", (0, 0), (-1, -1), 4)]))
+        lines = str(text).splitlines() or [" "]
+        box = Table([[Paragraph("<br/>".join(_x(l).replace("  ", "&nbsp; ") for l in lines), st_code)]], colWidths=[W])
+        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), code_bg), ("BOX", (0, 0), (-1, -1), 0.5, rule_c)] + pad))
         return box
 
-    def section(title, *flowables):
-        return [KeepTogether([Paragraph(_x(title), st_sec), flowables[0]])] + list(flowables[1:])
+    def bullets(items):
+        return [Paragraph(_x(i), st_bullet, bulletText="•") for i in items]
 
-    banner = Table([
-        [p(model["title"], st_b_title), p(model["tlp"], st_tlp)],
-        [p(t["standards"], st_b_sub), p(f"{t['generated']}: {model['generated']}", st_utc)],
-    ], colWidths=[360, 163])
+    def section(title, *flow):
+        """Heading kept with the first block; blocks are never nested KeepTogethers (they break page filling)."""
+        first = flow[0]._content if isinstance(flow[0], KeepTogether) else [flow[0]]
+        return [KeepTogether(h1(title) + list(first))] + list(flow[1:])
+
+    def labelled(label, flowable):
+        return KeepTogether([h2(label), flowable])
+
+    # ---------------------------------------------------------------- page 1: summary
+    banner = Table([[para(model["title"], st_title), para(model["tlp"], st_tlp)],
+                    [para(t["standards"], st_bsub), para(f"{t['generated']}: {model['generated']}", st_bsub_r)]],
+                   colWidths=[W - 190, 190])
     banner.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), ink), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                                ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
-                                ("LEFTPADDING", (0, 0), (0, -1), 10), ("RIGHTPADDING", (1, 0), (1, -1), 10)]))
-    req = dict(model["request"])
-    al = dict(model["alert"])
-    story = [banner, Paragraph(_x(t["s_summary"]), st_sec), p(model["summary"], st_body),
-             kv_table([(t["k_case"], model["case_id"]), (t["k_report"], f"{model['report_id']}  ·  v{model['version']}"),
-                       (t["k_org"], model["org"]), (t["k_requester"], req[t["k_requester"]]), (t["k_legal"], req[t["k_legal"]]),
-                       (t["k_system"], f"{dict(model['system'])[t['sys_hostname']]}  ·  {dict(model['system'])[t['sys_os']]}"),
-                       (t["k_rule"], al[t["k_rule"]]), (t["k_score"], al[t["k_score"]]), (t["k_mitre"], al[t["k_mitre"]]),
-                       (t["k_window"], model["window"]), (t["k_clock"], model["clock"]),
-                       (t["k_examiner"], f"{req[t['k_examiner']]} — {model['role']}"), (t["k_vault"], model["vault"])]),
-             Paragraph(_x(t["k_finding"]), st_lbl), code(model["key_fact"]),
-             Paragraph(_x(t["k_conclusion"]), st_lbl), p(model["conclusion"], st_body),
-             Paragraph(_x(t["s_integrity"]), st_lbl), code(model["integrity"]),
-             PageBreak()]
+                                ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                                ("TOPPADDING", (0, 0), (-1, 0), 10), ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
+                                ("TOPPADDING", (0, 1), (-1, 1), 2), ("BOTTOMPADDING", (0, 1), (-1, 1), 10)]))
+    req, al, sysd = dict(model["request"]), dict(model["alert"]), dict(model["system"])
+    story = [banner]
+    story += section(t["s_summary"], para(model["summary"], st_body),
+                     kv([(t["k_case"], model["case_id"]), (t["k_org"], model["org"]), (t["k_requester"], req[t["k_requester"]]),
+                         (t["k_legal"], req[t["k_legal"]]),
+                         (t["k_system"], f"{sysd[t['sys_hostname']]}  ·  {sysd[t['sys_os']]}"),
+                         (t["k_rule"], al[t["k_rule"]]), (t["k_score"], al[t["k_score"]]), (t["k_mitre"], al[t["k_mitre"]]),
+                         (t["k_window"], model["window"]), (t["k_clock"], model["clock"]),
+                         (t["k_examiner"], f"{req[t['k_examiner']]}  ·  {model['role']}"), (t["k_vault"], model["vault"])]))
+    story += [labelled(t["k_finding"], code(model["key_fact"])),
+              KeepTogether([h2(t["k_conclusion"]), para(model["conclusion"], st_body)]),
+              labelled(t["s_integrity_short"], code(model["integrity"])),
+              labelled(t["s_doc"], kv(model["doc_control"])),
+              PageBreak()]
 
-    story += section(t["s_request"], kv_table(model["request"]))
-    story += section(t["s_system"], kv_table(model["system"]))
-    story += section(t["s_tool"], kv_table(model["tool"]), Paragraph(_x(t["m_commands"]), st_lbl), code(model["commands"]),
-                     Paragraph(_x(t["m_impact"]), st_lbl), p(t["m_impact_text"], st_body),
-                     Paragraph(_x(t["m_deviations"]), st_lbl), p(t["m_deviations_none"], st_body))
-    story += section(t["s_acq"], head_table(t["acq_cols"], [(r["utc"], r["file"], str(r["bytes"]), r["sha256"], r["command"])
-                                                           for r in model["acquisition"]], [72, 112, 38, 176, 125], mono_cols=(3, 4)),
-                     p(model["acq_note"], st_body))
-    facts = [Paragraph(_x(t["f_logline"]), st_lbl), code(model["logline"]), Paragraph(_x(t["f_iocs"]), st_lbl),
-             head_table(t["ioc_cols"], model["iocs"], [130, 263, 130], mono_cols=(1,))]
-    for lbl, body in model["facts"]:
-        facts += [Paragraph(_x(lbl), st_lbl), code(body)]
+    # ---------------------------------------------------------------- annexes
+    story += section(t["s_request"], kv(model["request"]))
+    story += section(t["s_system"], kv(model["system"]))
+    story += section(t["s_tool"], kv(model["tool"]),
+                     labelled(t["m_commands"], code(model["commands"])),
+                     KeepTogether([h2(t["m_impact"]), para(t["m_impact_text"], st_body)]),
+                     KeepTogether([h2(t["m_deviations"]), para(t["m_deviations_none"], st_body)]))
+    acq_rows = [(r["utc"], r["file"], f"{r['bytes']:,}".replace(",", "." if model["lang"] == "PT" else ","), r["sha256"], r["command"])
+                for r in model["acquisition"]]
+    story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [112, 142, 40, 141, W - 435], mono=(0, 1, 2, 3, 4), right=(2,)),
+                     Spacer(1, 4), para(model["acq_note"], st_note))
+    facts = [labelled(t["f_logline"], code(model["logline"])),
+             labelled(t["f_iocs"], table(t["ioc_cols"][:2], model["iocs"], [LBL, W - LBL], mono=(1,)))]
+    facts += [labelled(lbl, code(body)) for lbl, body in model["facts"]]
     story += section(t["s_facts"], *facts)
-    interp = [p(model["interpretation"], st_body), Paragraph(_x(t["i_alternatives"]), st_lbl),
-              p("\n".join(f"• {a}" for a in model["alternatives"]) or t["i_alternatives_none"], st_body)]
+    interp = [para(model["interpretation"], st_body), h2(t["i_alternatives"] + t["rule_lang"])]
+    interp += bullets(model["alternatives"]) if model["alternatives"] else [para(t["i_alternatives_none"], st_body)]
     if model["note"]:
-        interp += [Paragraph(_x(t["i_note"]), st_lbl), p(model["note"], st_body)]
+        interp += [h2(t["i_note"] + t["rule_lang"]), para(model["note"], st_body)]
     if model["recommended"]:
-        interp += [Paragraph(_x(t["i_recommended"]), st_lbl), p("\n".join(f"• {r}" for r in model["recommended"]), st_body)]
-    interp += [Paragraph(_x(t["i_limits"]), st_lbl), p("\n".join(f"• {x}" for x in model["limits"]), st_body)]
+        interp += [h2(t["i_recommended"])] + bullets(model["recommended"])
+    interp += [h2(t["i_limits"])] + bullets(model["limits"])
     story += section(t["s_interp"], *interp)
-    story += section(t["s_timeline"], head_table(["UTC", ""], model["timeline"], [130, 393], mono_cols=(0,)))
-    story += section(t["s_custody"], head_table(t["c_cols"], model["custody"], [92, 96, 70, 70, 85, 110], blank_rows=4),
-                     Paragraph(_x(t["c_disposition"]), st_lbl), code(model["disposition"]))
+    story += section(t["s_timeline"], table(["UTC", t["evt"]], model["timeline"], [120, W - 120], mono=(0,)))
+    disp = Table([[para(k, st_tdb), para(v, st_mono)] for k, v in model["disposition_rows"]] + [[para(t["c_final"], st_tdb), Spacer(1, 30)]],
+                 colWidths=[LBL, W - LBL])
+    disp.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), lbl_bg)] + grid))
+    story += section(t["s_custody"], table(t["c_cols"], model["custody"], [112, 90, 60, 60, 82, W - 404], mono=(0,), blank_rows=4),
+                     labelled(t["c_disposition"], disp))
     story += section(t["s_integrity"], code(model["integrity"]))
-    story += section(t["s_gloss"], kv_table(t["gloss"], 95), p(t["privacy"], st_body))
-    sig_rows = [[p(t["sig_examiner"], st_th), p(t["sig_reviewer"], st_th), p(t["sig_authoriser"], st_th)],
-                [p(f"{t['sig_name']}: {model['examiner']}\n{t['sig_role']}: {model['role']}\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________"),
-                 p(f"{t['sig_name']}: ____________\n{t['sig_role']}: ____________\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________"),
-                 p(f"{t['sig_name']}: ____________\n{t['sig_role']}: ____________\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________")]]
-    sig = Table(sig_rows, colWidths=[175, 174, 174])
-    sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ink)] + grid))
-    story += section(t["s_sign"], p(t["declaration"], st_body), sig)
+    story += section(t["s_gloss"], kv(t["gloss"]), Spacer(1, 6), para(t["privacy"], st_body))
+    who = [t["sig_examiner"], t["sig_reviewer"], t["sig_authoriser"]]
+    col = (W - 80) / 3
+    sig_data = [[""] + [para(w, st_th) for w in who]]
+    filled = {0: model["examiner"], 1: model["role"]}
+    for i, lbl in enumerate(t["sig_rows"]):
+        sig_data.append([para(lbl, st_tdb), para(filled.get(i, ""), st_td), "", ""])
+    sig = Table(sig_data, colWidths=[80, col, col, col], rowHeights=[None, 22, 22, 40, 22])
+    sig.setStyle(TableStyle([("BACKGROUND", (1, 0), (-1, 0), ink), ("BACKGROUND", (0, 1), (0, -1), lbl_bg)] + grid))
+    story += section(t["s_sign"], KeepTogether([para(t["declaration"], st_body), Spacer(1, 4), sig]))
 
     os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
-    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=28, bottomMargin=52,
-                            title=f"{model['title']} {model['report_id']}", author=model["examiner"],
-                            subject=model["case_id"], creator=f"CyberShield DFIR {__version__}")
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=46, bottomMargin=54,
+                            title=f"{model['title']} — {model['report_id']}", author=model["examiner"],
+                            subject=model["case_id"], creator=f"CyberShield DFIR {__version__}",
+                            keywords=f"{model['tlp']}, {model['case_id']}")
     doc.build(story, canvasmaker=NumberedCanvas)
     return pdf_path
 
