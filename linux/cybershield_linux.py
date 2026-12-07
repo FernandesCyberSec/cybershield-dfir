@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.12.0"
+__version__ = "4.12.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2028,6 +2028,12 @@ UI = {
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
         "ack": "Acknowledge", "close_case": "Close case…", "note": "Analyst note (optional):",
+        "popup_btn": "Popup: {v}", "popup_off": "off", "popup_title": "Open this console automatically for:",
+        "popup_choices": {9.0: "Critical only (score ≥ 9.0)", 7.0: "High and critical (score ≥ 7.0)",
+                          4.0: "Medium and above (score ≥ 4.0)", 0.1: "Every alert (score ≥ 0.1)", None: "Never (off)"},
+        "popup_custom": "Custom score (0.0 to 10.0):", "popup_from": "{band} band", "popup_apply": "Apply",
+        "popup_invalid": "Type a score between 0.0 and 10.0.",
+        "popup_note": "Needs the administrator password. Applies within 30 s; desktop notifications are not affected.",
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
@@ -2054,6 +2060,12 @@ UI = {
         "confirm": "Adicionar uma regra UFW a negar todo o tráfego de {ip}?\nSerá pedida a palavra-passe de administrador.",
         "done": "Guardado em:", "edu": "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT (SEM GARANTIAS)",
         "ack": "Reconhecer", "close_case": "Fechar caso…", "note": "Nota do analista (opcional):",
+        "popup_btn": "Popup: {v}", "popup_off": "desligado", "popup_title": "Abrir esta consola automaticamente para:",
+        "popup_choices": {9.0: "Só críticos (score ≥ 9,0)", 7.0: "Altos e críticos (score ≥ 7,0)",
+                          4.0: "Médios ou superiores (score ≥ 4,0)", 0.1: "Todos os alertas (score ≥ 0,1)", None: "Nunca (desligado)"},
+        "popup_custom": "Score personalizado (0,0 a 10,0):", "popup_from": "faixa {band}", "popup_apply": "Aplicar",
+        "popup_invalid": "Escreva um score entre 0,0 e 10,0.",
+        "popup_note": "Pede a palavra-passe de administrador. Aplica-se em 30 s; as notificações do ambiente de trabalho não mudam.",
         "verdicts": {"tp": "Verdadeiro positivo", "fp": "Falso positivo", "benign": "Benigno (atividade autorizada)"},
     },
 }
@@ -2263,7 +2275,7 @@ def triage_metrics(alerts, states, now=None):
     return per
 
 
-RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED"}
+RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED", "CONFIG"}
 
 
 def all_detections_report(cfg, limit=10):
@@ -2358,6 +2370,82 @@ def record_acceptance(cfg, who):
     append_tamper_evident_log(cfg, 0.0, "ACCEPTED", "-", f"Terms accepted by {who} for CyberShield DFIR {__version__}: {LICENSE_TERMS}",
                               queue=False)
     return True, f"[OK] Acceptance of the terms recorded in the audit vault ({who}, {__version__})."
+
+
+AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
+
+
+def parse_auto_open(value):
+    """'off' -> None, '0'..'10' -> float; ValueError otherwise."""
+    text = str(value).strip().lower().replace(",", ".")
+    if text in ("off", "none", "no", "false", ""):
+        return None
+    v = round(float(text), 1)
+    if not 0.0 <= v <= 10.0:
+        raise ValueError("the score must be between 0 and 10")
+    return v
+
+
+def set_auto_open(cfg, value, config_path=None):
+    """Root: change the popup threshold in config.json (atomic, same owner and mode) and record it in the vault."""
+    if os.geteuid() != 0:
+        return False, "Changing the popup threshold needs root: sudo cybershield --set-auto-open VALUE"
+    try:
+        new = parse_auto_open(value)
+    except ValueError as e:
+        return False, f"Invalid value {value!r}: {e} (or 'off')."
+    path = config_path or CONFIG_FILE
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        st = os.stat(path)
+    except FileNotFoundError:
+        data, st = {}, None
+    except (OSError, ValueError) as e:
+        return False, f"Cannot read {path}: {e}"
+    old = auto_open_threshold(dict(cfg, **data))
+    data["auto_open_min_cvss"] = new
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    if st:
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.chmod(tmp, st.st_mode & 0o7777)
+    else:
+        os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    fmt = lambda v: "off" if v is None else f"{v:.1f}"  # noqa: E731
+    who = sanitize_field(_acting_user(), 64)
+    append_tamper_evident_log(cfg, 0.0, "CONFIG", "-", f"Popup threshold changed from {fmt(old)} to {fmt(new)} by {who}",
+                              queue=False)
+    msg = f"[OK] The console now opens by itself for alerts with score >= {fmt(new)} (was {fmt(old)}); applies within 30 s."
+    if new is None:
+        msg = f"[OK] The console no longer opens by itself (was {fmt(old)}); notifications continue. Applies within 30 s."
+    try:
+        queue = float(data.get("min_cvss", cfg.get("min_cvss", 0.0)) or 0.0)
+    except (TypeError, ValueError):
+        queue = 0.0
+    if new is not None and new < queue:
+        msg += (f"\n[NOTE] Only alerts with score >= {queue:.1f} are queued (installation profile), so no popup opens "
+                f"below {queue:.1f}. Lower alerts are still recorded: cybershield --list --all")
+    return True, msg
+
+
+def request_auto_open(value):
+    """From the (unprivileged) GUI: change the popup threshold as root through polkit."""
+    arg = "off" if value is None else f"{value:.1f}"
+    if os.geteuid() == 0:
+        return set_auto_open(load_config(), arg)
+    pkexec = shutil.which("pkexec")
+    if not pkexec:
+        return False, f"pkexec is not available. Run in a terminal: sudo cybershield --set-auto-open {arg}"
+    try:
+        r = subprocess.run([pkexec, sys.executable, os.path.abspath(__file__), "--set-auto-open", arg],
+                           capture_output=True, text=True, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+    return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
 
 
 def coverage_report(rules=None, layer_paths=None):
@@ -2730,6 +2818,69 @@ def launch_triage_gui(alert_data, cfg=None):
 
         tk.Button(dlg, text=t["close_case"], bg=ACCENT, fg="#ffffff", relief="flat", padx=14, pady=5, command=submit).pack(anchor="e", pady=(10, 0))
 
+    def fmt_score_ui(v):
+        return t["popup_off"] if v is None else (f"≥ {v:.1f}".replace(".", ",") if lang == "PT" else f"≥ {v:.1f}")
+
+    popup_btn = tk.Button(btn_bar, text=t["popup_btn"].format(v=fmt_score_ui(auto_open_threshold(cfg))), bg=BTN_SEC, fg=FG_TEXT,
+                          relief="flat", padx=12, pady=6)
+
+    def do_popup():
+        current = auto_open_threshold(load_config())
+        dlg = tk.Toplevel(root, bg=BG_CARD, padx=16, pady=12)
+        dlg.title(t["popup_btn"].format(v=fmt_score_ui(current)))
+        dlg.transient(root)
+        tk.Label(dlg, text=t["popup_title"], bg=BG_CARD, fg=FG_TEXT, anchor="w", font=("Sans", 9, "bold")).pack(fill="x", pady=(0, 6))
+        presets = {"off" if v is None else f"{v:.1f}": v for v in AUTO_OPEN_PRESETS}
+        initial = "off" if current is None else f"{current:.1f}"
+        choice = tk.StringVar(value=initial if initial in presets else "custom")
+        custom_val = tk.StringVar()
+        band_txt = tk.StringVar()
+        for v in AUTO_OPEN_PRESETS:
+            tk.Radiobutton(dlg, text=t["popup_choices"][v], variable=choice, value="off" if v is None else f"{v:.1f}", bg=BG_CARD,
+                           fg=FG_TEXT, selectcolor=BG_CODE, activebackground=BG_CARD, anchor="w").pack(fill="x")
+        row = tk.Frame(dlg, bg=BG_CARD)
+        row.pack(fill="x", pady=(4, 0))
+        tk.Radiobutton(row, text=t["popup_custom"], variable=choice, value="custom", bg=BG_CARD, fg=FG_TEXT,
+                       selectcolor=BG_CODE, activebackground=BG_CARD, anchor="w").pack(side="left")
+        spin = tk.Spinbox(row, from_=0.0, to=10.0, increment=0.1, width=5, textvariable=custom_val, bg=BG_CODE, fg=FG_TEXT,
+                          insertbackground=FG_TEXT, buttonbackground=BTN_SEC, justify="right", format="%.1f")
+        spin.pack(side="left", padx=(6, 6))
+        custom_val.set(f"{current:.1f}" if current is not None else "7.5")      # after creation: Tk resets it to from_
+        tk.Label(row, textvariable=band_txt, bg=BG_CARD, fg=FG_MUTED, anchor="w").pack(side="left")
+
+        def refresh(*_):
+            try:
+                v = parse_auto_open(custom_val.get())
+                band = severity_band(v)[0] if v is not None else ""
+                band_txt.set(t["popup_from"].format(band=BAND_PT.get(band, band) if lang == "PT" else band.capitalize()) if band else "")
+            except ValueError:
+                band_txt.set(t["popup_invalid"])
+
+        custom_val.trace_add("write", lambda *_: (choice.set("custom"), refresh()))
+        spin.bind("<Button-1>", lambda e: choice.set("custom"))
+        refresh()
+        tk.Label(dlg, text=t["popup_note"], bg=BG_CARD, fg=FG_MUTED, anchor="w", justify="left", wraplength=420,
+                 font=("Sans", 8)).pack(fill="x", pady=(8, 0))
+
+        def submit():
+            try:
+                value = parse_auto_open(custom_val.get() if choice.get() == "custom" else choice.get())
+                if choice.get() == "custom" and value is None:
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("CyberShield DFIR", t["popup_invalid"], parent=dlg)
+                return
+            ok, msg = request_auto_open(value)
+            (messagebox.showinfo if ok else messagebox.showerror)("CyberShield DFIR", msg)
+            if ok:
+                popup_btn.config(text=t["popup_btn"].format(v=fmt_score_ui(value)))
+            dlg.destroy()
+
+        tk.Button(dlg, text=t["popup_apply"], bg=ACCENT, fg="#ffffff", relief="flat", padx=14, pady=5, command=submit).pack(anchor="e", pady=(10, 0))
+
+    popup_btn.config(command=do_popup)
+    popup_btn.pack(side="left", padx=(10, 0))
+
     if digest:
         tk.Button(btn_bar, text=t["ack"], bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=12, pady=6, command=do_ack).pack(side="left", padx=(10, 0))
         tk.Button(btn_bar, text=t["close_case"], bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=12, pady=6, command=do_close).pack(side="left", padx=(10, 0))
@@ -2781,6 +2932,7 @@ def main(argv=None):
     g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
     g.add_argument("--seal-report", metavar="FILE", help="record a report's SHA-256 in the audit vault (root)")
     g.add_argument("--record-acceptance", metavar="WHO", help=argparse.SUPPRESS)  # used by the installer
+    g.add_argument("--set-auto-open", metavar="SCORE", help="open the console by itself for alerts >= SCORE (0-10) or 'off' (root)")
     g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
     g.add_argument("--doctor", action="store_true", help="self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk")
@@ -2829,6 +2981,10 @@ def main(argv=None):
             print("No access to the SIEM export. Ask an administrator to add you to the 'cybershield' group.", file=sys.stderr)
             return 1
         return 0
+    if a.set_auto_open is not None:
+        ok, msg = set_auto_open(cfg, a.set_auto_open)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.record_acceptance:
         ok, msg = record_acceptance(cfg, a.record_acceptance)
         print(msg)

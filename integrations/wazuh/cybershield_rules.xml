@@ -20,8 +20,8 @@
 
   <rule id="100202" level="3">
     <decoded_as>json</decoded_as>
-    <field name="severity" type="pcre2">^(SEALED|ACCEPTED|TRIAGE)$</field>
-    <description>CyberShield DFIR record (evidence, terms, analyst triage): $(title)</description>
+    <field name="severity" type="pcre2">^(SEALED|ACCEPTED|TRIAGE|CONFIG)$</field>
+    <description>CyberShield DFIR record (evidence, terms, analyst triage, configuration): $(title)</description>
     <group>evidence,</group>
   </rule>
 

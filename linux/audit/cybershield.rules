@@ -8,6 +8,8 @@
 -w /etc/group -p wa -k cs_identity
 -w /etc/gshadow -p wa -k cs_identity
 
-# Files under /var/log deleted, renamed or truncated (logrotate and journald are filtered here and in the rule).
--a always,exit -F arch=b64 -S unlink,unlinkat,rename,renameat,truncate,ftruncate -F dir=/var/log -F exe!=/usr/sbin/logrotate -F exe!=/usr/lib/systemd/systemd-journald -k cs_logwipe
--a always,exit -F arch=b64 -S openat -F dir=/var/log -F a2&0x200 -F exe!=/usr/sbin/logrotate -F exe!=/usr/lib/systemd/systemd-journald -k cs_logwipe
+# Files under /var/log deleted, renamed or truncated. The kernel accepts ONE exe field per rule (a second one makes
+# the whole rule fail with "Invalid argument"), so only logrotate is excluded here; journald and dpkg are filtered
+# by the Sigma rule cs-lin-019.
+-a always,exit -F arch=b64 -S unlink,unlinkat,rename,renameat,truncate,ftruncate -F dir=/var/log -F exe!=/usr/sbin/logrotate -k cs_logwipe
+-a always,exit -F arch=b64 -S openat -F dir=/var/log -F a2&0x200 -F exe!=/usr/sbin/logrotate -k cs_logwipe

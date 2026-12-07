@@ -111,3 +111,13 @@ def test_triage_step3_inspects_fim_and_auditd_alerts_read_only():
         c = cs.inspection_commands({"id": rid})
         assert c and not any(w in c.split() for w in ("rm", "mv", "chmod", "kill", "systemctl stop"))
     assert cs.inspection_commands({"id": "cs-lin-001"}) is None
+
+
+def test_audit_rules_respect_kernel_limits():
+    """Found on the author's machine (v4.12.0): two exe fields in one rule -> EINVAL, rule not loaded."""
+    text = open(os.path.join(os.path.dirname(__file__), "..", "linux", "audit", "cybershield.rules"), encoding="utf-8").read()
+    rules = [l for l in text.splitlines() if l.startswith("-a ")]
+    assert len(rules) == 2
+    for r in rules:
+        fields = [f.split("=")[0].rstrip("!<>&") for f in r.split(" -F ")[1:]]
+        assert fields.count("exe") <= 1 and "arch" in fields

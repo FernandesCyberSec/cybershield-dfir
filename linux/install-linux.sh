@@ -234,10 +234,15 @@ install -d -o root -g "$GROUP" -m 0750 /var/log/cybershield
 AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"
 if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_RULES_SRC" ]; then
     install -o root -g root -m 0640 "$AUDIT_RULES_SRC" /etc/audit/rules.d/cybershield.rules
-    if augenrules --load >/dev/null 2>&1; then
-        echo "[OK] auditd rules loaded (account files, log deletion)."
+    AUDIT_OUT="$(augenrules --load 2>&1)" || true
+    # augenrules can exit non-zero because of another package's rule: what matters is whether ours are loaded.
+    AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_(identity|logwipe)')" || AUDIT_LOADED=0
+    if [ "$AUDIT_LOADED" -ge 6 ]; then
+        echo "[OK] auditd rules loaded ($AUDIT_LOADED rules: account files, log deletion)."
     else
-        echo "[WARN] auditd rules installed but not loaded; run: sudo augenrules --load"
+        echo "[WARN] auditd rules installed but only $AUDIT_LOADED of 6 are loaded. augenrules said:"
+        printf '%s\n' "$AUDIT_OUT" | grep -v '^$' | tail -5 | sed 's/^/         /'
+        echo "       Check: sudo auditctl -s (enabled 2 = rules locked until reboot); sudo systemctl status auditd"
     fi
 else
     echo "[INFO] auditd is not installed: rules cs-lin-017/018/019/021 stay inactive (sudo apt install auditd, then reinstall)."

@@ -4,6 +4,14 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.12.1] - 2026-12-07
+### Added
+- **Popup threshold chosen from the console** (button *Popup: ≥ 7.5*: critical only, high and critical, medium and above, every alert, never, or a custom score 0.0–10.0 with its CVSS band shown as you type) or with `sudo cybershield --set-auto-open SCORE|off`: polkit password, atomic write keeping the other settings and the file's owner/mode, recorded in the vault as a `CONFIG` entry (Wazuh rule 100202), warns when the choice is below the profile's queue threshold.
+
+### Fixed
+- **auditd log-deletion rules (cs-lin-019) were rejected by the kernel** (`Invalid argument`): a rule may hold only one `exe` field. Only logrotate is excluded in the kernel rule now; journald and dpkg stay filtered by the Sigma rule. Found by the author with `--doctor` (4 of 6 rules loaded); reproduced with `auditctl` on a 6.x kernel; after the fix all 6 rules load (`auditctl -R`, exit 0) and real auditd 3.1.2 events raise cs-lin-017 (`touch /etc/passwd`) and cs-lin-019 (delete and truncate under `/var/log`) end to end. `auditctl -l` shows `exe!=` as `exe=` (display only: the exclusion works).
+- Installer: auditd rules are reported as loaded when `auditctl -l` shows them, whatever `augenrules` returns (it can fail because of another package's rule); otherwise it prints how many of the 6 are loaded and what `augenrules` said.
+
 ## [4.12.0] - 2026-12-07
 ### Added
 - **`cybershield --doctor`**: self-check of the service, rules (count and SHA-256), log sources, auditd rules, vault chain, FIM, heartbeat, NTP, vault disk space and remote mirror; exit code 0/1/2.

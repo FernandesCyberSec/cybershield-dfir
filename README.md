@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.12.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.12.0.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.12.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.12.0.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.12.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.12.1.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.12.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.12.1.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.12.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.12.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation.
 
@@ -115,6 +115,7 @@ sudo cybershield --seal-report REPORT.pdf   # record a report's SHA-256 in the a
 sudo cybershield --verify-report REPORT.pdf # was the report changed after it was sealed?
 cybershield --coverage           # MITRE ATT&CK coverage and how each detection was validated
 sudo cybershield --doctor        # self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk
+sudo cybershield --set-auto-open 9   # the console opens by itself only for scores >= 9 (critical); 'off' to disable
 cybershield --notify             # desktop notifications (autostarted at login)
 ```
 After installing, log out and back in (or reboot) so the `cybershield` group and notifications take effect.
@@ -124,6 +125,8 @@ After installing, log out and back in (or reboot) so the `cybershield` group and
 windows\install-windows.bat
 ```
 Then, from an elevated PowerShell: `& "$env:ProgramFiles\CyberShield\cybershield_win.ps1" -Verify | -List | -Triage | -Demo | -Block <IP>`.
+
+**Popup threshold:** the console opens by itself for the most severe new alert at or above a score (default 7.5). Change it from the console (**Popup: ≥ 7.5** button: critical only, high and critical, medium and above, every alert, never, or **any custom score from 0.0 to 10.0**) or with `sudo cybershield --set-auto-open`. It needs the administrator password, keeps every other setting, applies within 30 s and is recorded in the audit vault (who, from what, to what). Desktop notifications are not affected; alerts below the profile's queue threshold never open the console.
 
 **Profiles:** `LAB` queues every alert for triage; `PROD` queues only scores ≥ 7.0. Every alert is still written to the audit vault.
 
