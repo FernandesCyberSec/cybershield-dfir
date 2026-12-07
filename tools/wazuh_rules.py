@@ -90,8 +90,8 @@ def render(rules, id_map):
         "",
         f'  <rule id="{REPORT_SEAL_ID}" level="3">',
         "    <decoded_as>json</decoded_as>",
-        '    <field name="severity" type="pcre2">^SEALED$</field>',
-        "    <description>CyberShield DFIR evidence handling: $(title)</description>",
+        '    <field name="severity" type="pcre2">^(SEALED|ACCEPTED)$</field>',
+        "    <description>CyberShield DFIR record (evidence handling / terms): $(title)</description>",
         "    <group>evidence,</group>",
         "  </rule>",
     ]

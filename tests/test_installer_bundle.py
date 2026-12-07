@@ -30,7 +30,7 @@ def test_bundle_checks_itself_and_lists_its_files(bundle):
     r = run(bundle, "--check")
     assert r.returncode == 0, r.stderr
     for f in ("linux/cybershield_linux.py", "linux/install-linux.sh", "linux/uninstall-linux.sh",
-              "rules/sigma_rules.json", "integrations/attack/cybershield_layer.json", "LICENSE"):
+              "rules/sigma_rules.json", "integrations/attack/cybershield_layer.json", "LICENSE", "NOTICE"):
         assert f in r.stdout
     assert (bundle.parent / (bundle.name + ".sha256")).read_text().split()[1] == bundle.name
 

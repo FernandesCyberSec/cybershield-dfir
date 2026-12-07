@@ -637,3 +637,40 @@ def test_windows_console_uses_the_same_bands():
 def test_notification_urgency_follows_the_score():
     assert cs._urgency({"cvss": 7.0}) == "critical" and cs._urgency({"cvss": 5.3}) == "normal"
     assert cs._urgency({"cvss": 3.1}) == "low"
+
+
+@pytest.mark.parametrize("lang", ["EN", "PT"])
+def test_every_report_carries_the_disclaimer_and_mitre_notice(lang, cfg, tmp_path, monkeypatch):
+    rl_config = pytest.importorskip("reportlab.rl_config")
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    m, ev = _model("incident", dict(cfg, lang=lang), tmp_path, monkeypatch)
+    t = cs.REPORT_TEXT[lang]
+    assert (t["k_nature"], t["disclaimer_short"]) in m["doc_control"]
+    for word in ("MIT", "without warranty" if lang == "EN" else "sem garantia", "liability" if lang == "EN" else "responsabilidade"):
+        assert word in t["disclaimer"]
+    assert "registered trademark" in t["mitre_notice"] or "marcas registadas" in t["mitre_notice"]
+    pdf = open(cs.render_report_pdf(m, ev["report_path"]), "rb").read()
+    assert pdf.count(b"MIT") >= _pdf_pages(ev["report_path"])          # footer disclaimer on every page
+    text = open(cs.render_report_text(m, str(tmp_path / "r.txt")), encoding="utf-8").read()
+    assert t["disclaimer"] in text and t["mitre_notice"] in text
+
+
+def test_acceptance_of_the_terms_is_recorded_in_the_vault(cfg, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    assert cs.record_acceptance(cfg, "mint")[0] is False                   # root only
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    ok, msg = cs.record_acceptance(cfg, "mint (typed YES)")
+    assert ok and cs.__version__ in msg
+    log = open(cs.vault_paths(cfg)["log"], encoding="utf-8").read()
+    assert "[ACCEPTED]" in log and "Terms accepted by mint (typed YES)" in log and "MIT License" in log
+    assert cs.check_vault(cfg)[0] == 0
+
+
+def test_notice_and_readme_cover_licence_liability_and_trademarks():
+    root = os.path.join(os.path.dirname(__file__), "..")
+    notice = open(os.path.join(root, "NOTICE"), encoding="utf-8").read()
+    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
+    assert "MIT License" in notice and "no liability" in notice.lower() and "The MITRE Corporation" in notice
+    assert "Aviso legal (PT)" in readme and "MITRE ATT&CK®" in readme and "NOTICE" in readme
+    installer = open(os.path.join(root, "linux", "install-linux.sh"), encoding="utf-8").read()
+    assert "--record-acceptance" in installer and "EOF_TERMS" in installer

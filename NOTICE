@@ -1,0 +1,46 @@
+CyberShield DFIR
+Copyright (c) 2026 João Fernandes
+Licensed under the MIT License (see LICENSE).
+
+EDUCATIONAL TOOL - NO WARRANTY - NO LIABILITY
+This software is an educational and lab tool, provided "as is", without warranty of any kind. The author accepts no
+liability for any use of the software, of the reports it produces or of the evidence they describe, nor for any damage,
+data loss, downtime or decision based on them. Its reports document a process; they are not certified legal evidence.
+Built with substantial AI assistance (Claude, by Anthropic) under the author's direction; see README, Transparency Note.
+
+Ferramenta educativa e de laboratório, fornecida "tal como está", sem garantias. O autor não assume qualquer
+responsabilidade pelo uso do software, dos relatórios que produz ou da prova que descrevem, nem por danos, perda de
+dados, indisponibilidade ou decisões neles baseadas. Os relatórios documentam um processo; não são prova certificada.
+
+
+TRADEMARKS AND THIRD-PARTY CONTENT
+
+MITRE ATT&CK(R)
+  This project makes use of MITRE ATT&CK(R). MITRE ATT&CK(R) and ATT&CK(R) are registered trademarks of The MITRE
+  Corporation. ATT&CK content is used under the ATT&CK Terms of Use:
+  https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+  This project is not affiliated with, sponsored or endorsed by The MITRE Corporation.
+
+Sigma
+  The detection rules in rules/sigma/ are written by the author in the Sigma format
+  (https://github.com/SigmaHQ/sigma-specification). No rules from the SigmaHQ rule repository are included.
+
+Names of other products (Suricata, Wazuh, Splunk, Elastic, Windows, Linux Mint, VeraCrypt, Atomic Red Team, ...) are
+used only to describe interoperability and belong to their owners.
+
+
+THIRD-PARTY SOFTWARE (not bundled: installed separately by the user or by CI)
+
+  Runtime (optional)
+    ReportLab ................ BSD licence ......... PDF reports (python3-reportlab)
+  Development and CI only
+    pytest ................... MIT
+    pyflakes ................. MIT
+    PyYAML ................... MIT
+    pySigma / sigma-cli ...... LGPL-2.1 ........... rule validation and SIEM conversion in CI
+    ShellCheck ............... GPL-3.0 ............ CI lint
+    PSScriptAnalyzer ......... MIT ................ CI lint
+  Integrations (configuration only; the software itself is not distributed)
+    Suricata ................. GPL-2.0
+    Wazuh .................... GPL-2.0
+    Atomic Red Team .......... MIT ................ run only on systems you own or are authorised to test

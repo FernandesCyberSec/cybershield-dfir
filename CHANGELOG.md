@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.9.2] - 2026-12-07
+### Fixed
+- **The educational / MIT / no-warranty notice was missing from the 4.9 reports.** The 4.8 footer carried it; the new layout dropped it, so a report that looks like an expert report said nowhere that it comes from an educational tool. Found in the professional review requested by the author. Every page now ends with "Educational tool · MIT License · provided as is, without warranty · the author accepts no liability" (in PT for PT reports); the document-control table states the nature of the tool; annex J has the full legal notice; the text report too.
+
+### Added
+- **MITRE ATT&CK® trademark notice**, as MITRE's legal and branding guidance asks: "MITRE ATT&CK®" on first reference in the README, reports, coverage picture, Navigator layer and `--coverage`, and a statement that the project is not affiliated with or endorsed by MITRE.
+- `NOTICE`: copyright, the no-warranty / no-liability statement (EN and PT), trademarks and the licences of third-party software used at run time, in CI and in the integrations. Shipped in the single-file installer.
+- Disclaimer in Portuguese in the README and SECURITY.md; the README disclaimer now also covers the reports' limits and emulation only on authorised systems.
+- The installer shows the terms (EN and PT) every time, also with `--yes`, and **records the acceptance** in the audit vault (who, how: typed YES or `--yes`, version). Wazuh rule 100202 now covers these records.
+- Tests: disclaimer and MITRE notice in every report and language (footer on every page), the acceptance record in the vault, NOTICE/README/installer contents.
+
 ## [4.9.1] - 2026-12-07
 ### Changed
 - **Report layout reviewed page by page**, asked for by the author. No layout standard exists for forensic reports (SWGDE and ISO/IEC 27037/27042 set the content), so the conventions of expert reports are followed:

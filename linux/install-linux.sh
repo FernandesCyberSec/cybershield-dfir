@@ -70,9 +70,22 @@ echo "=================================================================="
 echo "  CyberShield DFIR v4.9 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
+cat <<'EOF_TERMS'
+  EN: Open-source educational tool under the MIT License, provided "as is", without warranty of any
+      kind. The author accepts no liability for its use, its reports or any damage, data loss or decision
+      based on them. Test in a virtual machine first. Reports are not certified legal evidence.
+  PT: Ferramenta educativa de código aberto sob a Licença MIT, fornecida "tal como está", sem garantias.
+      O autor não assume responsabilidade pelo seu uso, pelos relatórios, nem por danos, perda de dados
+      ou decisões neles baseadas. Teste primeiro numa máquina virtual. Os relatórios não são prova certificada.
+  MITRE ATT&CK(R) is a registered trademark of The MITRE Corporation (see NOTICE).
+EOF_TERMS
 if [ "$ASSUME_YES" -ne 1 ]; then
     read -r -p "Type YES to accept the MIT License & educational disclaimer: " ACK
     [ "${ACK^^}" = "YES" ] || exit 1
+    ACCEPT_MODE="typed YES"
+else
+    ACCEPT_MODE="--yes option"
+    echo "[INFO] --yes: the terms above are accepted by running this installer."
 fi
 
 [ -n "$LANG_SEL" ] || ask LANG_SEL "Language [EN/PT] (default EN): " "EN"
@@ -255,6 +268,7 @@ else
     exit 1
 fi
 
+/usr/local/bin/cybershield --record-acceptance "${SUDO_USER:-root} (${ACCEPT_MODE})" || true
 cybershield --verify || true
 cat <<EOF_DONE
 

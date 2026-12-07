@@ -36,6 +36,7 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 | **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised; the console opens by itself for scores ≥ 7.5 (one at a time, configurable) | — |
 | **Containment** | `--block IP` / console button → `ufw prepend deny` (placed before existing allow rules), through `pkexec` | `-Block IP` / console button → inbound + outbound Windows Firewall rules |
 | **Evidence** | Collects sockets, processes and sessions (RFC 3227 order), SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
+| **Mapping** | Every rule tagged with **MITRE ATT&CK®** v20 (tactic + technique); coverage layer for the ATT&CK Navigator and `--coverage` | Same rules and layer, `-Coverage` |
 | **Reports** | Forensic PDF (summary page + annexes A–K, PT or EN) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
 
 **Not included (manual steps shown in the console):** full-RAM or process memory acquisition (use AVML/LiME, `gcore`, ProcDump or WinPmem), disk imaging, legal-grade chain of custody.
@@ -154,7 +155,7 @@ Plus 25 negative samples (benign lines that must not alert: sessions, key logins
 
 ✅ = detected when the Atomic Red Team test was executed against a real system (see [docs/EMULATION.md](docs/EMULATION.md) and `emulation/results/`).
 
-### MITRE ATT&CK coverage
+### MITRE ATT&CK® coverage
 
 ![CyberShield DFIR MITRE ATT&CK coverage](docs/attack-coverage.svg)
 
@@ -220,7 +221,18 @@ This project was built **with substantial help from an AI coding assistant** (Cl
 
 ## ⚠️ Educational Purpose & Disclaimer
 1. **Educational & lab use only.** Test in a virtual machine before using it anywhere else.
-2. **Provided "as is"**, without warranties. The author accepts no liability for damage, data loss or downtime.
-3. **Reports are templates.** They help practise ISO/IEC 27037 / RFC 3227 / NIST SP 800-61 workflows but are not legal evidence on their own. Everything runs locally; there is no telemetry.
+2. **Provided "as is"**, without warranties, under the [MIT License](LICENSE). The author accepts no liability for any use of the tool, of its reports or of the evidence they describe, nor for damage, data loss, downtime or decisions based on them.
+3. **Reports document a process; they are not certified legal evidence.** They follow ISO/IEC 27037 / 27042, RFC 3227, NIST SP 800-61 and SWGDE 18-Q-002, but real proceedings need a validated method, a qualified examiner and a legal basis confirmed by a lawyer. Everything runs locally; there is no telemetry.
+4. **Emulation** (Atomic Red Team) only on systems you own or are authorised to test.
+5. The installer shows these terms every time (also with `--yes`) and records who accepted them, and when, in the audit vault.
+
+### ⚠️ Aviso legal (PT)
+1. **Uso exclusivamente educativo e de laboratório.** Teste primeiro numa máquina virtual.
+2. **Fornecido "tal como está"**, sem garantias, sob a [Licença MIT](LICENSE). O autor não assume qualquer responsabilidade pelo uso da ferramenta, dos relatórios ou da prova que descrevem, nem por danos, perda de dados, indisponibilidade ou decisões neles baseadas.
+3. **Os relatórios documentam um processo; não são prova legal certificada.** Seguem a ISO/IEC 27037 / 27042, o RFC 3227, o NIST SP 800-61 e a SWGDE 18-Q-002, mas o uso em processos reais exige um método validado, um examinador qualificado e a base legal confirmada por um jurista. Tudo corre localmente; não há telemetria.
+4. **Emulação** (Atomic Red Team) apenas em sistemas próprios ou com autorização.
+
+### Trademarks & third parties
+MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE Corporation, used under the [ATT&CK Terms of Use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/); this project is not affiliated with or endorsed by MITRE. Third-party software and licences are listed in [NOTICE](NOTICE).
 
 **Author:** João Fernandes (`jpg.fernandes@gmail.com`) | **License:** MIT

@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.9.1"
+__version__ = "4.9.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -868,7 +868,7 @@ REPORT_TEXT = {
         "k_case": "Case ID", "k_report": "Report ID / version", "k_org": "Examining organisation", "k_requester": "Requested by",
         "k_request_date": "Request date (UTC)", "k_purpose": "Purpose", "k_scope": "Scope", "k_legal": "Legal basis / authority",
         "k_examiner": "Examiner", "k_role": "Examiner role / competence", "k_system": "System", "k_rule": "Detection rule",
-        "k_score": "Score and band", "k_mitre": "MITRE ATT&CK", "k_cwe": "Weakness (CWE)", "k_window": "Collection window (UTC)",
+        "k_score": "Score and band", "k_mitre": "MITRE ATT&CK®", "k_cwe": "Weakness (CWE)", "k_window": "Collection window (UTC)",
         "k_clock": "Clock", "k_vault": "Audit vault at export", "k_detected": "Alert time (as logged)",
         "k_logsource": "Log source", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
         "score_note": "{score}/10, {band} (CVSS v3.1 band; risk score assigned by the rule, not a CVSS assessment)",
@@ -924,7 +924,7 @@ REPORT_TEXT = {
         "gloss": [("CVSS", "Common Vulnerability Scoring System; v3.1 bands: Low 0.1-3.9, Medium 4.0-6.9, High 7.0-8.9, Critical 9.0-10."),
                   ("HMAC-SHA256", "Keyed hash that chains the audit vault entries; changing or deleting one breaks the chain."),
                   ("IoC", "Indicator of compromise: an observable such as an IP address or account name."),
-                  ("MITRE ATT&CK", "Public knowledge base of adversary tactics and techniques (version 20)."),
+                  ("MITRE ATT&CK®", "Public knowledge base of adversary tactics and techniques (version 20); registered trademark of The MITRE Corporation."),
                   ("NTP", "Network Time Protocol: keeps the system clock accurate."),
                   ("RFC 3227", "Guidelines for evidence collection: most volatile data first."),
                   ("SHA-256", "Cryptographic hash; any change to a file changes it."),
@@ -940,6 +940,16 @@ REPORT_TEXT = {
         "sig_examiner": "Examiner", "sig_reviewer": "Peer reviewer", "sig_authoriser": "Authorised by",
         "sig_name": "Name", "sig_role": "Role", "sig_signature": "Signature", "sig_date": "Date (UTC)",
         "version_original": "1 (original)",
+        "disclaimer_short": "Educational tool · MIT License · provided as is, without warranty · the author accepts no liability",
+        "k_nature": "Nature of the tool",
+        "disclaimer": "Produced by CyberShield DFIR, an open-source educational tool distributed under the MIT License, provided "
+                      "\"as is\", without warranty of any kind. The author accepts no liability for any use of this tool, of this "
+                      "report or of the evidence it describes, nor for any damage, data loss or decision based on them. This report "
+                      "documents a process; it is not certified legal evidence on its own. Use in real proceedings requires a validated "
+                      "method, a qualified examiner and confirmation of the legal basis by a lawyer.",
+        "s_disclaimer": "Legal notice",
+        "mitre_notice": "MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE Corporation; ATT&CK content is used under "
+                        "the ATT&CK Terms of Use. This tool is not affiliated with or endorsed by MITRE.",
         "s_integrity_short": "Report integrity", "s_doc": "Document control", "k_version": "Version", "k_status": "Status",
         "k_date": "Date (UTC)", "k_class": "Classification", "k_dist": "Distribution", "status_final": "Final",
         "class_text": "{tlp}: limited disclosure, need-to-know within the organisation",
@@ -982,7 +992,7 @@ REPORT_TEXT = {
         "k_case": "N.º do caso", "k_report": "N.º do relatório / versão", "k_org": "Entidade examinadora", "k_requester": "Pedido por",
         "k_request_date": "Data do pedido (UTC)", "k_purpose": "Finalidade", "k_scope": "Âmbito", "k_legal": "Base legal / autorização",
         "k_examiner": "Examinador", "k_role": "Função / competência do examinador", "k_system": "Sistema", "k_rule": "Regra de deteção",
-        "k_score": "Score e faixa", "k_mitre": "MITRE ATT&CK", "k_cwe": "Fraqueza (CWE)", "k_window": "Janela de recolha (UTC)",
+        "k_score": "Score e faixa", "k_mitre": "MITRE ATT&CK®", "k_cwe": "Fraqueza (CWE)", "k_window": "Janela de recolha (UTC)",
         "k_clock": "Relógio", "k_vault": "Cofre de auditoria na exportação", "k_detected": "Hora do alerta (como registada)",
         "k_logsource": "Origem do log", "k_sla": "SLA de resposta (regra)", "k_finding": "Facto principal", "k_conclusion": "Conclusão",
         "score_note": "{score}/10, {band} (faixa CVSS v3.1; score de risco atribuído pela regra, não é uma avaliação CVSS)",
@@ -1038,7 +1048,7 @@ REPORT_TEXT = {
         "gloss": [("CVSS", "Common Vulnerability Scoring System; faixas v3.1: Baixa 0,1-3,9, Média 4,0-6,9, Alta 7,0-8,9, Crítica 9,0-10."),
                   ("HMAC-SHA256", "Hash com chave que encadeia as entradas do cofre; alterar ou apagar uma quebra a cadeia."),
                   ("IoC", "Indicador de compromisso: um observável como um endereço IP ou um nome de conta."),
-                  ("MITRE ATT&CK", "Base pública de táticas e técnicas de atacantes (versão 20)."),
+                  ("MITRE ATT&CK®", "Base pública de táticas e técnicas de atacantes (versão 20); marca registada da The MITRE Corporation."),
                   ("NTP", "Network Time Protocol: mantém o relógio do sistema certo."),
                   ("RFC 3227", "Orientações para recolha de prova: primeiro os dados mais voláteis."),
                   ("SHA-256", "Hash criptográfico; qualquer alteração a um ficheiro muda-o."),
@@ -1053,6 +1063,16 @@ REPORT_TEXT = {
         "sig_examiner": "Examinador", "sig_reviewer": "Revisor", "sig_authoriser": "Autorizado por",
         "sig_name": "Nome", "sig_role": "Função", "sig_signature": "Assinatura", "sig_date": "Data (UTC)",
         "version_original": "1 (original)",
+        "disclaimer_short": "Ferramenta educativa · Licença MIT · fornecida tal como está, sem garantias · o autor não assume responsabilidade",
+        "k_nature": "Natureza da ferramenta",
+        "disclaimer": "Produzido pelo CyberShield DFIR, ferramenta educativa de código aberto distribuída sob a Licença MIT, fornecida "
+                      "\"tal como está\", sem garantia de qualquer tipo. O autor não assume qualquer responsabilidade pelo uso desta "
+                      "ferramenta, deste relatório ou da prova que descreve, nem por danos, perda de dados ou decisões neles baseadas. "
+                      "Este relatório documenta um processo; não constitui, por si só, prova legal certificada. O uso em processos reais "
+                      "exige um método validado, um examinador qualificado e a confirmação da base legal por um jurista.",
+        "s_disclaimer": "Aviso legal",
+        "mitre_notice": "MITRE ATT&CK® e ATT&CK® são marcas registadas da The MITRE Corporation; o conteúdo ATT&CK é usado ao abrigo "
+                        "dos Termos de Uso do ATT&CK. Esta ferramenta não é afiliada nem aprovada pela MITRE.",
         "s_integrity_short": "Integridade do relatório", "s_doc": "Controlo do documento", "k_version": "Versão",
         "k_status": "Estado", "k_date": "Data (UTC)", "k_class": "Classificação", "k_dist": "Distribuição",
         "status_final": "Final", "class_text": "{tlp}: divulgação limitada, apenas a quem precisa na organização",
@@ -1364,7 +1384,8 @@ def build_report_model(action, alert_data, cfg, ev):
                              (t["c_retention"], cfg.get("report_retention") or t["def_retention"])],
         "doc_control": [(t["k_report"], f"{report_id}"), (t["k_version"], t["version_original"]), (t["k_status"], t["status_final"]),
                         (t["k_date"], t_report), (t["k_org"], cfg.get("report_org") or t["def_org"]),
-                        (t["k_class"], t["class_text"].format(tlp=cfg.get("tlp", "TLP:AMBER"))), (t["k_dist"], t["dist_text"])],
+                        (t["k_class"], t["class_text"].format(tlp=cfg.get("tlp", "TLP:AMBER"))), (t["k_dist"], t["dist_text"]),
+                        (t["k_nature"], t["disclaimer_short"])],
         "integrity": report_integrity_steps(report_path, lang),
         "vault": report_vault_status(cfg, lang),
         "examiner": examiner, "role": cfg.get("report_examiner_role") or t["def_role"],
@@ -1389,7 +1410,7 @@ def render_report_text(model, path):
     out += [t["s_timeline"]] + [f"  {a}  {b}" for a, b in model["timeline"]] + [""]
     out += [t["s_custody"]] + ["  " + " | ".join(r) for r in model["custody"]] + [model["disposition"], ""]
     out += [t["s_integrity"], model["integrity"], "", t["s_sign"], t["declaration"], "",
-            "(Install python3-reportlab for the PDF version.)"]
+            t["s_disclaimer"], t["disclaimer"], t["mitre_notice"], "", "(Install python3-reportlab for the PDF version.)"]
     _write_private(path, "\n".join(out) + "\n")
     return path
 
@@ -1445,11 +1466,13 @@ def render_report_pdf(model, pdf_path):
                     self.setFillColor(mute)
                     self.drawRightString(A4[0] - 36, A4[1] - 30, head_right)
                     self.line(36, A4[1] - 35, A4[0] - 36, A4[1] - 35)
-                self.line(36, 40, A4[0] - 36, 40)
+                self.line(36, 44, A4[0] - 36, 44)
                 self.setFont("Helvetica", 7.5)
                 self.setFillColor(mute)
-                self.drawString(36, 28, foot_left)
-                self.drawRightString(A4[0] - 36, 28, t["page"].format(p=self._pageNumber, n=total))
+                self.drawString(36, 33, foot_left)
+                self.drawRightString(A4[0] - 36, 33, t["page"].format(p=self._pageNumber, n=total))
+                self.setFont("Helvetica-Oblique", 6.5)
+                self.drawCentredString(A4[0] / 2, 22, t["disclaimer_short"])
                 self.restoreState()
                 super().showPage()
             super().save()
@@ -1581,7 +1604,8 @@ def render_report_pdf(model, pdf_path):
     story += section(t["s_custody"], table(t["c_cols"], model["custody"], [112, 90, 60, 60, 82, W - 404], mono=(0,), blank_rows=4),
                      labelled(t["c_disposition"], disp))
     story += section(t["s_integrity"], code(model["integrity"]))
-    story += section(t["s_gloss"], kv(t["gloss"]), Spacer(1, 6), para(t["privacy"], st_body))
+    story += section(t["s_gloss"], kv(t["gloss"]), Spacer(1, 6), para(t["privacy"], st_body),
+                     KeepTogether([h2(t["s_disclaimer"]), para(t["disclaimer"], st_body), para(t["mitre_notice"], st_note)]))
     who = [t["sig_examiner"], t["sig_reviewer"], t["sig_authoriser"]]
     col = (W - 80) / 3
     sig_data = [[""] + [para(w, st_th) for w in who]]
@@ -1593,7 +1617,7 @@ def render_report_pdf(model, pdf_path):
     story += section(t["s_sign"], KeepTogether([para(t["declaration"], st_body), Spacer(1, 4), sig]))
 
     os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
-    doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=46, bottomMargin=54,
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=46, bottomMargin=58,
                             title=f"{model['title']} — {model['report_id']}", author=model["examiner"],
                             subject=model["case_id"], creator=f"CyberShield DFIR {__version__}",
                             keywords=f"{model['tlp']}, {model['case_id']}")
@@ -1772,6 +1796,19 @@ def request_block(ip, cfg):
     return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
 
 
+LICENSE_TERMS = "MIT License + educational & lab-use disclaimer (as is, no warranty, no liability)"
+
+
+def record_acceptance(cfg, who):
+    """Root: writes who accepted the license and disclaimer, for which version and when, into the audit vault."""
+    if os.geteuid() != 0:
+        return False, "Recording the acceptance needs root."
+    who = sanitize_field(who, 80) or "unknown"
+    append_tamper_evident_log(cfg, 0.0, "ACCEPTED", "-", f"Terms accepted by {who} for CyberShield DFIR {__version__}: {LICENSE_TERMS}",
+                              queue=False)
+    return True, f"[OK] Acceptance of the terms recorded in the audit vault ({who}, {__version__})."
+
+
 def coverage_report(rules=None, layer_paths=None):
     """Text table of MITRE ATT&CK coverage: technique, tactic, rules, platforms and how each was validated.
 
@@ -1800,7 +1837,7 @@ def coverage_report(rules=None, layer_paths=None):
         for tac in tactics or ["-"]:
             row = rows.setdefault((tac, m.group(1)), {"name": m.group(2), "rules": []})
             row["rules"].append(r["id"])
-    lines = [f"MITRE ATT&CK coverage: {len({k[1] for k in rows})} techniques, {len(rules)} rules",
+    lines = [f"MITRE ATT&CK® coverage: {len({k[1] for k in rows})} techniques, {len(rules)} rules",
              f"{'Tactic':<21} {'Technique':<10} {'Name':<34} {'Rules':<36} Validation"]
     order = ["reconnaissance", "resource-development", "initial-access", "execution", "persistence", "privilege-escalation",
              "stealth", "defense-impairment", "credential-access", "discovery", "lateral-movement", "collection",
@@ -1812,6 +1849,7 @@ def coverage_report(rules=None, layer_paths=None):
     lines.append("")
     lines.append("Full matrix: https://mitre-attack.github.io/attack-navigator/ -> Open Existing Layer -> Upload from local -> "
                  + (layer_path or "integrations/attack/cybershield_layer.json"))
+    lines.append("MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE Corporation.")
     return "\n".join(lines)
 
 
@@ -2014,6 +2052,7 @@ def main(argv=None):
     g.add_argument("--demo", action="store_true", help="open the console with a sample alert")
     g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
     g.add_argument("--seal-report", metavar="FILE", help="record a report's SHA-256 in the audit vault (root)")
+    g.add_argument("--record-acceptance", metavar="WHO", help=argparse.SUPPRESS)  # used by the installer
     g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
@@ -2038,6 +2077,10 @@ def main(argv=None):
             print("Alert not found in the queue.", file=sys.stderr)
             return 1
         return launch_triage_gui(al, cfg)
+    if a.record_acceptance:
+        ok, msg = record_acceptance(cfg, a.record_acceptance)
+        print(msg)
+        return 0 if ok else 1
     if a.coverage:
         print(coverage_report())
         return 0
