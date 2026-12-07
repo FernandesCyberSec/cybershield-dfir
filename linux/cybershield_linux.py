@@ -36,7 +36,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.8.0"
+__version__ = "4.8.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -813,13 +813,14 @@ def vault_status_text(cfg):
 def report_integrity_steps(report_path):
     """How to check a report. Its own SHA-256 cannot be printed inside it (that would change the file)."""
     name = os.path.basename(report_path)
-    return ("Its SHA-256 is in the .sha256 file next to it and sealed in the audit vault\n"
-            "(a report cannot contain its own hash). Verify it, in the report's folder:\n"
+    return ("SHA-256 in the .sha256 file next to this report and sealed in the audit vault (a report cannot hold its own hash).\n"
             f"R='{name}'\n"
-            'sha256sum -c "$R.sha256"               # expect: OK\n'
-            'sudo cybershield --verify-report "$R"  # expect: Vault: OK\n'
-            "sudo cybershield --verify              # the vault chain is intact\n"
+            'sha256sum -c "$R.sha256" && sudo cybershield --verify-report "$R" && sudo cybershield --verify\n'
             "Any MISMATCH: the report changed after export; use the sealed original.")
+
+
+REPORT_LINE_BUDGETS = (14, 8, 5, 3, 1)  # lines kept per long evidence block, tried in order until the PDF fits on one page
+REPORT_KEEP_WHOLE = 6                 # blocks up to this many lines are never cut
 
 
 def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sections_list, custody_box="", tlp="TLP:AMBER", vault_status=""):
@@ -854,7 +855,6 @@ def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sectio
         canvas.drawRightString(A4[0] - 36, 30, f"Page {doc.page}")
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=20, bottomMargin=38)
     styles = getSampleStyleSheet()
     st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=11.5, textColor=colors.white, leading=14)
     st_b_sub = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
@@ -877,56 +877,68 @@ def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sectio
     banner.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                                 ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
                                 ("LEFTPADDING", (0, 0), (0, -1), 10), ("RIGHTPADDING", (1, 0), (1, -1), 10)]))
-    story = [banner, Paragraph("1. Executive Summary & Case Metadata", st_sec), Paragraph(_x(exec_summary), st_sum)]
+    head = [banner, Paragraph("1. Executive Summary & Case Metadata", st_sec), Paragraph(_x(exec_summary), st_sum)]
 
     t_rows = [[Paragraph("<b>Parameter</b>", st_th), Paragraph("<b>Record</b>", st_th)]]
     t_rows += [[Paragraph(f"<b>{_x(k)}</b>", st_td), Paragraph(_x(v), st_td)] for k, v in meta_dict.items()]
     tbl = Table(t_rows, colWidths=[150, 373])
     tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (0, -1), colors.HexColor("#f8fafc"))] + grid))
-    story.append(tbl)
+    head.append(tbl)
 
-    story.append(Paragraph("2. Indicators of Compromise (IoCs)", st_sec))
+    head.append(Paragraph("2. Indicators of Compromise (IoCs)", st_sec))
     i_rows = [[Paragraph("<b>Indicator Type</b>", st_th), Paragraph("<b>Observable</b>", st_th), Paragraph("<b>Status</b>", st_th)]]
     i_rows += [[Paragraph(_x(a), st_td), Paragraph(_x(b), st_td_mono), Paragraph(_x(c), st_td)] for a, b, c in ioc_rows]
     itbl = Table(i_rows, colWidths=[125, 258, 140])
     itbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b"))] + grid))
-    story.append(itbl)
+    head.append(itbl)
 
     def code_box(text, max_lines=None):
         lines = text.splitlines()
-        if max_lines and len(lines) > max_lines:
-            lines = lines[:max_lines] + [f"... ({len(text.splitlines()) - max_lines} more lines in the evidence files)"]
+        if max_lines and len(lines) > max(max_lines, REPORT_KEEP_WHOLE):   # short blocks (commands, the log line) stay whole
+            lines = lines[:max_lines] + [f"... ({len(text.splitlines()) - max_lines} more lines in the hashed evidence files)"]
         box = Table([[Paragraph("<br/>".join(_x(l) for l in lines), st_code)]], colWidths=[523])
         box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 4)]))
         return box
 
-    for sec_title, blocks in sections_list:
-        story.append(Paragraph(_x(sec_title), st_sec))
-        for b_lbl, b_code in blocks:
-            if b_lbl:
-                story.append(Paragraph(_x(b_lbl), st_lbl))
-            if b_code:
-                story.extend([code_box(b_code, 14), Spacer(1, 4)])
-    next_sec = 4
-    if custody_box:
-        story.append(Paragraph(f"{next_sec}. Evidence Handling & Chain of Custody", st_sec))
-        story.append(code_box(custody_box))
+    def build_story(budget):
+        story = list(head)
+        for sec_title, blocks in sections_list:
+            story.append(Paragraph(_x(sec_title), st_sec))
+            for b_lbl, b_code in blocks:
+                if b_lbl:
+                    story.append(Paragraph(_x(b_lbl), st_lbl))
+                if b_code:
+                    story.extend([code_box(b_code, budget), Spacer(1, 3)])
+        next_sec = 4
+        if custody_box:
+            story.append(Paragraph(f"{next_sec}. Evidence Handling & Chain of Custody", st_sec))
+            story.append(code_box(custody_box))
+            next_sec += 1
+        story.append(Paragraph(f"{next_sec}. Report Integrity", st_sec))
+        story.append(code_box(report_integrity_steps(pdf_path)))
         next_sec += 1
+        story.append(Paragraph(f"{next_sec}. Sign-Off", st_sec))
+        sig = Table([
+            [Paragraph("<b>Lead Analyst</b>", st_th), Paragraph("<b>Peer Review</b>", st_th)],
+            [Paragraph(f"Examiner: {_x(getpass.getuser())} (Incident Responder / DFIR Lab)<br/>Signature: ____________________________", st_td),
+             Paragraph(f"Audit vault: {_x(vault_status or 'not checked')}<br/>Reviewer / Date (UTC): ___________________", st_td)],
+        ], colWidths=[261, 262])
+        sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8fafc")),
+                                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 3)]))
+        story.append(sig)
+        return story
 
-    story.append(Paragraph(f"{next_sec}. Report Integrity", st_sec))
-    story.append(code_box(report_integrity_steps(pdf_path)))
-    next_sec += 1
-
-    story.append(Paragraph(f"{next_sec}. Sign-Off", st_sec))
-    sig = Table([
-        [Paragraph("<b>Lead Analyst</b>", st_th), Paragraph("<b>Peer Review</b>", st_th)],
-        [Paragraph(f"Examiner: {_x(getpass.getuser())}<br/>Role: Incident Responder / DFIR Lab<br/><br/>Signature: ____________________________", st_td),
-         Paragraph(f"Audit vault: {_x(vault_status or 'not checked')}<br/><br/>Reviewer / Date (UTC): ___________________", st_td)],
-    ], colWidths=[261, 262])
-    sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8fafc")),
-                             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 3)]))
-    story.append(sig)
-    doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+    # One page: the type stays at its size; long evidence blocks are cut instead (the full text is in the hashed
+    # evidence files, and each cut block says how many lines it left out).
+    import io
+    for budget in REPORT_LINE_BUDGETS:
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=20, bottomMargin=38)
+        doc.build(build_story(budget), onFirstPage=draw_footer, onLaterPages=draw_footer)
+        if doc.page == 1:
+            break
+    with open(pdf_path, "wb") as f:
+        f.write(buf.getvalue())
     return pdf_path
 
 
@@ -1080,16 +1092,16 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
                    "Process memory was NOT dumped automatically; the manual procedure, with its hashing step, is listed below.")
         meta = dict(base_meta, **{"Acquisition timestamp": f"{now_loc} ({now_utc})"})
         secs = [("3. Collected Artifacts & Procedures", [
-            ("[DONE] Volatile state captured to the master folder:", f"{master}\n" + "\n".join(f"- {fn}" for fn in captured)),
-            ("SHA-256 at acquisition (ACQUISITION.sha256):", "\n".join(acq)),
+            ("[DONE] Captured and hashed at acquisition (ACQUISITION.sha256) in the master folder:", f"{master}\n" + "\n".join(acq)),
             ("Live sockets (ss -tunap), first lines:", "\n".join(captured["volatile_network_sockets.txt"].splitlines()[:6])),
             ("[MANUAL] Process memory acquisition (not performed by CyberShield):",
-             f"sudo cp -p /proc/<PID>/exe '{master}/binary.dump'\nsudo gcore -o '{master}/ram_memory' <PID>\n"
-             f"cd '{master}' && sudo sha256sum -- binary.dump ram_memory.<PID> | sudo tee -a ACQUISITION.sha256   # hash at once\n"
-             "Full-RAM acquisition requires a dedicated tool such as AVML or LiME (hash its output the same way)."),
+             f"M='{master}'\n"
+             'sudo cp -p /proc/<PID>/exe "$M/binary.dump" && sudo gcore -o "$M/ram_memory" <PID>\n'
+             'cd "$M" && sudo sha256sum -- binary.dump ram_memory.<PID> | sudo tee -a ACQUISITION.sha256   # hash at once\n'
+             "Full RAM: a dedicated tool such as AVML or LiME; hash its output the same way."),
         ])]
         return export_pdf_report(os.path.join(out_dir, f"VOLATILE-STATE-{ts_id}.pdf"), "VOLATILE STATE ACQUISITION REPORT (RFC 3227)",
-                                 summary, meta, ioc_table, secs, f"[{now_utc}] Artifacts stored in: {master}", tlp, status)
+                                 summary, meta, ioc_table, secs, "", tlp, status)
 
     if action == "custody":
         capture_volatile(master)
@@ -1132,6 +1144,9 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
                                  summary, meta, ioc_table, secs, cust, tlp, status)
 
     who_out, last_out = run_safe(["who"]), run_safe(["last", "-n", "5"])
+    for fn, content in (("incident_sessions_who.txt", who_out), ("incident_recent_logins_last.txt", last_out)):
+        _write_private(os.path.join(master, fn), content)
+    hash_acquisition(master, ["incident_recent_logins_last.txt", "incident_sessions_who.txt"])
     recommended = f"sudo cybershield --block {block_ip}" if block_ip else "Review the account; if the activity was not yours, change the password (passwd) and check sudoers."
     summary = (f"Alert '{alert_data.get('title', 'Security event')}' raised on '{host}' and triaged following NIST SP 800-61: "
                "indicators extracted from the log line and containment options listed.")
@@ -1143,7 +1158,8 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     secs = [("3. Analysis & Containment", [
         ("STEP 1 — Active sessions (who):", who_out.strip() or "No active TTY"),
         ("STEP 2 — Recent logins (last -n 5):", last_out.strip()),
-        ("STEP 3 — Recommended containment:", f"{recommended}\n\nRaw log line:\n{alert_data.get('details', '')}"),
+        ("STEP 3 — Recommended containment:", recommended),
+        ("Raw log line (the evidence that raised the alert):", alert_data.get("details", "") or "n/a"),
     ])]
     return export_pdf_report(os.path.join(out_dir, f"SECURITY-INCIDENT-{ts_id}.pdf"), "SECURITY INCIDENT REPORT (NIST SP 800-61)",
                              summary, meta, ioc_table, secs, "", tlp, status)

@@ -1,6 +1,7 @@
 """Security & behaviour tests for the Linux engine. Run with: python3 -m pytest -q tests/"""
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -465,7 +466,7 @@ def test_seal_refuses_a_report_changed_since_export(cfg, tmp_path, monkeypatch):
 def test_report_explains_how_to_verify_itself():
     steps = cs.report_integrity_steps("/x/Relatorios-SOC/SECURITY-INCIDENT-1.pdf")
     assert "R='SECURITY-INCIDENT-1.pdf'" in steps and 'sha256sum -c "$R.sha256"' in steps
-    assert '--verify-report "$R"' in steps and "cannot contain its own hash" in steps
+    assert '--verify-report "$R"' in steps and "cannot hold its own hash" in steps
 
 
 def test_volatile_capture_is_hashed_at_acquisition(cfg, tmp_path):
@@ -512,3 +513,27 @@ def test_ssh_brute_force_still_silent_until_threshold():
     line = "Dec  7 21:40:00 oem sshd[9]: Failed password for root from 203.0.113.7 port 2222 ssh2"
     assert _daemon_alerts([line] * 4) == []
     assert _daemon_alerts([line] * 5) == ["cs-lin-003"]
+
+
+def _pdf_pages(path):
+    with open(path, "rb") as f:
+        return len(re.findall(rb"/Type /Page[^s]", f.read()))
+
+
+@pytest.mark.parametrize("action", ["incident", "volatile", "custody"])
+def test_reports_fit_on_one_page_even_with_long_evidence(action, cfg, tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    long_out = "\n".join(f"tcp   ESTAB  0  0  192.168.88.249:{40000 + i}  142.250.{i % 255}.{i % 200}:443  "
+                         f"users:((\"firefox\",pid={3000 + i},fd={i}))" for i in range(400))
+    monkeypatch.setattr(cs, "run_safe", lambda cmd, *a, **k: long_out)
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    alert = dict(cs.DEMO_ALERT, timestamp="2026-12-07T21:00:00Z",
+                 details=("Dec  7 21:30:01 a-very-long-hostname-for-the-lab sudo: pam_unix(sudo:auth): authentication failure; "
+                          "logname=mint uid=1000 euid=0 tty=/dev/pts/1 ruser=mint rhost=203.0.113.250 user=administrator-account " * 3)[:240])
+    base = tmp_path / ("evidence-folder-with-a-rather-long-name-" * 2)
+    path = cs.execute_forensic_action(action, alert, cfg, base_dir=str(base))
+    assert path.endswith(".pdf") and _pdf_pages(path) == 1
+    if action == "incident":                                     # the cut lines exist, hashed, in the evidence folder
+        master = next(base.glob("CASE-*")) / "01_IMMUTABLE_MASTER"
+        assert (master / "incident_sessions_who.txt").read_text() == long_out
+        assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0

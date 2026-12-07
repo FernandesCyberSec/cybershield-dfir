@@ -4,6 +4,14 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.8.1] - 2026-12-07
+### Changed
+- **Linux PDF reports fit on one page**, asked for by the author. The type size is unchanged (it was already small); instead:
+  - repeated text was cut: the volatile report lists each file once (in its hash line) and writes the memory-dump commands with a `M=` folder variable; the integrity box went from 7 to 4 lines; the sign-off is shorter; the volatile report no longer repeats the master path in a custody box;
+  - long evidence blocks (`who`, `last`, sockets) keep 14 lines and, only if the page still overflows, 8, 5, 3 or 1, each saying how many lines it left out. Blocks of up to 6 lines (the containment command, the raw log line) are never cut.
+- The incident report now saves the `who` and `last` output it shows as evidence files (`incident_sessions_who.txt`, `incident_recent_logins_last.txt`), hashed at acquisition, so the lines a report leaves out still exist and are protected.
+- Test: the three reports stay on one page with 400-line command outputs, long paths and a long log line.
+
 ## [4.8.0] - 2026-12-03
 ### Added
 - **MITRE ATT&CK coverage**, asked for by the author:
