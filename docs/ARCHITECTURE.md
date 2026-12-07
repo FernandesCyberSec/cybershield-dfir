@@ -1,4 +1,4 @@
-# CyberShield DFIR v4.9 — Architecture & Threat Model
+# CyberShield DFIR v4.10 — Architecture & Threat Model
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 

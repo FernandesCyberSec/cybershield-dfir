@@ -18,4 +18,3 @@ For educational feedback or bug reports, please open an Issue on this GitHub rep
 
 ## Aviso legal (PT)
 O **CyberShield DFIR** é um projeto de código aberto para fins **educativos, de autoaprendizagem e de laboratório**, distribuído sob a Licença MIT, **sem garantias** e **sem responsabilidade do autor** pelo seu uso, pelos relatórios que produz ou por quaisquer danos, perda de dados ou decisões neles baseadas. Os relatórios documentam um processo e não constituem prova legal certificada. Não há telemetria: tudo corre localmente.
-

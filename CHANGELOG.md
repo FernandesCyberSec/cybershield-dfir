@@ -4,6 +4,21 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.10.0] - 2026-12-07
+### Added
+- **Alert lifecycle and cases** (from the professional review): new → acknowledged → closed with a verdict (true positive, false positive, benign) → reopened.
+  - `sudo cybershield --ack | --close --verdict tp|fp|benign | --reopen <number or digest prefix> [--note "..."]`; *Acknowledge* and *Close case…* in the console (through `pkexec`).
+  - Every action is a chained entry in the audit vault (who, when, verdict, note): the history of a case cannot be rewritten. `cybershield-triage.jsonl` is the group-readable index.
+  - `--cases`: alerts grouped into incidents (same host and subject, gaps under 30 minutes) with their state.
+  - `--metrics`: per rule and in total, false-positive rate, MTTA and MTTR (median), SLA breaches against each rule's SLA.
+  - `--list` shows each alert's state and which threshold fills the queue; `--list --all` lists every detection from the SIEM export, also below the threshold (pending since 4.6.2).
+- Wazuh rule 100202 also covers triage records. Triage records carry **no `rule_id`** in the SIEM export: a design caught before release, since with it, closing an alert would have re-triggered its rule in Wazuh.
+- 6 tests: the full lifecycle in the vault, invalid references and root, incident grouping, metrics (FP rate, MTTA, MTTR, SLA), CLI output.
+
+### Changed
+- The console's window button is *Exit* / *Sair*, so it is not confused with *Close case…*.
+- A digest prefix made only of digits is no longer read as a list number.
+
 ## [4.9.2] - 2026-12-07
 ### Fixed
 - **The educational / MIT / no-warranty notice was missing from the 4.9 reports.** The 4.8 footer carried it; the new layout dropped it, so a report that looks like an expert report said nowhere that it comes from an educational tool. Found in the professional review requested by the author. Every page now ends with "Educational tool · MIT License · provided as is, without warranty · the author accepts no liability" (in PT for PT reports); the document-control table states the nature of the tool; annex J has the full legal notice; the text report too.

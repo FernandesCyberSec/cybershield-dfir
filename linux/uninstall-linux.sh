@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.9 — Uninstaller (Linux)
+# CyberShield DFIR v4.10 — Uninstaller (Linux)
 # License: MIT | Educational & lab use only
 # Keeps the audit vault (log + HMAC key) unless you explicitly choose to delete it.
 set -euo pipefail
@@ -11,7 +11,7 @@ fi
 VAULT_DIR=/var/lib/cybershield-vault
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.9 — Uninstaller (Linux)"
+echo "  CyberShield DFIR v4.10 — Uninstaller (Linux)"
 echo "=================================================================="
 read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 [ "${ACK^^}" = "YES" ] || exit 1
