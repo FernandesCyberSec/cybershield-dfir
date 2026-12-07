@@ -63,6 +63,7 @@ cybershield-dfir/
 ├── tools/sigma_compile.py     # Sigma → engine JSON compiler (refuses unsupported Sigma features)
 ├── tools/wazuh_rules.py       # engine JSON → Wazuh rules
 ├── tools/attack_layer.py      # engine JSON + validation evidence → ATT&CK Navigator layer and coverage picture
+├── tools/build_linux_installer.sh  # single-file Linux installer (dist/*.run)
 ├── emulation/                 # Atomic Red Team plan, harness (run_emulation.py) and results
 ├── integrations/wazuh/        # Wazuh rules (generated), agent config, wazuh-logtest validation, guide
 ├── integrations/attack/       # ATT&CK Navigator layer (generated)
@@ -85,6 +86,15 @@ sha256sum -c SHA256SUMS.txt
 sudo bash linux/install-linux.sh          # or: --yes --lang PT --profile PROD --net-dir /mnt/nas/cs
 ```
 Optional: `sudo apt install python3-tk python3-reportlab` for the console and PDF reports.
+
+**Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` and its `.sha256` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page, then:
+```bash
+sha256sum -c cybershield-dfir-linux-4.8.0.run.sha256      # the file you downloaded is the one that was published
+bash cybershield-dfir-linux-4.8.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.8.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.8.0.run --uninstall     # remove (asks before deleting the vault)
+```
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.8.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte) and by CI on every push.
 
 Daily use:
 ```bash

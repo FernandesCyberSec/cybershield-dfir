@@ -10,6 +10,10 @@ All notable changes to **CyberShield DFIR** are documented here.
   - `tools/attack_layer.py` generates an **ATT&CK Navigator layer** (`integrations/attack/cybershield_layer.json`) and a coverage picture for the README (`docs/attack-coverage.svg`) from the compiled rules, the labelled samples and the emulation results; the CI fails if either drifts from the rules;
   - cells are coloured by **validation level**, not by mere mapping: green = detected when the attack was emulated, amber = proven on labelled real log lines, grey = rule without evidence; each cell shows the level per platform (T1136.001: Linux emulated, Windows samples), so a green cell does not hide an unvalidated platform;
   - `cybershield --coverage` (Windows: `-Coverage`) prints the same coverage in the terminal; the installers copy the layer next to the rules.
+- **Single-file Linux installer**, asked for by the author: `tools/build_linux_installer.sh` builds `dist/cybershield-dfir-linux-<version>.run`, a bash script followed by the engine, installer, uninstaller, rules, ATT&CK layer and LICENSE as a compressed archive.
+  - It checks the archive's SHA-256 and every unpacked file before running anything, then runs the normal installer, so every `install-linux.sh` option works (`--uninstall`, `--check`, `--extract DIR`, `--installer-help` too).
+  - Reproducible (sorted entries, commit time, `gzip -n`): the same commit gives the same file; CI builds it on every push and publishes it as the `linux-installer` artifact with its `.sha256`.
+  - 5 tests: self-check, extracted files equal the repository, tampered payload refused, reproducible build, help without root.
 - 8 tests for the layer: up to date, every rule technique and tactic present, unique entries, colours follow the evidence, a new rule without evidence is grey, a rule without a tactic tag is refused, the SVG shows every tactic and its gaps, the CLI reads validation from the layer.
 
 ### Fixed

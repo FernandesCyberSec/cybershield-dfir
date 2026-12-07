@@ -31,6 +31,14 @@ jobs:
           python -m pyflakes linux/ tests/ tools/ emulation/ integrations/
       - name: Run tests
         run: python -m pytest -q tests/
+      - name: Build the single-file Linux installer
+        run: |
+          bash tools/build_linux_installer.sh dist
+          bash dist/cybershield-dfir-linux-*.run --check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-installer
+          path: dist/cybershield-dfir-linux-*
 
   sigma:
     runs-on: ubuntu-latest
