@@ -1,0 +1,50 @@
+title: Account Files Modified Outside the Account Tools
+id: 1783b399-e52f-4494-9d40-2095eb0aada0
+status: experimental
+description: "/etc/passwd, /etc/shadow, /etc/group or /etc/gshadow was written by a program other than the account tools (useradd, usermod, passwd, ...): a direct edit to add a user, a UID 0 or a password hash. Needs auditd with CyberShield's audit rules (key cs_identity)."
+references:
+    - https://attack.mitre.org/techniques/T1098/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1098
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SYSCALL'
+    selection_key:
+        - 'key="cs_identity"'
+    filter_tools:
+        - 'exe="/usr/sbin/useradd"'
+        - 'exe="/usr/sbin/usermod"'
+        - 'exe="/usr/sbin/userdel"'
+        - 'exe="/usr/sbin/groupadd"'
+        - 'exe="/usr/sbin/groupmod"'
+        - 'exe="/usr/sbin/groupdel"'
+        - 'exe="/usr/bin/passwd"'
+        - 'exe="/usr/sbin/chpasswd"'
+        - 'exe="/usr/bin/chsh"'
+        - 'exe="/usr/bin/chfn"'
+        - 'exe="/usr/bin/gpasswd"'
+        - 'exe="/usr/sbin/newusers"'
+        - 'exe="/usr/bin/systemd-sysusers"'
+        - 'exe="/usr/bin/dpkg"'
+    condition: selection_type and selection_key and not filter_tools
+falsepositives:
+    - An administrator using vipw/vigr or an editor on purpose
+level: high
+cybershield:
+    id: cs-lin-017
+    cvss: 8.1
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1098 Account Manipulation'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: auditd (key cs_identity)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Diff the file with its backup (/etc/passwd-, /etc/shadow-) to see exactly what changed."

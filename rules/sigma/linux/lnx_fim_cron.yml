@@ -1,0 +1,42 @@
+title: Cron Job Created or Modified
+id: 9e431fca-3164-4823-b520-8b430ebf0bef
+status: experimental
+description: "A crontab or a file in /etc/cron.* was created or changed outside a package installation (CyberShield file integrity monitoring)."
+references:
+    - https://attack.mitre.org/techniques/T1053/003/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.execution
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1053.003
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=cron'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    filter_pkg:
+        - 'context=package-manager'
+    condition: selection_fim and selection_cat and selection_event and not filter_pkg
+falsepositives:
+    - A user editing their own crontab (crontab -e)
+    - Package installation or upgrade (lines marked context=package-manager are excluded)
+level: high
+cybershield:
+    id: cs-lin-014
+    cvss: 7.2
+    sla: 1 h
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0003 Persistence
+    mitre: 'T1053.003 Scheduled Task/Job: Cron'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield FIM (cron)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Read the new entry: a download-and-execute command or a script in /tmp is persistence."

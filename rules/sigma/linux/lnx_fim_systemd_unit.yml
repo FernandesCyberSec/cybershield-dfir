@@ -1,0 +1,41 @@
+title: Systemd Unit Created, Modified or Enabled
+id: 777b4763-af96-46da-8cb6-925d0cfc4c4c
+status: experimental
+description: "A unit file or an enable link under /etc/systemd/system was created or changed outside a package installation (CyberShield file integrity monitoring)."
+references:
+    - https://attack.mitre.org/techniques/T1543/002/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1543.002
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=systemd'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    filter_pkg:
+        - 'context=package-manager'
+    condition: selection_fim and selection_cat and selection_event and not filter_pkg
+falsepositives:
+    - An administrator enabling a service (systemctl enable)
+    - Package installation or upgrade (lines marked context=package-manager are excluded)
+level: high
+cybershield:
+    id: cs-lin-015
+    cvss: 7.5
+    sla: 30 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1543.002 Create or Modify System Process: Systemd Service'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield FIM (systemd)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Check ExecStart= of the unit: a binary outside /usr or a shell one-liner is persistence."

@@ -1,0 +1,41 @@
+title: Audit or Logging Service Stopped
+id: d446c561-e1a8-4ffd-932f-2ffe223bfe3d
+status: experimental
+description: "auditd, rsyslog, systemd-journald or CyberShield itself was stopped, as recorded by the audit system (SERVICE_STOP / DAEMON_END). Ignored while the system is shutting down."
+references:
+    - https://attack.mitre.org/techniques/T1685/004/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.defense-impairment
+    - attack.t1685.004
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_stop:
+        - 'type=SERVICE_STOP'
+        - 'type=DAEMON_END'
+    selection_unit:
+        - 'unit=auditd '
+        - 'unit=rsyslog '
+        - 'unit=systemd-journald '
+        - 'unit=cybershield-dfir '
+        - 'type=DAEMON_END'
+    condition: selection_stop and selection_unit
+falsepositives:
+    - Administrators restarting a logging service during maintenance
+    - Package upgrades restarting the service
+level: high
+cybershield:
+    id: cs-lin-018
+    cvss: 8.2
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: 'T1685.004 Disable or Modify Tools: Disable or Modify Linux Audit System Log'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: auditd (SERVICE_STOP / DAEMON_END)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Check that the service is running again and look for gaps in the logs around this time."
+    skip_during_shutdown: true

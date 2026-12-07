@@ -1,0 +1,39 @@
+title: System Log Deleted or Truncated
+id: 86a01aa6-4d93-4203-aec9-78a3265be8dd
+status: experimental
+description: "A file under /var/log was deleted, renamed or truncated by a program other than logrotate or journald. Needs auditd with CyberShield's audit rules (key cs_logwipe)."
+references:
+    - https://attack.mitre.org/techniques/T1685/006/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.defense-impairment
+    - attack.t1685.006
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SYSCALL'
+    selection_key:
+        - 'key="cs_logwipe"'
+    filter_rotation:
+        - 'exe="/usr/sbin/logrotate"'
+        - 'exe="/usr/lib/systemd/systemd-journald"'
+        - 'exe="/usr/bin/dpkg"'
+    condition: selection_type and selection_key and not filter_rotation
+falsepositives:
+    - Administrators cleaning old logs by hand
+    - Applications rotating their own logs
+level: high
+cybershield:
+    id: cs-lin-019
+    cvss: 8.6
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: 'T1685.006 Disable or Modify Tools: Clear Linux or Mac System Logs'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: auditd (key cs_logwipe)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log."

@@ -1,15 +1,12 @@
 title: Suricata Priority 3 Event or Protocol Anomaly
 id: b700fe50-f0df-41d0-8660-444bb09792aa
 status: test
-description: Suricata alert with Priority 3, which includes the engine events (SURICATA STREAM, decoder and protocol anomalies such as excessive retransmissions). Usually network quality, not an attack; recorded for context.
+description: "Suricata alert with Priority 3, which includes the engine events (SURICATA STREAM, decoder and protocol anomalies such as excessive retransmissions). Usually network quality or normal applications (WebRTC/STUN, P2P discovery), not an attack: recorded for context and mapped to no ATT&CK technique."
 references:
     - https://docs.suricata.io/en/latest/output/eve/index.html
     - https://docs.suricata.io/en/latest/configuration/suricata-yaml.html#classification-config
 author: Joao Fernandes
 date: 2026-12-03
-tags:
-    - attack.reconnaissance
-    - attack.t1595
 logsource:
     product: suricata
     service: fast_log
@@ -26,8 +23,8 @@ cybershield:
     cvss: 3.1
     sla: 24 h (Low)
     vector: CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N
-    tactic: TA0043 Reconnaissance
-    mitre: T1595 Active Scanning
+    tactic: '-'
+    mitre: '-'
     cwe: CWE-284 (Improper Access Control)
     sensor: Suricata IDS/IPS
     compliance: ISO/IEC 27001 A.8.16 (Monitoring activities)

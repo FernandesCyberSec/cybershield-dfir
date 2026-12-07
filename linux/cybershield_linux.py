@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.10 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.11 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.10.0"
+__version__ = "4.11.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -580,6 +580,138 @@ def maintain_mirror(cfg, present_at_start):
     return copied
 
 
+# --------------------------------------------------------------------------- file integrity monitoring (FIM)
+#
+# The daemon hashes a small set of persistence and anti-forensics locations every minute and writes one line per change
+# to /var/log/cybershield/fim.log; Sigma rules (logsource linux/cybershield_fim) turn those lines into alerts, so FIM
+# goes through the same rules, corpus, Wazuh and ATT&CK pipeline as every other source.
+
+FIM_LOG = "/var/log/cybershield/fim.log"
+FIM_INTERVAL_SEC = 60
+FIM_TARGETS = (  # (category, glob patterns)
+    ("ssh_keys", ("/root/.ssh/authorized_keys", "/root/.ssh/authorized_keys2", "/home/*/.ssh/authorized_keys",
+                  "/home/*/.ssh/authorized_keys2")),
+    ("cron", ("/etc/crontab", "/etc/cron.d/*", "/etc/cron.hourly/*", "/etc/cron.daily/*", "/etc/cron.weekly/*",
+              "/etc/cron.monthly/*", "/var/spool/cron/crontabs/*")),
+    ("systemd", ("/etc/systemd/system/*.service", "/etc/systemd/system/*.timer", "/etc/systemd/system/*.socket",
+                 "/etc/systemd/system/*.wants/*", "/etc/systemd/system/*.d/*.conf")),
+    ("preload", ("/etc/ld.so.preload",)),
+    ("history", ("/root/.bash_history", "/root/.zsh_history", "/home/*/.bash_history", "/home/*/.zsh_history")),
+)
+PACKAGE_LOGS = ("/var/log/dpkg.log", "/var/log/apt/history.log")
+PACKAGE_WINDOW_SEC = 180
+
+
+def fim_snapshot(targets=FIM_TARGETS):
+    """{path: {"category", "sha256", "size", "owner", "link"}} for every file matching the targets (symlinks by target)."""
+    import glob as _glob
+    snap = {}
+    for category, patterns in targets:
+        for pattern in patterns:
+            for path in sorted(_glob.glob(pattern)):
+                try:
+                    st = os.lstat(path)
+                    if os.path.islink(path):
+                        link = os.readlink(path)
+                        snap[path] = {"category": category, "sha256": hashlib.sha256(link.encode()).hexdigest(), "size": 0,
+                                      "owner": st.st_uid, "link": link}
+                    elif os.path.isfile(path):
+                        snap[path] = {"category": category, "sha256": sha256_file(path), "size": st.st_size, "owner": st.st_uid, "link": ""}
+                except OSError:
+                    continue
+    return snap
+
+
+def package_manager_active(now=None, logs=PACKAGE_LOGS):
+    """True if dpkg/apt wrote their log in the last few minutes: changes then come from a package, not from a person."""
+    now = now or time.time()
+    for p in logs:
+        try:
+            if now - os.path.getmtime(p) <= PACKAGE_WINDOW_SEC:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _owner_name(uid):
+    try:
+        import pwd
+        return pwd.getpwuid(uid).pw_name
+    except (KeyError, ImportError):
+        return str(uid)
+
+
+def fim_diff(old, new, package_context=False):
+    """Change lines between two snapshots. History files only report shrinking or deletion (growth is normal)."""
+    host = sanitize_field(os.uname().nodename, 64)
+    ctx = "package-manager" if package_context else "interactive"
+    lines = []
+    for path in sorted(set(old) | set(new)):
+        a, b = old.get(path), new.get(path)
+        cat = (b or a)["category"]
+        if a and not b:
+            event = "DELETED"
+        elif b and not a:
+            event = "CREATED"
+        elif a["sha256"] != b["sha256"]:
+            event = "TRUNCATED" if cat == "history" and b["size"] < a["size"] else "MODIFIED"
+        else:
+            continue
+        if cat == "history" and event not in ("TRUNCATED", "DELETED"):
+            continue
+        sizes = f"{a['size'] if a else '-'}->{b['size'] if b else '-'}"
+        hashes = f"{a['sha256'][:12] if a else '-'}->{b['sha256'][:12] if b else '-'}"
+        owner = _owner_name((b or a)["owner"])
+        link = f" link={b['link']}" if b and b.get("link") else ""
+        lines.append(f"{iso_utc()} {host} cybershield-fim: {event} category={cat} path={sanitize_field(path, 200)} size={sizes} "
+                     f"sha256={hashes} owner={owner}{link} context={ctx}")
+    return lines
+
+
+class FileIntegrityMonitor:
+    """Keeps the baseline in the vault folder (root-only) and appends change lines to the FIM log."""
+
+    def __init__(self, cfg, log_path=FIM_LOG, targets=FIM_TARGETS):
+        self.cfg, self.log_path, self.targets = cfg, log_path, targets
+        self.baseline_path = os.path.join(vault_paths(cfg)["dir"], "fim-baseline.json")
+        self.last = 0.0
+
+    def _load(self):
+        try:
+            with open(self.baseline_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def _save(self, snap):
+        tmp = self.baseline_path + ".tmp"
+        _write_private(tmp, json.dumps(snap))
+        os.replace(tmp, self.baseline_path)
+
+    def scan(self, force=False):
+        """Returns the change lines written (empty on the first run, which only records the baseline)."""
+        if not force and time.monotonic() - self.last < FIM_INTERVAL_SEC:
+            return []
+        self.last = time.monotonic()
+        new = fim_snapshot(self.targets)
+        old = self._load()
+        os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
+        if old is None:
+            lines = [f"{iso_utc()} {sanitize_field(os.uname().nodename, 64)} cybershield-fim: BASELINE files={len(new)}"]
+        else:
+            lines = fim_diff(old, new, package_manager_active())
+        if lines:
+            _append_private(self.log_path, "\n".join(lines) + "\n")
+        self._save(new)
+        return [] if old is None else lines
+
+
+def system_shutting_down():
+    state = run_safe(["systemctl", "is-system-running"]).strip()
+    return state == "stopping"
+
+
 def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     cfg = cfg or load_config()
     mp = mirror_path(cfg)
@@ -588,10 +720,16 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     rules = load_sigma_rules("linux")
     follower = LogFollower(watch_paths(rules, cfg), from_end=True)
     correlator = AlertCorrelator()
+    fim = FileIntegrityMonitor(cfg)
     last_reload = time.monotonic()
-    print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}", flush=True)
+    print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
+          f"file integrity monitoring every {FIM_INTERVAL_SEC}s", flush=True)
     while True:
         try:
+            try:
+                fim.scan()
+            except OSError as e:
+                warn(f"file integrity monitoring: {e}")
             if time.monotonic() - last_reload >= reload_sec:
                 cfg, rules = load_config(), load_sigma_rules("linux")
                 for p in watch_paths(rules, cfg):
@@ -601,6 +739,8 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
             for source, line in follower.poll():
                 for al in evaluate_sigma_alerts(line, rules, source):
                     al = correlator.submit(al)
+                    if al and al.get("skip_during_shutdown") and system_shutting_down():
+                        continue                                 # every service stops when the machine shuts down
                     if al:
                         al["source"] = source
                         process_alert(cfg, al)
@@ -1731,9 +1871,30 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
 
 # --------------------------------------------------------------------------- triage console (GUI)
 
+def inspection_commands(alert_data):
+    """Read-only commands to inspect what a FIM or auditd rule saw (v4.11), or None for the other rules."""
+    rid = alert_data.get("id", "")
+    text = " ".join(str(alert_data.get(k, "")) for k in ("details", "line"))
+    m = re.search(r" path=(\S+)", text)
+    path = shlex.quote(m.group(1)) if m else None
+    shown = (f"sudo ls -la {path}; sudo sha256sum {path}; sudo cat {path}" if path else None)
+    table = {
+        "cs-lin-013": (shown or "sudo ls -la /root/.ssh /home/*/.ssh") + "\nsudo grep -n '' /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys",
+        "cs-lin-014": (shown or "sudo ls -la /etc/cron.d /var/spool/cron/crontabs") + "\nsudo crontab -l; ls -la /etc/cron.d",
+        "cs-lin-015": (shown or "ls -la /etc/systemd/system") + "\nsystemctl list-unit-files --state=enabled --no-pager | head -40",
+        "cs-lin-016": "sudo cat /etc/ld.so.preload; sudo ls -la /etc/ld.so.preload\nsudo sha256sum $(sudo cat /etc/ld.so.preload)   # libraries it loads into every program",
+        "cs-lin-017": "sudo ausearch -k cs_identity -i --start recent | tail -40\nsudo pwck -r; sudo grpck -r",
+        "cs-lin-018": "systemctl status rsyslog systemd-journald auditd cybershield-dfir --no-pager | grep -E '●|Active'\nsudo ausearch -m SERVICE_STOP,DAEMON_END -i --start recent | tail -20",
+        "cs-lin-019": "sudo ausearch -k cs_logwipe -i --start recent | tail -40\nsudo ls -la --time-style=full-iso /var/log | head -40",
+        "cs-lin-020": (shown or "ls -la ~/.bash_history") + "\nsudo ausearch -f .bash_history -i --start today 2>/dev/null | tail -20",
+        "cs-lin-021": "sudo auditctl -s; sudo auditctl -l\nsudo ausearch -m CONFIG_CHANGE -i --start recent | tail -20",
+    }
+    return table.get(rid)
+
+
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.10 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.11 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -1741,6 +1902,7 @@ UI = {
         "s1": "STEP 1 (Who is logged in):", "s2": "STEP 2 (Recent logins):",
         "s3_ip": "STEP 3 (Block the source IP — prepended so it beats existing allow rules):",
         "s3_local": "STEP 3 (If this was not you, change the password and review sudoers):",
+        "s3_inspect": "STEP 3 (Inspect the change before removing anything — read-only):",
         "v1": "STEP 1 (Volatile network, process and session state):",
         "v2": "STEP 2 (Manual — copy a suspicious process binary):",
         "v3": "STEP 3 (Manual — dump one process's memory without stopping it):",
@@ -1758,7 +1920,7 @@ UI = {
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
-        "title": "CyberShield DFIR v4.10 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.11 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -1766,6 +1928,7 @@ UI = {
         "s1": "PASSO 1 (Quem tem sessão iniciada):", "s2": "PASSO 2 (Sessões recentes):",
         "s3_ip": "PASSO 3 (Bloquear o IP de origem — inserido antes das regras allow existentes):",
         "s3_local": "PASSO 3 (Se não foi você, altere a palavra-passe e reveja o sudoers):",
+        "s3_inspect": "PASSO 3 (Inspecionar a alteração antes de remover o que quer que seja — só leitura):",
         "v1": "PASSO 1 (Estado volátil de rede, processos e sessões):",
         "v2": "PASSO 2 (Manual — copiar o binário de um processo suspeito):",
         "v3": "PASSO 3 (Manual — dump da memória de um processo sem o terminar):",
@@ -2109,7 +2272,7 @@ def coverage_report(rules=None, layer_paths=None):
     for r in rules:
         m = re.match(r"^(T\d{4}(?:\.\d{3})?)\s+(.*)$", str(r.get("mitre", "")))
         if not m:
-            continue
+            continue                                          # context rules (mitre "-") map to no technique
         tactics = [t.split(".", 1)[1] for t in r.get("tags", []) if t.startswith("attack.") and not re.match(r"attack\.t\d", t)]
         for tac in tactics or ["-"]:
             row = rows.setdefault((tac, m.group(1)), {"name": m.group(2), "rules": []})
@@ -2238,6 +2401,8 @@ def launch_triage_gui(alert_data, cfg=None):
     code_step(tabs[0], t["s2"], "last -n 5")
     if block_ip:
         code_step(tabs[0], t["s3_ip"], f"sudo ufw prepend deny from {block_ip} to any")
+    elif inspection_commands(alert_data):
+        code_step(tabs[0], t["s3_inspect"], inspection_commands(alert_data))
     else:
         code_step(tabs[0], t["s3_local"], "passwd\nsudo visudo -c && sudo grep -rv '^#' /etc/sudoers.d/")
     tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", 8), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))

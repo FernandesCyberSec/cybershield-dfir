@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.10 — Linux installer
+# CyberShield DFIR v4.11 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -67,7 +67,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.10 — Installer (Linux)"
+echo "  CyberShield DFIR v4.11 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -221,15 +221,31 @@ EOF_DESKTOP
 fi
 
 # --- service: detection only, no GUI; sandboxed --------------------------------
-RW_PATHS="$VAULT_DIR"
+RW_PATHS="$VAULT_DIR /var/log/cybershield"
 CAPS="CAP_DAC_READ_SEARCH"
 if [ -n "$NET_DIR" ]; then
     RW_PATHS="$RW_PATHS -$NET_DIR"
     CAPS="$CAPS CAP_DAC_OVERRIDE"   # network shares are often not owned by root
 fi
+# File integrity monitoring log (written by the daemon, readable by the 'cybershield' group).
+install -d -o root -g "$GROUP" -m 0750 /var/log/cybershield
+
+# auditd rules for cs-lin-017/018/019/021 (loaded before the daemon starts, so loading them raises no alert).
+AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"
+if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_RULES_SRC" ]; then
+    install -o root -g root -m 0640 "$AUDIT_RULES_SRC" /etc/audit/rules.d/cybershield.rules
+    if augenrules --load >/dev/null 2>&1; then
+        echo "[OK] auditd rules loaded (account files, log deletion)."
+    else
+        echo "[WARN] auditd rules installed but not loaded; run: sudo augenrules --load"
+    fi
+else
+    echo "[INFO] auditd is not installed: rules cs-lin-017/018/019/021 stay inactive (sudo apt install auditd, then reinstall)."
+fi
+
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.10 detection daemon (educational)
+Description=CyberShield DFIR v4.11 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -239,7 +255,7 @@ Restart=on-failure
 RestartSec=5
 UMask=0027
 ProtectSystem=strict
-ProtectHome=yes
+ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
@@ -272,7 +288,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.10 installed.
+[OK] CyberShield DFIR v4.11 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

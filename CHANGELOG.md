@@ -4,6 +4,25 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.11.0] - 2026-12-07
+### Added
+- **File integrity monitoring** built into the daemon (no extra software): `authorized_keys`, cron, systemd units and enable links, `/etc/ld.so.preload`, shell histories, every 60 s; baseline in the vault folder (root only); one line per change in `/var/log/cybershield/fim.log`; changes during `dpkg`/`apt` marked `context=package-manager`.
+- **auditd** support: `linux/audit/cybershield.rules` (account files, deletion/truncation under `/var/log`), installed and loaded by the installer when auditd is present, removed by the uninstaller.
+- **9 rules** (persistence, stealth and defense impairment, the empty columns of the matrix), mapped on the official ATT&CK 20.1 data:
+  - FIM: `cs-lin-013` SSH authorized keys (T1098.004), `cs-lin-014` cron (T1053.003), `cs-lin-015` systemd unit (T1543.002), `cs-lin-016` ld.so.preload (T1574.006, critical), `cs-lin-020` shell history cleared (T1070.003);
+  - auditd: `cs-lin-017` account files edited outside the account tools (T1098), `cs-lin-018` audit/logging service or CyberShield stopped (T1685.004, ignored during shutdown), `cs-lin-019` system log deleted/truncated (T1685.006), `cs-lin-021` audit rules removed or auditing off (T1685.004).
+- ATT&CK coverage: 17 techniques (was 9). Wazuh rules 100227–100235; Wazuh's older ATT&CK database gets the pre-v19 ids T1562.012 and T1070.002 (from MITRE's revoked-by data).
+- Triage console: for FIM and auditd alerts, step 3 shows read-only commands to inspect the change (the file, its hash, the audit events) instead of the generic password/sudoers advice.
+- 27 labelled samples (positive and negative, auditd raw and enriched formats), 6 FIM tests.
+
+### Changed
+- `cs-lin-010` (Suricata priority 3) is mapped to **no technique**: STUN, P2P discovery and protocol anomalies are not "Active Scanning" (pending since 4.6.2). Rules can now be context-only (`mitre: '-'`).
+- `cs-lin-007` no longer fires on read-only commands (`sudo ls|stat|head|tail|grep|sha256sum /etc/sudoers`), found by the author.
+- The service reads home folders read-only (`ProtectHome=read-only`, was `yes`), which FIM needs; it still writes only to the vault and `/var/log/cybershield`.
+
+### Not verified here
+- The auditd rules and the auditd log formats are written from the auditd documentation and real-format samples; the assistant's sandbox has no kernel audit. Test them on the machine (README, test plan).
+
 ## [4.10.0] - 2026-12-07
 ### Added
 - **Alert lifecycle and cases** (from the professional review): new → acknowledged → closed with a verdict (true positive, false positive, benign) → reopened.

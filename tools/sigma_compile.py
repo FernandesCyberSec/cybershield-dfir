@@ -5,7 +5,7 @@ Compile CyberShield's Sigma rules (rules/sigma/**/*.yml) into the JSON the engin
 The source of truth is standard Sigma (validated in CI with `sigma check` and converted to Splunk / ES|QL).
 The engines evaluate a subset of Sigma; anything outside it is a compile error, so a rule is never silently weakened:
 
-  * logsources: linux/auth, suricata/fast_log, windows/security
+  * logsources: linux/auth, linux/auditd, linux/cybershield_fim, suricata/fast_log, windows/security
   * keyword identifiers (list of strings, OR within the list), case-insensitive substring match
   * Windows field identifiers: EventID (one value) plus fields with no modifier, |contains, |startswith, |endswith
   * conditions: identifiers joined by 'and', each optionally negated, plus 'not 1 of prefix*'
@@ -36,14 +36,16 @@ OUTPUT = os.path.join(ROOT, "rules", "sigma_rules.json")
 LOGSOURCES = {
     ("linux", "auth"): ("linux", "/var/log/auth.log"),
     ("suricata", "fast_log"): ("linux", "/var/log/suricata/fast.log"),
+    ("linux", "auditd"): ("linux", "/var/log/audit/audit.log"),
+    ("linux", "cybershield_fim"): ("linux", "/var/log/cybershield/fim.log"),     # written by the engine's file integrity monitor
     ("windows", "security"): ("windows", None),
 }
 FIELD_OPS = {None: "equals", "contains": "contains", "startswith": "startswith", "endswith": "endswith"}
 GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName": "user", "User": "user", "user": "user"}
-METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note"]
+METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "note", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
+             "sensor", "compliance", "note", "skip_during_shutdown", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
 
 
 class CompileError(Exception):

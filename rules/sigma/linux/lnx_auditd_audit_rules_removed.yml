@@ -1,0 +1,37 @@
+title: Audit Rules Removed or Auditing Disabled
+id: 53ddc826-10f5-4f05-b78a-7e669bf6689f
+status: experimental
+description: "Audit rules were deleted (op=remove_rule) or auditing was switched off (audit_enabled=0) by a logged-in user. Rule loads at boot (auid unset) are ignored."
+references:
+    - https://attack.mitre.org/techniques/T1685/004/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.defense-impairment
+    - attack.t1685.004
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=CONFIG_CHANGE'
+    selection_change:
+        - 'op=remove_rule'
+        - 'audit_enabled=0'
+    filter_boot:
+        - 'auid=4294967295'
+    condition: selection_type and selection_change and not filter_boot
+falsepositives:
+    - An administrator reloading the audit rules (augenrules --load)
+level: high
+cybershield:
+    id: cs-lin-021
+    cvss: 8.8
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: 'T1685.004 Disable or Modify Tools: Disable or Modify Linux Audit System Log'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: auditd (CONFIG_CHANGE)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Reload CyberShield's rules (sudo augenrules --load) and find who removed them (auid)."

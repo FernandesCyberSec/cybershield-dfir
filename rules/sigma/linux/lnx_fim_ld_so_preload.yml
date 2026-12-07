@@ -1,0 +1,38 @@
+title: Dynamic Linker Preload File Created or Modified
+id: e4e23b57-7ed4-41ab-af2e-5f3582413adc
+status: experimental
+description: "/etc/ld.so.preload was created or changed: every program then loads the listed library, a common rootkit technique. The file normally does not exist."
+references:
+    - https://attack.mitre.org/techniques/T1574/006/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.stealth
+    - attack.execution
+    - attack.t1574.006
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=preload'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    condition: selection_fim and selection_cat and selection_event
+falsepositives:
+    - Rare: some debugging or security products
+level: critical
+cybershield:
+    id: cs-lin-016
+    cvss: 9.1
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H
+    tactic: TA0005 Stealth
+    mitre: 'T1574.006 Hijack Execution Flow: Dynamic Linker Hijacking'
+    cwe: CWE-427 (Uncontrolled Search Path Element)
+    sensor: CyberShield FIM (ld.so.preload)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Treat as a rootkit until proven otherwise: acquire volatile state before touching the system."

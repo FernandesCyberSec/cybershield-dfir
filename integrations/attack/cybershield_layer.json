@@ -27,6 +27,82 @@
   "hideDisabled": false,
   "techniques": [
     {
+      "techniqueID": "T1053.003",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Scheduled Task/Job: Cron | rules: cs-lin-014 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-014"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1053.003",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Scheduled Task/Job: Cron | rules: cs-lin-014 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-014"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1053.003",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Scheduled Task/Job: Cron | rules: cs-lin-014 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-014"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1070.003",
+      "tactic": "stealth",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Indicator Removal: Clear Command History | rules: cs-lin-020 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-020"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1078",
       "tactic": "privilege-escalation",
       "score": 2,
@@ -80,6 +156,82 @@
         {
           "name": "rules",
           "value": "cs-lin-002"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1098",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Account Manipulation | rules: cs-lin-017 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": true,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-017"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1098",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Account Manipulation | rules: cs-lin-017 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": true,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-017"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1098.004",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Account Manipulation: SSH Authorized Keys | rules: cs-lin-013 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-013"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1098.004",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Account Manipulation: SSH Authorized Keys | rules: cs-lin-013 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-013"
         }
       ]
     },
@@ -198,11 +350,49 @@
       ]
     },
     {
+      "techniqueID": "T1543.002",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Create or Modify System Process: Systemd Service | rules: cs-lin-015 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-015"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1543.002",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Create or Modify System Process: Systemd Service | rules: cs-lin-015 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-015"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1548.003",
       "tactic": "privilege-escalation",
       "score": 3,
       "color": "#2e7d32",
-      "comment": "Sudo and Sudo Caching | rules: cs-lin-001, cs-lin-007 | Linux: emulated | labelled samples: 9 | emulated: lin-T1136.001-6, lin-T1548.003-3, lin-T1548.003-5",
+      "comment": "Sudo and Sudo Caching | rules: cs-lin-001, cs-lin-007 | Linux: emulated | labelled samples: 10 | emulated: lin-T1136.001-6, lin-T1548.003-3, lin-T1548.003-5",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -217,11 +407,11 @@
       ]
     },
     {
-      "techniqueID": "T1595",
-      "tactic": "reconnaissance",
+      "techniqueID": "T1574.006",
+      "tactic": "execution",
       "score": 2,
       "color": "#f9a825",
-      "comment": "Active Scanning | rules: cs-lin-009, cs-lin-010 | Linux: samples | labelled samples: 3",
+      "comment": "Hijack Execution Flow: Dynamic Linker Hijacking | rules: cs-lin-016 | Linux: samples | labelled samples: 1",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -231,7 +421,64 @@
         },
         {
           "name": "rules",
-          "value": "cs-lin-009, cs-lin-010"
+          "value": "cs-lin-016"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1574.006",
+      "tactic": "stealth",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Hijack Execution Flow: Dynamic Linker Hijacking | rules: cs-lin-016 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-016"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1595",
+      "tactic": "reconnaissance",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Active Scanning | rules: cs-lin-009 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-009"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1685.004",
+      "tactic": "defense-impairment",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Disable or Modify Tools: Disable or Modify Linux Audit System Log | rules: cs-lin-018, cs-lin-021 | Linux: samples | labelled samples: 5",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-018, cs-lin-021"
         }
       ]
     },
@@ -255,20 +502,51 @@
       ]
     },
     {
+      "techniqueID": "T1685.006",
+      "tactic": "defense-impairment",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Disable or Modify Tools: Clear Linux or Mac System Logs | rules: cs-lin-019 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-019"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1053",
+      "tactic": "execution",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1053",
+      "tactic": "persistence",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1053",
+      "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1070",
+      "tactic": "stealth",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
       "techniqueID": "T1078",
       "tactic": "persistence",
-      "enabled": true,
-      "showSubtechniques": true
-    },
-    {
-      "techniqueID": "T1098",
-      "tactic": "persistence",
-      "enabled": true,
-      "showSubtechniques": true
-    },
-    {
-      "techniqueID": "T1098",
-      "tactic": "privilege-escalation",
       "enabled": true,
       "showSubtechniques": true
     },
@@ -291,8 +569,32 @@
       "showSubtechniques": true
     },
     {
+      "techniqueID": "T1543",
+      "tactic": "persistence",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1543",
+      "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
       "techniqueID": "T1548",
       "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1574",
+      "tactic": "execution",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1574",
+      "tactic": "stealth",
       "enabled": true,
       "showSubtechniques": true
     },

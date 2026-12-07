@@ -17,6 +17,8 @@ def test_generated_files_are_up_to_date():
 def test_every_rule_technique_and_tactic_is_in_the_layer():
     scored = {(t["techniqueID"], t["tactic"]) for t in LAYER["techniques"] if "score" in t}
     for r in al.load_rules():
+        if r["mitre"] == "-":
+            continue                                   # context rule, deliberately mapped to no technique
         tech = r["mitre"].split()[0]
         for tag in r["tags"]:
             tac = tag.split(".", 1)[1]
@@ -43,12 +45,12 @@ def test_colour_follows_validation_evidence():
 
 
 def test_a_new_rule_without_evidence_is_grey():
-    rule = {"id": "cs-lin-999", "platform": "linux", "mitre": "T1053.003 Scheduled Task/Job: Cron",
-            "tags": ["attack.persistence", "attack.t1053.003"]}
+    rule = {"id": "cs-lin-999", "platform": "linux", "mitre": "T1059.004 Command and Scripting Interpreter: Unix Shell",
+            "tags": ["attack.execution", "attack.t1059.004"]}
     cells = al.coverage(al.load_rules() + [rule])
-    assert cells[("T1053.003", "persistence")]["level"] == "untested"
+    assert cells[("T1059.004", "execution")]["level"] == "untested"
     layer = al.build_layer(cells)
-    entry = next(t for t in layer["techniques"] if t["techniqueID"] == "T1053.003")
+    entry = next(t for t in layer["techniques"] if t["techniqueID"] == "T1059.004")
     assert entry["color"] == al.LEVELS["untested"][1]
 
 

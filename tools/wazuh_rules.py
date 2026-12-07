@@ -36,7 +36,8 @@ CONTAINMENT_ID = 100201
 REPORT_SEAL_ID = 100202
 FIRST_RULE_ID = 100210
 # ATT&CK v19 ids that Wazuh's bundled ATT&CK database may not know yet -> the pre-v19 id it does know.
-WAZUH_LEGACY_MITRE = {"T1685.005": "T1070.001"}
+# ATT&CK v19 renumbered these (MITRE's revoked-by relationships); Wazuh's bundled database still has the old ids.
+WAZUH_LEGACY_MITRE = {"T1685.005": "T1070.001", "T1685.004": "T1562.012", "T1685.006": "T1070.002"}
 
 
 def wazuh_level(cvss):
@@ -104,11 +105,10 @@ def render(rules, id_map):
             f"    <if_sid>{PARENT_ID}</if_sid>",
             f'    <field name="rule_id" type="pcre2">^{escape(r["id"])}$</field>',
             f"    <description>CyberShield {escape(r['id'])}: {escape(r['title'])} on $(host) (score {float(r['cvss']):.1f})</description>",
-            "    <mitre>",
-            f"      <id>{escape(wazuh_technique)}</id>",
-            "    </mitre>",
         ]
-        if wazuh_technique != technique:
+        if technique != "-":                          # context rules map to no ATT&CK technique
+            out += ["    <mitre>", f"      <id>{escape(wazuh_technique)}</id>", "    </mitre>"]
+        if technique != "-" and wazuh_technique != technique:
             out.insert(-3, f"    <!-- ATT&CK v19 {technique}; Wazuh's bundled ATT&CK database knows it as {wazuh_technique} -->")
         out += [f"    <group>{escape(r['platform'])},sigma,{escape(str(r['severity']).lower())},</group>", "  </rule>"]
     out += ["", "</group>", ""]

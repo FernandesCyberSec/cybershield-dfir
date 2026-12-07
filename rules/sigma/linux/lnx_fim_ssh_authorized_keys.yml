@@ -1,0 +1,41 @@
+title: SSH Authorized Keys File Created or Modified
+id: e64bbb82-8911-42db-96d8-42bed04442b4
+status: experimental
+description: "An authorized_keys file (root or a user) was created or changed, detected by CyberShield's file integrity monitoring. A key added there gives SSH access without a password."
+references:
+    - https://attack.mitre.org/techniques/T1098/004/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1098.004
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=ssh_keys'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    filter_pkg:
+        - 'context=package-manager'
+    condition: selection_fim and selection_cat and selection_event and not filter_pkg
+falsepositives:
+    - The user adding their own key (ssh-copy-id)
+    - Configuration management tools
+level: high
+cybershield:
+    id: cs-lin-013
+    cvss: 7.8
+    sla: 30 min
+    vector: CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0003 Persistence
+    mitre: 'T1098.004 Account Manipulation: SSH Authorized Keys'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield FIM (authorized_keys)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    note: "Compare the new key with the ones the account owner uses; an unknown key is a backdoor: remove it and rotate credentials."

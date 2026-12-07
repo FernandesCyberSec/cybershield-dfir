@@ -26,6 +26,13 @@ detection:
         - 'COMMAND=/usr/bin/cat '
         - 'COMMAND=/bin/cat '
         - 'COMMAND=/usr/bin/less '
+        - 'COMMAND=/usr/bin/ls '
+        - 'COMMAND=/bin/ls '
+        - 'COMMAND=/usr/bin/stat '
+        - 'COMMAND=/usr/bin/head '
+        - 'COMMAND=/usr/bin/tail '
+        - 'COMMAND=/usr/bin/grep '
+        - 'COMMAND=/usr/bin/sha256sum '
         - 'visudo -c'
     condition: keywords_process and keywords_command and keywords_target and not 1 of filter_*
 falsepositives:

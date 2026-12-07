@@ -99,6 +99,8 @@ def coverage(rules=None):
     samples, emulated = sample_counts(), emulated_rules()
     cells = {}
     for r in rules:
+        if r.get("mitre") == "-":
+            continue                      # context rule (e.g. cs-lin-010): deliberately mapped to no technique
         m = TECH_RE.match(r.get("mitre", ""))
         if not m:
             raise SystemExit(f"[ERROR] {r['id']}: mitre field must start with a technique id, got {r.get('mitre')!r}")
