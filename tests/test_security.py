@@ -158,7 +158,8 @@ def test_rule_evaluation_and_logsource_scoping():
     assert cs.evaluate_sigma_line(line, rules, "/var/log/auth.log")["id"] == "cs-lin-003"
     assert cs.evaluate_sigma_line(line, rules, "/var/log/suricata/fast.log") is None
     assert cs.evaluate_sigma_line("[**] [1:2001219:20] ET SCAN [**] [Priority: 2] {TCP}", rules, "/var/log/suricata/fast.log")["id"] == "cs-lin-009"
-    assert cs.evaluate_sigma_line("oem su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+    assert cs.evaluate_sigma_line("oem su: pam_unix(su:auth): authentication failure", rules, "/var/log/auth.log")["id"] == "cs-lin-011"
+    assert cs.evaluate_sigma_line("oem su[7]: (to root) mint on pts/0", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
 
 
 def test_keywords_any_only_and_none():
@@ -252,22 +253,16 @@ SUDO_LINE = "2026-12-03T14:09:31.633144+00:00 oem sudo:     mint : PWD=/home/min
 
 def test_su_rule_matches_both_log_formats_but_not_sudo():
     rules = cs.load_sigma_rules("linux", [RULES])
-    assert cs.evaluate_sigma_line(SU_PAM, rules, "/var/log/auth.log")["id"] == "cs-lin-002"
-    assert cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log")["id"] == "cs-lin-002"
+    assert cs.evaluate_sigma_line(SU_PAM, rules, "/var/log/auth.log")["id"] == "cs-lin-011"      # a password failure
+    assert cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log") is None                # same attempt, already alerted
+    assert cs.evaluate_sigma_line("oem su[7]: (to root) mint on pts/0", rules, "/var/log/auth.log")["id"] == "cs-lin-002"
     assert cs.evaluate_sigma_line(SUDO_LINE, rules, "/var/log/auth.log")["id"] == "cs-lin-001"
     assert cs.evaluate_sigma_line("oem su[1]: pam_unix(su-l:session): session closed for user root", rules, "/var/log/auth.log") is None
 
 
 def test_one_su_attempt_is_one_alert():
-    rules = cs.load_sigma_rules("linux", [RULES])
-    now = [0.0]
-    c = cs.AlertCorrelator(clock=lambda: now[0])
-    first = c.submit(cs.evaluate_sigma_line(SU_PAM, rules, "/var/log/auth.log"))
-    now[0] = 2.0
-    second = c.submit(cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log"))
-    now[0] = 60.0
-    later = c.submit(cs.evaluate_sigma_line(SU_FAILED, rules, "/var/log/auth.log"))
-    assert first and second is None and later
+    """A failed su writes two lines (PAM failure + FAILED SU): only the PAM line alerts, as a password failure."""
+    assert _daemon_alerts([SU_PAM, SU_FAILED]) == ["cs-lin-011"]
 
 
 @pytest.mark.parametrize("line, actors, targets", [
@@ -481,3 +476,39 @@ def test_volatile_capture_is_hashed_at_acquisition(cfg, tmp_path):
     assert [l.split("  ")[1] for l in acq] == sorted(p.name for p in master.glob("volatile_*"))
     assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0
     assert os.path.isfile(path + ".sha256")
+
+
+def _failures(user, n):
+    return [f"Dec  7 21:3{i}:00 oem su[1{i}]: pam_unix(su:auth): authentication failure; logname=mint uid=1000 euid=0 "
+            f"tty=pts/1 ruser=mint rhost=  user={user}" for i in range(n)]
+
+
+def _daemon_alerts(lines):
+    """What the daemon loop emits for these lines (evaluate_sigma_alerts + correlator), in order."""
+    rules = cs.load_sigma_rules("linux", [RULES])
+    t = [0.0]
+    corr = cs.AlertCorrelator(clock=lambda: t[0])
+    out = []
+    for line in lines:
+        t[0] += 10
+        for al in cs.evaluate_sigma_alerts(line, rules, "/var/log/auth.log"):
+            al = corr.submit(al)
+            if al:
+                out.append(al["id"])
+    return out
+
+
+def test_every_password_failure_alerts_and_three_escalate():
+    assert _daemon_alerts(_failures("root", 2)) == ["cs-lin-011", "cs-lin-011"]
+    assert _daemon_alerts(_failures("root", 3)) == ["cs-lin-011", "cs-lin-011", "cs-lin-011", "cs-lin-012"]
+
+
+def test_escalation_counts_per_account():
+    lines = _failures("root", 2) + _failures("mint", 1)
+    assert _daemon_alerts(lines) == ["cs-lin-011"] * 3
+
+
+def test_ssh_brute_force_still_silent_until_threshold():
+    line = "Dec  7 21:40:00 oem sshd[9]: Failed password for root from 203.0.113.7 port 2222 ssh2"
+    assert _daemon_alerts([line] * 4) == []
+    assert _daemon_alerts([line] * 5) == ["cs-lin-003"]

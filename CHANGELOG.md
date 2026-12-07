@@ -19,6 +19,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 ### Fixed
 - `SHA256SUMS.txt` of 4.6.2 listed Python cache files (`__pycache__/*.pyc`) that git does not track, so `sha256sum -c` failed in CI. Checksums are now generated from `git ls-files` by `tools/update_checksums.sh`, and CI fails if the list differs from the tracked files.
 
+- **Wrong passwords are detected**, asked for by the author. Before, only SSH failures were (and only as brute force); a wrong password for sudo was a documented gap.
+  - `cs-lin-011` (7.0, notifies): every wrong password typed for sudo, su, the login screen (LightDM/GDM), the Cinnamon screen locker or a polkit dialog, from the PAM `authentication failure` line. SSH stays with its brute force rule.
+  - `cs-lin-012` (8.0): three failures for the same account within five minutes. It is a Sigma correlation with its **own id**, which the compiler now turns into a separate *escalation* rule: each failure still alerts and the third adds the higher alert (correlations without their own id keep the threshold behaviour of SSH brute force). Linux engine only; the compiler refuses it for Windows rules.
+  - `cs-lin-002` now covers only successful `su` switches, so a failed su gives one alert (the password failure) instead of two.
+  - Wazuh rules 100225 and 100226; 8 new labelled samples (sudo, su, LightDM, Cinnamon screen locker, polkit, GDM) and 3 negatives (SSH PAM failure, sudo session, cancelled prompt); 3 tests for the escalation path.
+
 ### Changed
 - Mapped to **ATT&CK v20** (13 October 2026). None of the project's techniques changed id, tactic or status from v19.
 - The testmynids emulation is listed under T1595 (its signature is Priority 2, rule `cs-lin-009`).

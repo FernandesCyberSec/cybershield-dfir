@@ -70,7 +70,8 @@ def test_windows_corpus(sample):
 def test_corpus_covers_every_rule_with_positive_and_negative_samples():
     rules = json.load(open(RULES, encoding="utf-8"))
     expected = {s["expect"] for s in LINUX + WINDOWS}
-    assert {r["id"] for r in rules} <= expected, "each rule needs at least one positive sample"
+    # Escalation rules (correlation_of) fire on a count, not on one line: tests/test_security.py checks them.
+    assert {r["id"] for r in rules if not r.get("correlation_of")} <= expected, "each rule needs at least one positive sample"
     assert None in {s["expect"] for s in LINUX} and None in {s["expect"] for s in WINDOWS}
 
 

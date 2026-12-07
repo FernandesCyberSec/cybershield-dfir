@@ -1,0 +1,39 @@
+title: Local Password Authentication Failure
+id: 6994207a-e8d5-4a31-bc75-2368e92cb3ac
+name: cs_lnx_local_auth_failure
+status: test
+description: A wrong password typed for sudo, su, the login screen, the screen locker or a polkit (administrator) prompt, as logged by PAM. SSH failures have their own brute force rule. Every failure is shown; three for the same account within five minutes raise a higher alert (cs-lin-012).
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+    - https://man7.org/linux/man-pages/man8/pam_unix.8.html
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+logsource:
+    product: linux
+    service: auth
+detection:
+    keywords_module:
+        - 'pam_unix('
+    keywords_failure:
+        - ':auth): authentication failure'
+    filter_ssh:
+        - 'pam_unix(sshd:'
+    condition: keywords_module and keywords_failure and not filter_ssh
+falsepositives:
+    - The user mistyping their own password (one failure on its own is usually a typo)
+    - Caps Lock or a changed keyboard layout
+level: high
+cybershield:
+    id: cs-lin-011
+    cvss: 7.0
+    sla: 1 h
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N
+    tactic: TA0006 Credential Access
+    mitre: T1110.001 Password Guessing
+    cwe: CWE-307 (Improper Restriction of Excessive Authentication Attempts)
+    sensor: Linux auth log (PAM)
+    compliance: ISO/IEC 27001 A.8.5 (Secure authentication) | A.8.15 (Logging)
+    note: Shown so the owner sees every attempt on this machine. Check who was at the keyboard; a failure on an account nobody uses is not a typo.

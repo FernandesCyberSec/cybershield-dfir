@@ -1,7 +1,7 @@
 title: Privilege or User Context Switch With su
 id: 67bdb9d4-d8bc-4fdc-abb4-5c43f5d9d15c
 status: test
-description: |
+description: A successful switch to another account with su. Failed su passwords are reported by the password failure rules (cs-lin-011 and cs-lin-012), so one attempt gives one alert.
     Detects successful and failed su attempts. Matches both 'su:' and 'su[PID]:' log formats.
     One failed attempt writes a PAM line and a FAILED SU line; the engine collapses them into one alert per acting user.
 references:
@@ -19,10 +19,11 @@ detection:
         - ' su: '
         - ' su['
     keywords_event:
+        - '(to '
+    filter_failure:
         - 'FAILED SU'
         - 'authentication failure'
-        - '(to '
-    condition: keywords_process and keywords_event
+    condition: keywords_process and keywords_event and not filter_failure
 falsepositives:
     - Administrators switching user on purpose
 level: medium

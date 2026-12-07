@@ -9,7 +9,10 @@ The engines evaluate a subset of Sigma; anything outside it is a compile error, 
   * keyword identifiers (list of strings, OR within the list), case-insensitive substring match
   * Windows field identifiers: EventID (one value) plus fields with no modifier, |contains, |startswith, |endswith
   * conditions: identifiers joined by 'and', each optionally negated, plus 'not 1 of prefix*'
-  * correlation rules of type event_count (gte N, timespan, one group-by field) referencing one base rule
+  * correlation rules of type event_count (gte N, timespan, one group-by field) referencing one base rule:
+      - without their own `cybershield.id` they turn the base rule into a threshold rule (single events stay silent);
+      - with their own id they become a separate escalation rule (Linux engine): every base event still alerts and
+        the correlation adds a higher alert when the count is reached
   * CyberShield metadata in a top-level `cybershield:` block (engine id, score, SLA, MITRE names, ...)
   * Sigma `falsepositives` are kept, so the consoles and reports show the known benign causes next to each alert
 
@@ -40,7 +43,7 @@ GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName
 METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "note", "falsepositives", "sigma_id", "sigma_correlation_id", "tags"]
+             "sensor", "compliance", "note", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
 
 
 class CompileError(Exception):
@@ -201,6 +204,20 @@ def compile_rules(sigma_dir=SIGMA_DIR):
             threshold["group_by"] = GROUP_BY[group_fields[0]]
             threshold["group_by_field"] = group_fields[0]
         meta = doc.get("cybershield") or {}
+        if meta.get("id") and meta["id"] != base["id"]:          # separate escalation rule
+            if base.get("platform") != "linux":
+                raise CompileError(f"{where}: separate correlation rules are only supported by the Linux engine")
+            if meta["id"] in rules:
+                raise CompileError(f"{where}: duplicate engine id {meta['id']}")
+            esc = {k: base[k] for k in ("platform", "logsource", "event_id", "keyword_groups", "keywords_exclude",
+                                        "field_selections", "sigma_id") if k in base}
+            esc.update({"id": meta["id"], "title": doc["title"], "threshold": threshold, "correlation_of": base["id"],
+                        "severity": str(doc.get("level", "medium")).upper(), "sigma_correlation_id": doc["id"],
+                        "falsepositives": [str(f) for f in doc.get("falsepositives") or []],
+                        "tags": sorted(set(base.get("tags", [])) | set(doc.get("tags", [])))})
+            esc.update({k: meta[k] for k in METADATA if k in meta})
+            rules[esc["id"]] = esc
+            continue
         base.update({"title": doc["title"], "threshold": threshold, "severity": str(doc.get("level", "medium")).upper(),
                      "sigma_correlation_id": doc["id"]})
         base.update({k: meta[k] for k in METADATA if k in meta})

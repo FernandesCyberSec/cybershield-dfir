@@ -71,6 +71,6 @@ def test_svg_shows_every_tactic_and_gaps():
 
 def test_cli_coverage_reads_validation_from_the_layer():
     out = cs.coverage_report(layer_paths=[al.LAYER])
-    assert "T1110.001" in out and "cs-lin-003, cs-win-4625" in out and "Linux: emulated, Windows: samples" in out
+    assert "T1110.001" in out and "cs-lin-003, cs-lin-011, cs-lin-012, cs-win-4625" in out and "Linux: emulated, Windows: samples" in out
     out = cs.coverage_report(layer_paths=["/nonexistent.json"])
     assert "unknown (layer not installed)" in out

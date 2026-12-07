@@ -389,9 +389,13 @@ def rule_matches(rule, line, source=None):
 
 
 def evaluate_sigma_line(line, rules, source=None):
-    """When several rules match one line, the most severe wins (a specific rule beats a generic one)."""
+    """When several rules match one line, the most severe wins (a specific rule beats a generic one).
+
+    Escalation rules (`correlation_of`) are left out here: see evaluate_sigma_alerts."""
     best = None
     for r in rules:
+        if r.get("correlation_of"):
+            continue
         if rule_matches(r, line, source) and (best is None or _score(r) > _score(best)):
             best = r
     if best is None:
@@ -399,6 +403,21 @@ def evaluate_sigma_line(line, rules, source=None):
     al = dict(best)
     al["details"] = sanitize_field(line, 240)
     return al
+
+
+def evaluate_sigma_alerts(line, rules, source=None):
+    """Every candidate alert for one line: the most severe ordinary rule, plus each matching escalation rule
+    (a correlation with its own id, e.g. three password failures for one account), which the correlator counts."""
+    out = []
+    al = evaluate_sigma_line(line, rules, source)
+    if al:
+        out.append(al)
+    for r in rules:
+        if r.get("correlation_of") and rule_matches(r, line, source):
+            esc = dict(r)
+            esc["details"] = sanitize_field(line, 240)
+            out.append(esc)
+    return out
 
 
 class AlertCorrelator:
@@ -579,12 +598,11 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 maintain_mirror(cfg, mirror_present_at_start)
                 last_reload = time.monotonic()
             for source, line in follower.poll():
-                al = evaluate_sigma_line(line, rules, source)
-                if al:
+                for al in evaluate_sigma_alerts(line, rules, source):
                     al = correlator.submit(al)
-                if al:
-                    al["source"] = source
-                    process_alert(cfg, al)
+                    if al:
+                        al["source"] = source
+                        process_alert(cfg, al)
         except Exception as e:  # noqa: BLE001 - keep the daemon alive, systemd restarts on fatal errors
             warn(f"loop error: {e}")
         time.sleep(poll_sec)

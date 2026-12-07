@@ -42,10 +42,12 @@
         " su["
       ],
       [
-        "FAILED SU",
-        "authentication failure",
         "(to "
       ]
+    ],
+    "keywords_exclude": [
+      "FAILED SU",
+      "authentication failure"
     ],
     "group_by": "actor",
     "suppress_sec": 10,
@@ -348,6 +350,85 @@
     "tags": [
       "attack.reconnaissance",
       "attack.t1595"
+    ]
+  },
+  {
+    "id": "cs-lin-011",
+    "title": "Local Password Authentication Failure",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        "pam_unix("
+      ],
+      [
+        ":auth): authentication failure"
+      ]
+    ],
+    "keywords_exclude": [
+      "pam_unix(sshd:"
+    ],
+    "cvss": 7.0,
+    "severity": "HIGH",
+    "sla": "1 h",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+    "tactic": "TA0006 Credential Access",
+    "mitre": "T1110.001 Password Guessing",
+    "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
+    "sensor": "Linux auth log (PAM)",
+    "compliance": "ISO/IEC 27001 A.8.5 (Secure authentication) | A.8.15 (Logging)",
+    "note": "Shown so the owner sees every attempt on this machine. Check who was at the keyboard; a failure on an account nobody uses is not a typo.",
+    "falsepositives": [
+      "The user mistyping their own password (one failure on its own is usually a typo)",
+      "Caps Lock or a changed keyboard layout"
+    ],
+    "sigma_id": "6994207a-e8d5-4a31-bc75-2368e92cb3ac",
+    "tags": [
+      "attack.credential-access",
+      "attack.t1110.001"
+    ]
+  },
+  {
+    "id": "cs-lin-012",
+    "title": "Repeated Local Password Failures for One Account",
+    "platform": "linux",
+    "logsource": "/var/log/auth.log",
+    "keyword_groups": [
+      [
+        "pam_unix("
+      ],
+      [
+        ":auth): authentication failure"
+      ]
+    ],
+    "keywords_exclude": [
+      "pam_unix(sshd:"
+    ],
+    "threshold": {
+      "count": 3,
+      "window_sec": 300,
+      "group_by": "user",
+      "group_by_field": "user"
+    },
+    "cvss": 8.0,
+    "severity": "HIGH",
+    "sla": "15 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+    "tactic": "TA0006 Credential Access",
+    "mitre": "T1110.001 Password Guessing",
+    "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
+    "sensor": "Linux auth log (PAM)",
+    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.5.24 | A.8.5",
+    "note": "Lock the session, confirm who was at the machine and change the password if the attempts were not yours.",
+    "falsepositives": [
+      "The owner forgetting a recently changed password"
+    ],
+    "sigma_id": "6994207a-e8d5-4a31-bc75-2368e92cb3ac",
+    "sigma_correlation_id": "1549ac9d-d005-42f4-b0c4-6df3bea2dff0",
+    "correlation_of": "cs-lin-011",
+    "tags": [
+      "attack.credential-access",
+      "attack.t1110.001"
     ]
   },
   {

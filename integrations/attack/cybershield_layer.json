@@ -69,7 +69,7 @@
       "tactic": "privilege-escalation",
       "score": 3,
       "color": "#2e7d32",
-      "comment": "Valid Accounts: Local Accounts | rules: cs-lin-002 | Linux: emulated | labelled samples: 4 | emulated: lin-T1078.003-8",
+      "comment": "Valid Accounts: Local Accounts | rules: cs-lin-002 | Linux: emulated | labelled samples: 3 | emulated: lin-T1078.003-8",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -126,7 +126,7 @@
       "tactic": "credential-access",
       "score": 3,
       "color": "#2e7d32",
-      "comment": "Password Guessing | rules: cs-lin-003, cs-win-4625 | Linux: emulated, Windows: samples | labelled samples: 4 | emulated: lin-ssh-bruteforce",
+      "comment": "Password Guessing | rules: cs-lin-003, cs-lin-011, cs-lin-012, cs-win-4625 | Linux: emulated, Windows: samples | labelled samples: 12 | emulated: lin-ssh-bruteforce",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -136,7 +136,7 @@
         },
         {
           "name": "rules",
-          "value": "cs-lin-003, cs-win-4625"
+          "value": "cs-lin-003, cs-lin-011, cs-lin-012, cs-win-4625"
         }
       ]
     },

@@ -125,6 +125,26 @@
     <group>linux,sigma,low,</group>
   </rule>
 
+  <rule id="100225" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-011$</field>
+    <description>CyberShield cs-lin-011: Local Password Authentication Failure on $(host) (score 7.0)</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100226" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-012$</field>
+    <description>CyberShield cs-lin-012: Repeated Local Password Failures for One Account on $(host) (score 8.0)</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

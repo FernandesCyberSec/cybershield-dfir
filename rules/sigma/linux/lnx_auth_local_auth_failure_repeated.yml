@@ -1,0 +1,34 @@
+title: Repeated Local Password Failures for One Account
+id: 1549ac9d-d005-42f4-b0c4-6df3bea2dff0
+status: test
+description: Three or more wrong passwords for the same account (sudo, su, login, screen locker, polkit) within five minutes. Someone may be guessing the password at the keyboard or through a local process.
+references:
+    - https://attack.mitre.org/techniques/T1110/001/
+author: Joao Fernandes
+date: 2026-12-07
+tags:
+    - attack.credential-access
+    - attack.t1110.001
+correlation:
+    type: event_count
+    rules:
+        - cs_lnx_local_auth_failure
+    group-by:
+        - user
+    timespan: 5m
+    condition:
+        gte: 3
+falsepositives:
+    - The owner forgetting a recently changed password
+level: high
+cybershield:
+    id: cs-lin-012
+    cvss: 8.0
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0006 Credential Access
+    mitre: T1110.001 Password Guessing
+    cwe: CWE-307 (Improper Restriction of Excessive Authentication Attempts)
+    sensor: Linux auth log (PAM)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.5.24 | A.8.5
+    note: Lock the session, confirm who was at the machine and change the password if the attempts were not yours.

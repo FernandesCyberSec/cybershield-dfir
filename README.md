@@ -133,7 +133,7 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | Rule | Sigma level | Score | MITRE ATT&CK v20 | Positive samples | Emulated |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `cs-lin-001` Privileged Sudo Command Execution | medium | 6.0 | T1548.003 | 6 | ✅ |
-| `cs-lin-002` Privilege or User Context Switch With su | medium | 6.8 | T1078.003 | 4 | ✅ |
+| `cs-lin-002` Privilege or User Context Switch With su (successful) | medium | 6.8 | T1078.003 | 3 | ✅ |
 | `cs-lin-003` SSH Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | ✅ |
 | `cs-lin-004` Suricata Priority 1 Signature Alert | critical | 8.8 | T1190 | 1 | — |
 | `cs-lin-005` Linux Local User Account Created With useradd | high | 8.0 | T1136.001 | 3 | ✅ |
@@ -142,13 +142,15 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-008` Shell or Password Changed for a Service Account | high | 7.5 | T1078.003 | 3 | ✅ |
 | `cs-lin-009` Suricata Priority 2 Signature Alert | medium | 5.3 | T1595 | 2 | — |
 | `cs-lin-010` Suricata Priority 3 Event or Protocol Anomaly | low | 3.1 | T1595 | 1 | — |
+| `cs-lin-011` Local Password Authentication Failure (sudo, su, login, screen lock, polkit) | high | 7.0 | T1110.001 | 8 | — |
+| `cs-lin-012` Repeated Local Password Failures for One Account (3 in 5 min, escalation) | high | 8.0 | T1110.001 | count test | — |
 | `cs-win-1102` Security Audit Log Cleared | high | 8.5 | T1685.005 | 1 | — |
 | `cs-win-4625` Windows Logon Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | — |
 | `cs-win-4672` Special Privileges Assigned to a Human Logon | high | 7.2 | T1078 | 1 | — |
 | `cs-win-4720` Windows Local User Account Created | high | 8.0 | T1136.001 | 1 | — |
 | `cs-win-4732` Member Added to the Local Administrators Group | high | 8.0 | T1098.007 | 2 | — |
 
-Plus 23 negative samples (benign lines that must not alert: sessions, key logins, cron, a user changing their own shell, service-account logons, lines in the wrong log file, ...). When several rules match one event, the most severe one wins. Each alert shows the rule's known false positives (the Sigma `falsepositives` field) in the console and in the PDF report, so the analyst sees the usual benign causes before deciding.
+Plus 25 negative samples (benign lines that must not alert: sessions, key logins, cron, a user changing their own shell, service-account logons, lines in the wrong log file, ...). When several rules match one event, the most severe one wins. An escalation rule (a Sigma correlation with its own id, like `cs-lin-012`) is the exception: every single event still alerts, and the correlation adds a higher alert when the count is reached. Each alert shows the rule's known false positives (the Sigma `falsepositives` field) in the console and in the PDF report, so the analyst sees the usual benign causes before deciding.
 
 ✅ = detected when the Atomic Red Team test was executed against a real system (see [docs/EMULATION.md](docs/EMULATION.md) and `emulation/results/`).
 
