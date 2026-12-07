@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.8 — Linux installer
+# CyberShield DFIR v4.9 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
 # Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice \
 #                                                    [--no-notify] [--auto-open 7.5|off]
+#                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
+#                                                    --requester "Name" --retention "..."
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +27,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
+REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET=""
 ASSUME_YES=0 NOTIFY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -35,7 +38,12 @@ while [ $# -gt 0 ]; do
         --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
         --no-notify) NOTIFY="n" ;;
         --auto-open) AUTO_OPEN="${2:-}"; shift ;;
-        -h|--help)  sed -n '2,7p' "$0"; exit 0 ;;
+        --org)       REP_ORG="${2:-}"; shift ;;
+        --legal-basis) REP_LEGAL="${2:-}"; shift ;;
+        --examiner-role) REP_ROLE="${2:-}"; shift ;;
+        --requester) REP_REQ="${2:-}"; shift ;;
+        --retention) REP_RET="${2:-}"; shift ;;
+        -h|--help)  sed -n '2,9p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -59,7 +67,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.8 — Installer (Linux)"
+echo "  CyberShield DFIR v4.9 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -152,13 +160,26 @@ for q in cybershield-alerts.jsonl cybershield-siem.jsonl; do
 done
 
 LANG_SEL="$LANG_SEL" MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" AUTO_OPEN_JSON="$AUTO_OPEN_JSON" \
+REP_ORG="$REP_ORG" REP_LEGAL="$REP_LEGAL" REP_ROLE="$REP_ROLE" REP_REQ="$REP_REQ" REP_RET="$REP_RET" \
     python3 - "$ETC_DIR/config.json" <<'EOF_PY'
 import json, os, sys
+old = {}
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        old = json.load(f)
+except (OSError, ValueError):
+    pass
 cfg = {"lang": os.environ["LANG_SEL"], "min_cvss": float(os.environ["MIN_CVSS"]),
        "net_log_dir": os.environ["NET_DIR"], "vault_log": os.environ["VAULT_LOG"], "tlp": "TLP:AMBER",
        "auto_open_min_cvss": json.loads(os.environ["AUTO_OPEN_JSON"])}
+# Report fields: kept from the previous install unless given again (empty = the report's default text).
+for key, env in (("report_org", "REP_ORG"), ("report_legal_basis", "REP_LEGAL"), ("report_examiner_role", "REP_ROLE"),
+                 ("report_requester", "REP_REQ"), ("report_retention", "REP_RET")):
+    value = os.environ.get(env, "") or (old.get(key, "") if isinstance(old, dict) else "")
+    if value:
+        cfg[key] = value
 with open(sys.argv[1], "w", encoding="utf-8") as f:
-    json.dump(cfg, f, indent=2)
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
 EOF_PY
 chown root:root "$ETC_DIR/config.json"; chmod 0644 "$ETC_DIR/config.json"
 
@@ -195,7 +216,7 @@ if [ -n "$NET_DIR" ]; then
 fi
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.8 detection daemon (educational)
+Description=CyberShield DFIR v4.9 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -237,7 +258,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.8 installed.
+[OK] CyberShield DFIR v4.9 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

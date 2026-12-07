@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.8 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.9 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -24,6 +24,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -36,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.8.2"
+__version__ = "4.9.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -834,136 +835,340 @@ def vault_status_text(cfg):
     return {0: "Verified at export time", 2: "TAMPERING DETECTED", 3: "Not verified (requires root)"}.get(code, "Unknown") + f" — {msg}"
 
 
-def report_integrity_steps(report_path):
+def iso_utc(dt=None):
+    """ISO 8601 UTC with milliseconds, the one time format used in evidence and reports: 2026-12-07T21:41:04.123Z."""
+    dt = dt or datetime.now(timezone.utc)
+    return f"{dt:%Y-%m-%dT%H:%M:%S}.{dt.microsecond // 1000:03d}Z"
+
+
+def _read_first_line(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
+
+
+def report_lang(cfg):
+    return "PT" if str((cfg or {}).get("lang", "EN")).upper().startswith("PT") else "EN"
+
+
+# Every visible string of the forensic reports, in English and Portuguese (European).
+REPORT_TEXT = {
+    "EN": {
+        "title_incident": "SECURITY INCIDENT REPORT", "title_volatile": "VOLATILE STATE ACQUISITION REPORT",
+        "title_custody": "DIGITAL EVIDENCE & CHAIN OF CUSTODY RECORD",
+        "standards": "ISO/IEC 27037 | ISO/IEC 27042 | RFC 3227 | NIST SP 800-61 | SWGDE 18-Q-002",
+        "generated": "GENERATED (UTC)", "page": "Page {p} of {n}",
+        "s_summary": "Executive summary", "s_request": "A. Request, scope and legal basis", "s_system": "B. System examined",
+        "s_tool": "C. Tool and method", "s_acq": "D. Acquisition log", "s_facts": "E. Observed facts",
+        "s_interp": "F. Interpretation, alternatives and limitations", "s_timeline": "G. Timeline (UTC)",
+        "s_custody": "H. Chain of custody and disposition of evidence", "s_integrity": "I. Report integrity",
+        "s_gloss": "J. Glossary and data protection", "s_sign": "K. Declaration and signatures",
+        "k_case": "Case ID", "k_report": "Report ID / version", "k_org": "Examining organisation", "k_requester": "Requested by",
+        "k_request_date": "Request date (UTC)", "k_purpose": "Purpose", "k_scope": "Scope", "k_legal": "Legal basis / authority",
+        "k_examiner": "Examiner", "k_role": "Examiner role / competence", "k_system": "System", "k_rule": "Detection rule",
+        "k_score": "Score and band", "k_mitre": "MITRE ATT&CK", "k_cwe": "Weakness (CWE)", "k_window": "Collection window (UTC)",
+        "k_clock": "Clock", "k_vault": "Audit vault at export", "k_detected": "Alert time (as logged)",
+        "k_logsource": "Log source", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
+        "score_note": "{score}/10, {band} (CVSS v3.1 band; risk score assigned by the rule, not a CVSS assessment)",
+        "sys_hostname": "Host name", "sys_fqdn": "Fully qualified name", "sys_os": "Operating system", "sys_kernel": "Kernel",
+        "sys_arch": "Architecture", "sys_machine_id": "Machine ID (/etc/machine-id)", "sys_hw": "Hardware (vendor / model)",
+        "sys_serial": "Serial number", "sys_ip": "IP addresses", "sys_mac": "MAC addresses", "sys_tz": "Time zone",
+        "sys_ntp": "Clock synchronised (NTP)", "sys_boot": "Last boot (UTC)", "sys_now": "Local time at acquisition",
+        "serial_root": "not readable without root", "unknown": "unknown", "yes": "yes", "no": "NO: times may be inaccurate",
+        "tool_name": "Tool", "tool_engine": "Engine file and SHA-256", "tool_rules": "Rules file and SHA-256",
+        "tool_python": "Python / ReportLab", "tool_validated": "Validation status",
+        "tool_validated_text": "Educational tool with automated tests and published detection corpus; not independently "
+                               "validated (ISO/IEC 27041, SWGDE 18-Q-001). Results must be confirmed by a validated method before use in proceedings.",
+        "m_commands": "Commands executed on the live system (in this order, RFC 3227)",
+        "m_impact": "Impact of live acquisition",
+        "m_impact_text": "The commands above ran on the running system: they briefly appear in its process list and may leave "
+                         "entries in its logs. Nothing was written outside the case folder. Live state changes constantly, so "
+                         "it cannot be acquired again identically; integrity from the moment of acquisition is proven by the "
+                         "SHA-256 recorded for each file (section D). No disk image or full memory image was taken.",
+        "m_deviations": "Deviations from procedure", "m_deviations_none": "None recorded.",
+        "acq_cols": ["Collected (UTC)", "File", "Bytes", "SHA-256", "Command"],
+        "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}",
+        "f_logline": "Log line that raised the alert (verbatim)", "f_iocs": "Indicators extracted from the log line",
+        "ioc_cols": ["Type", "Observable", "Note"], "ioc_ip": "IP address", "ioc_actor": "Acting user (origin)",
+        "ioc_target": "Target account", "ioc_cmd": "Command / vector", "ioc_none": "Not present in the log line",
+        "ioc_public": "Public address", "ioc_internal": "Internal or none",
+        "f_excerpt": "{file}, first {n} of {total} lines (full file in the evidence folder)",
+        "f_manifest": "Custody manifest (CHAIN-OF-CUSTODY.sha256)", "f_working": "Working-copy verification",
+        "f_lock": "Protection of the originals",
+        "i_consistent": "The observed facts are consistent with \"{title}\" ({mitre}). This is an assessment by a detection rule, "
+                        "not proof of intent or of who acted: confirm with other sources before attributing the activity.",
+        "i_alternatives": "Alternative explanations to rule out (known false positives of the rule)",
+        "i_alternatives_none": "None listed by the rule; consider administrative or automated activity.",
+        "i_note": "Analyst note from the rule", "i_recommended": "Recommended actions (NOT performed by this tool)",
+        "i_limits": "Limitations",
+        "limits": ["Detection is rule-based: activity that matches no rule is not reported.",
+                   "Logs may already have been incomplete or altered before collection; the tool cannot detect that.",
+                   "Times depend on the system clock; see the NTP status in section B.",
+                   "Live acquisition only; no disk or memory image (see section C)."],
+        "rec_block": "Contain the source address: sudo cybershield --block {ip}",
+        "rec_account": "Review the account; if the activity was not authorised, change the password (passwd) and review sudoers.",
+        "t_alert": "Alert raised by {rule} (time as written in the log)", "t_start": "Acquisition started",
+        "t_file": "Acquired {file}", "t_end": "Acquisition finished", "t_seal": "Originals locked; custody manifest written",
+        "t_report": "Report generated", "t_vault": "Report SHA-256 sealed in the audit vault after export (see section I)",
+        "c_cols": ["Date / time (UTC)", "Action", "From", "To", "Purpose", "Integrity check"],
+        "c_collect": "Collected and hashed", "c_seal": "Locked, copied, re-hashed", "c_live": "Live acquisition",
+        "c_preserve": "Preservation", "c_hash_ok": "SHA-256 recorded", "c_copies": "{ok}/{n} copies match",
+        "c_disposition": "Disposition of evidence",
+        "c_disposition_text": "Originals: {master}\nWorking copies: {working}\nReport: {report}\nRetention: {retention}\n"
+                              "Final disposition (retained / returned / destroyed), date and by whom: ______________________________",
+        "integrity_text": "This report's SHA-256 is in the .sha256 file next to it and sealed in the audit vault "
+                          "(a report cannot hold its own hash). In the report's folder:",
+        "integrity_mismatch": "Any MISMATCH: the report changed after export; rely on the sealed original.",
+        "gloss": [("CVSS", "Common Vulnerability Scoring System; v3.1 bands: Low 0.1-3.9, Medium 4.0-6.9, High 7.0-8.9, Critical 9.0-10."),
+                  ("HMAC-SHA256", "Keyed hash that chains the audit vault entries; changing or deleting one breaks the chain."),
+                  ("IoC", "Indicator of compromise: an observable such as an IP address or account name."),
+                  ("MITRE ATT&CK", "Public knowledge base of adversary tactics and techniques (version 20)."),
+                  ("NTP", "Network Time Protocol: keeps the system clock accurate."),
+                  ("RFC 3227", "Guidelines for evidence collection: most volatile data first."),
+                  ("SHA-256", "Cryptographic hash; any change to a file changes it."),
+                  ("TLP", "Traffic Light Protocol: who may receive this document (AMBER: need-to-know within the organisation)."),
+                  ("UTC", "Coordinated Universal Time: all times in this report.")],
+        "privacy": "Data protection: this report and its evidence contain personal data (account names, IP addresses, process "
+                   "and session lists). Process them only for incident response, share them only with people who need them, "
+                   "and keep them no longer than the retention stated in section H. The lawful basis must be confirmed by the "
+                   "data controller.",
+        "declaration": "I declare that the actions described in this report were carried out by me, or under my supervision, at the "
+                       "times stated; that the SHA-256 values were computed at acquisition; and that this report is complete and "
+                       "accurate to the best of my knowledge.",
+        "sig_examiner": "Examiner", "sig_reviewer": "Peer reviewer", "sig_authoriser": "Authorised by",
+        "sig_name": "Name", "sig_role": "Role", "sig_signature": "Signature", "sig_date": "Date (UTC)",
+        "version_original": "1 (original)",
+        "def_org": "CyberShield DFIR lab (personal)", "def_legal": "Owner's consent: examination of the examiner's own system",
+        "def_role": "Incident responder / DFIR lab (training)",
+        "def_retention": "as defined by the organisation's retention policy",
+        "purpose_incident": "Triage of the alert \"{title}\" and recommendation of containment.",
+        "purpose_volatile": "Preservation of the volatile state of the system related to the alert \"{title}\".",
+        "purpose_custody": "Preservation, sealing and custody of the evidence related to the alert \"{title}\".",
+        "scope": "Host {host}: the alert's log line and the live state listed in section D, at the time of acquisition. "
+                 "No disk image, no memory image, no other systems.",
+        "sum_incident": "On {host}, the rule {rule} raised the alert \"{title}\" ({band}, score {score}). The log line, active sessions "
+                        "and recent logins were collected and hashed at {start}. Containment options are listed as recommendations; "
+                        "none was executed by this report.",
+        "sum_volatile": "On {host}, the volatile state (network sockets, processes, sessions) was collected in RFC 3227 order "
+                        "between {start} and {end} and each file was hashed at acquisition. Process memory was not dumped.",
+        "sum_custody": "On {host}, the volatile state was collected between {start} and {end}, hashed, copied to a separate working "
+                       "folder whose copies were re-hashed ({ok}/{n} match), and the originals were locked ({lock}).",
+        "lock_ro": "read-only, chmod 0444: the owner can revert it", "lock_immutable": "immutable, chattr +i: only root can revert it",
+        "conclusion_incident": "The facts in section E are consistent with the alert. See section F for alternative explanations and limits.",
+        "conclusion_volatile": "Volatile state preserved with integrity from acquisition; no analysis of its content is made in this report.",
+        "conclusion_custody": "Evidence preserved and sealed; working copies verified against the originals.",
+    },
+    "PT": {
+        "title_incident": "RELATÓRIO DE INCIDENTE DE SEGURANÇA", "title_volatile": "RELATÓRIO DE AQUISIÇÃO DE ESTADO VOLÁTIL",
+        "title_custody": "REGISTO DE PROVA DIGITAL E CADEIA DE CUSTÓDIA",
+        "standards": "ISO/IEC 27037 | ISO/IEC 27042 | RFC 3227 | NIST SP 800-61 | SWGDE 18-Q-002",
+        "generated": "GERADO (UTC)", "page": "Página {p} de {n}",
+        "s_summary": "Resumo executivo", "s_request": "A. Pedido, âmbito e base legal", "s_system": "B. Sistema examinado",
+        "s_tool": "C. Ferramenta e método", "s_acq": "D. Registo de aquisição", "s_facts": "E. Factos observados",
+        "s_interp": "F. Interpretação, alternativas e limitações", "s_timeline": "G. Cronologia (UTC)",
+        "s_custody": "H. Cadeia de custódia e destino da prova", "s_integrity": "I. Integridade do relatório",
+        "s_gloss": "J. Glossário e proteção de dados", "s_sign": "K. Declaração e assinaturas",
+        "k_case": "N.º do caso", "k_report": "N.º do relatório / versão", "k_org": "Entidade examinadora", "k_requester": "Pedido por",
+        "k_request_date": "Data do pedido (UTC)", "k_purpose": "Finalidade", "k_scope": "Âmbito", "k_legal": "Base legal / autorização",
+        "k_examiner": "Examinador", "k_role": "Função / competência do examinador", "k_system": "Sistema", "k_rule": "Regra de deteção",
+        "k_score": "Score e faixa", "k_mitre": "MITRE ATT&CK", "k_cwe": "Fraqueza (CWE)", "k_window": "Janela de recolha (UTC)",
+        "k_clock": "Relógio", "k_vault": "Cofre de auditoria na exportação", "k_detected": "Hora do alerta (como registada)",
+        "k_logsource": "Origem do log", "k_sla": "SLA de resposta (regra)", "k_finding": "Facto principal", "k_conclusion": "Conclusão",
+        "score_note": "{score}/10, {band} (faixa CVSS v3.1; score de risco atribuído pela regra, não é uma avaliação CVSS)",
+        "sys_hostname": "Nome da máquina", "sys_fqdn": "Nome completo (FQDN)", "sys_os": "Sistema operativo", "sys_kernel": "Kernel",
+        "sys_arch": "Arquitetura", "sys_machine_id": "Machine ID (/etc/machine-id)", "sys_hw": "Hardware (fabricante / modelo)",
+        "sys_serial": "Número de série", "sys_ip": "Endereços IP", "sys_mac": "Endereços MAC", "sys_tz": "Fuso horário",
+        "sys_ntp": "Relógio sincronizado (NTP)", "sys_boot": "Último arranque (UTC)", "sys_now": "Hora local na aquisição",
+        "serial_root": "ilegível sem root", "unknown": "desconhecido", "yes": "sim", "no": "NÃO: as horas podem estar erradas",
+        "tool_name": "Ferramenta", "tool_engine": "Motor e SHA-256", "tool_rules": "Regras e SHA-256",
+        "tool_python": "Python / ReportLab", "tool_validated": "Estado de validação",
+        "tool_validated_text": "Ferramenta educativa com testes automáticos e corpus de deteção publicado; não validada de forma "
+                               "independente (ISO/IEC 27041, SWGDE 18-Q-001). Os resultados devem ser confirmados por um método validado antes de uso em processo.",
+        "m_commands": "Comandos executados no sistema em funcionamento (por esta ordem, RFC 3227)",
+        "m_impact": "Impacto da aquisição ao vivo",
+        "m_impact_text": "Os comandos acima correram no sistema em funcionamento: aparecem por instantes na lista de processos e podem "
+                         "deixar entradas nos seus logs. Nada foi escrito fora da pasta do caso. O estado volátil muda constantemente, "
+                         "por isso não pode ser adquirido de novo de forma idêntica; a integridade desde o momento da aquisição é provada "
+                         "pelo SHA-256 registado para cada ficheiro (secção D). Não foi feita imagem do disco nem da memória completa.",
+        "m_deviations": "Desvios ao procedimento", "m_deviations_none": "Nenhum registado.",
+        "acq_cols": ["Recolhido (UTC)", "Ficheiro", "Bytes", "SHA-256", "Comando"],
+        "acq_note": "Registado em ACQUISITION.log e ACQUISITION.sha256 (sha256sum -c) em: {master}",
+        "f_logline": "Linha de log que gerou o alerta (literal)", "f_iocs": "Indicadores extraídos da linha de log",
+        "ioc_cols": ["Tipo", "Observável", "Nota"], "ioc_ip": "Endereço IP", "ioc_actor": "Utilizador de origem",
+        "ioc_target": "Conta alvo", "ioc_cmd": "Comando / vetor", "ioc_none": "Não consta da linha de log",
+        "ioc_public": "Endereço público", "ioc_internal": "Interno ou inexistente",
+        "f_excerpt": "{file}, primeiras {n} de {total} linhas (ficheiro completo na pasta da prova)",
+        "f_manifest": "Manifesto de custódia (CHAIN-OF-CUSTODY.sha256)", "f_working": "Verificação das cópias de trabalho",
+        "f_lock": "Proteção dos originais",
+        "i_consistent": "Os factos observados são compatíveis com \"{title}\" ({mitre}). Trata-se da avaliação de uma regra de deteção, "
+                        "não de prova de intenção ou de autoria: confirmar com outras fontes antes de atribuir a atividade.",
+        "i_alternatives": "Explicações alternativas a excluir (falsos positivos conhecidos da regra)",
+        "i_alternatives_none": "Nenhuma indicada pela regra; considerar atividade administrativa ou automática.",
+        "i_note": "Nota da regra para o analista", "i_recommended": "Ações recomendadas (NÃO executadas por esta ferramenta)",
+        "i_limits": "Limitações",
+        "limits": ["A deteção é baseada em regras: atividade que não corresponda a nenhuma regra não é reportada.",
+                   "Os logs podem já estar incompletos ou alterados antes da recolha; a ferramenta não o consegue detetar.",
+                   "As horas dependem do relógio do sistema; ver o estado do NTP na secção B.",
+                   "Apenas aquisição ao vivo; sem imagem do disco nem da memória (ver secção C)."],
+        "rec_block": "Conter o endereço de origem: sudo cybershield --block {ip}",
+        "rec_account": "Rever a conta; se a atividade não foi autorizada, alterar a password (passwd) e rever o sudoers.",
+        "t_alert": "Alerta gerado pela regra {rule} (hora como escrita no log)", "t_start": "Início da aquisição",
+        "t_file": "Adquirido {file}", "t_end": "Fim da aquisição", "t_seal": "Originais trancados; manifesto de custódia escrito",
+        "t_report": "Relatório gerado", "t_vault": "SHA-256 do relatório selado no cofre de auditoria após a exportação (ver secção I)",
+        "c_cols": ["Data / hora (UTC)", "Ação", "De", "Para", "Finalidade", "Verificação de integridade"],
+        "c_collect": "Recolhido e com hash", "c_seal": "Trancado, copiado, novo hash", "c_live": "Aquisição ao vivo",
+        "c_preserve": "Preservação", "c_hash_ok": "SHA-256 registado", "c_copies": "{ok}/{n} cópias coincidem",
+        "c_disposition": "Destino da prova",
+        "c_disposition_text": "Originais: {master}\nCópias de trabalho: {working}\nRelatório: {report}\nConservação: {retention}\n"
+                              "Destino final (conservada / devolvida / destruída), data e por quem: ______________________________",
+        "integrity_text": "O SHA-256 deste relatório está no ficheiro .sha256 ao lado dele e selado no cofre de auditoria "
+                          "(um relatório não pode conter o seu próprio hash). Na pasta do relatório:",
+        "integrity_mismatch": "Qualquer MISMATCH: o relatório foi alterado depois da exportação; usar o original selado.",
+        "gloss": [("CVSS", "Common Vulnerability Scoring System; faixas v3.1: Baixa 0,1-3,9, Média 4,0-6,9, Alta 7,0-8,9, Crítica 9,0-10."),
+                  ("HMAC-SHA256", "Hash com chave que encadeia as entradas do cofre; alterar ou apagar uma quebra a cadeia."),
+                  ("IoC", "Indicador de compromisso: um observável como um endereço IP ou um nome de conta."),
+                  ("MITRE ATT&CK", "Base pública de táticas e técnicas de atacantes (versão 20)."),
+                  ("NTP", "Network Time Protocol: mantém o relógio do sistema certo."),
+                  ("RFC 3227", "Orientações para recolha de prova: primeiro os dados mais voláteis."),
+                  ("SHA-256", "Hash criptográfico; qualquer alteração a um ficheiro muda-o."),
+                  ("TLP", "Traffic Light Protocol: quem pode receber este documento (AMBER: só quem precisa, na organização)."),
+                  ("UTC", "Tempo Universal Coordenado: todas as horas deste relatório.")],
+        "privacy": "Proteção de dados: este relatório e a prova contêm dados pessoais (nomes de conta, endereços IP, listas de "
+                   "processos e sessões). Tratar apenas para resposta ao incidente, partilhar só com quem precisa e não conservar "
+                   "além do prazo indicado na secção H. O fundamento de licitude deve ser confirmado pelo responsável pelo tratamento.",
+        "declaration": "Declaro que as ações descritas neste relatório foram realizadas por mim, ou sob a minha supervisão, nas horas "
+                       "indicadas; que os valores SHA-256 foram calculados no momento da aquisição; e que este relatório é completo e "
+                       "exato, tanto quanto é do meu conhecimento.",
+        "sig_examiner": "Examinador", "sig_reviewer": "Revisor", "sig_authoriser": "Autorizado por",
+        "sig_name": "Nome", "sig_role": "Função", "sig_signature": "Assinatura", "sig_date": "Data (UTC)",
+        "version_original": "1 (original)",
+        "def_org": "Laboratório CyberShield DFIR (pessoal)", "def_legal": "Consentimento do titular: exame de sistema próprio do examinador",
+        "def_role": "Resposta a incidentes / laboratório DFIR (formação)",
+        "def_retention": "conforme a política de conservação da entidade",
+        "purpose_incident": "Triagem do alerta \"{title}\" e recomendação de contenção.",
+        "purpose_volatile": "Preservação do estado volátil do sistema relacionado com o alerta \"{title}\".",
+        "purpose_custody": "Preservação, selagem e custódia da prova relacionada com o alerta \"{title}\".",
+        "scope": "Máquina {host}: a linha de log do alerta e o estado ao vivo indicado na secção D, no momento da aquisição. "
+                 "Sem imagem do disco, sem imagem da memória, sem outros sistemas.",
+        "sum_incident": "Na máquina {host}, a regra {rule} gerou o alerta \"{title}\" ({band}, score {score}). A linha de log, as sessões "
+                        "ativas e os logins recentes foram recolhidos e com hash às {start}. As opções de contenção constam como "
+                        "recomendações; nenhuma foi executada por este relatório.",
+        "sum_volatile": "Na máquina {host}, o estado volátil (sockets de rede, processos, sessões) foi recolhido pela ordem do RFC 3227 "
+                        "entre {start} e {end}, com o hash de cada ficheiro calculado na aquisição. A memória dos processos não foi copiada.",
+        "sum_custody": "Na máquina {host}, o estado volátil foi recolhido entre {start} e {end}, com hash, copiado para uma pasta de "
+                       "trabalho separada cujas cópias foram verificadas ({ok}/{n} coincidem), e os originais foram trancados ({lock}).",
+        "lock_ro": "só de leitura, chmod 0444: o dono pode reverter", "lock_immutable": "imutáveis, chattr +i: só o root pode reverter",
+        "conclusion_incident": "Os factos da secção E são compatíveis com o alerta. Ver na secção F as explicações alternativas e os limites.",
+        "conclusion_volatile": "Estado volátil preservado com integridade desde a aquisição; este relatório não analisa o seu conteúdo.",
+        "conclusion_custody": "Prova preservada e selada; cópias de trabalho verificadas contra os originais.",
+    },
+}
+BAND_PT = {"CRITICAL": "Crítica", "HIGH": "Alta", "MEDIUM": "Média", "LOW": "Baixa", "NONE": "Nenhuma"}
+
+
+def report_integrity_steps(report_path, lang="EN"):
     """How to check a report. Its own SHA-256 cannot be printed inside it (that would change the file)."""
+    t = REPORT_TEXT["PT" if lang == "PT" else "EN"]
     name = os.path.basename(report_path)
-    return ("SHA-256 in the .sha256 file next to this report and sealed in the audit vault (a report cannot hold its own hash).\n"
+    return (f"{t['integrity_text']}\n"
             f"R='{name}'\n"
             'sha256sum -c "$R.sha256" && sudo cybershield --verify-report "$R" && sudo cybershield --verify\n'
-            "Any MISMATCH: the report changed after export; use the sealed original.")
+            f"{t['integrity_mismatch']}")
 
 
-REPORT_LINE_BUDGETS = (14, 8, 5, 3, 1)  # lines kept per long evidence block, tried in order until the PDF fits on one page
-REPORT_KEEP_WHOLE = 6                 # blocks up to this many lines are never cut
-
-
-def export_pdf_report(pdf_path, title, exec_summary, meta_dict, ioc_rows, sections_list, custody_box="", tlp="TLP:AMBER", vault_status=""):
-    os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
+def clock_profile():
+    """Time zone, NTP synchronisation and boot time: an evidence time is only as good as the clock that wrote it."""
+    tz = run_safe(["timedatectl", "show", "-p", "Timezone", "--value"]).strip()
+    if not tz or tz.startswith("[Unavailable"):
+        tz = _read_first_line("/etc/timezone") or (time.tzname[0] if time.tzname else "")
+    ntp = run_safe(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]).strip().lower()
+    ntp = ntp if ntp in ("yes", "no") else "unknown"
+    boot = ""
     try:
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        with open("/proc/stat", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("btime "):
+                    boot = iso_utc(datetime.fromtimestamp(int(line.split()[1]), timezone.utc))
+                    break
+    except (OSError, ValueError):
+        pass
+    now = datetime.now().astimezone()
+    return {"timezone": tz or "unknown", "ntp": ntp, "boot": boot or "unknown",
+            "local_now": f"{now:%Y-%m-%d %H:%M:%S} UTC{now:%z}"}
+
+
+def system_profile():
+    """Identification of the examined system (SWGDE: unique identifiers of each item)."""
+    u = os.uname()
+    osr = {}
+    try:
+        with open("/etc/os-release", "r", encoding="utf-8") as f:
+            for line in f:
+                if "=" in line:
+                    k, v = line.rstrip("\n").split("=", 1)
+                    osr[k] = v.strip('"')
+    except OSError:
+        pass
+    ips = []
+    for line in run_safe(["ip", "-o", "addr", "show"]).splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[2] in ("inet", "inet6") and parts[1] != "lo":
+            ips.append(f"{parts[1]} {parts[3]}")
+    macs = []
+    try:
+        for iface in sorted(os.listdir("/sys/class/net")):
+            mac = _read_first_line(f"/sys/class/net/{iface}/address")
+            if iface != "lo" and mac and mac != "00:00:00:00:00:00":
+                macs.append(f"{iface} {mac}")
+    except OSError:
+        pass
+    serial = _read_first_line("/sys/class/dmi/id/product_serial")
+    hw = " / ".join(x for x in (_read_first_line("/sys/class/dmi/id/sys_vendor"), _read_first_line("/sys/class/dmi/id/product_name")) if x)
+    return {"hostname": u.nodename, "fqdn": socket.getfqdn(), "os": osr.get("PRETTY_NAME", u.sysname),
+            "kernel": f"{u.release} {u.version}", "arch": u.machine, "machine_id": _read_first_line("/etc/machine-id"),
+            "hw": hw, "serial": serial, "ips": ips, "macs": macs, **clock_profile()}
+
+
+def tool_profile():
+    """What produced the evidence, so a third party can repeat it with the same tool (ACPO principle 3)."""
+    engine = os.path.realpath(__file__)
+    rules = next((p for p in RULE_PATHS if os.path.isfile(p)), "")
+    try:
+        import reportlab
+        rl = reportlab.Version
     except ImportError:
-        txt_p = pdf_path[:-4] + ".txt" if pdf_path.endswith(".pdf") else pdf_path + ".txt"
-        with open(txt_p, "w", encoding="utf-8") as f:
-            f.write(f"{title}\n{tlp}\n\n{exec_summary}\n\n")
-            f.write("\n".join(f"{k}: {v}" for k, v in meta_dict.items()) + "\n\n")
-            f.write("\n".join(f"{a}: {b} [{c}]" for a, b, c in ioc_rows) + "\n\n")
-            for sec_title, blocks in sections_list:
-                f.write(sec_title + "\n" + "\n".join(f"{l}\n{c}" for l, c in blocks) + "\n\n")
-            f.write(custody_box + "\n")
-            f.write("\nReport integrity\n" + report_integrity_steps(txt_p) + "\n")
-            if vault_status:
-                f.write(f"Audit vault: {vault_status}\n")
-            f.write("\n(Install python3-reportlab for the PDF version.)\n")
-        return txt_p
+        rl = "not installed (text report)"
+    return {"name": f"CyberShield DFIR {__version__}", "engine": engine, "engine_sha256": sha256_file(engine),
+            "rules": rules, "rules_sha256": sha256_file(rules) if rules else "",
+            "python": f"Python {sys.version.split()[0]} / ReportLab {rl}"}
 
-    def draw_footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#cbd5e1"))
-        canvas.line(36, 42, A4[0] - 36, 42)
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(colors.HexColor("#64748b"))
-        canvas.drawString(36, 30, f"{tlp}  |  EDUCATIONAL & LAB EDITION (MIT LICENSE - NO WARRANTIES)")
-        canvas.drawRightString(A4[0] - 36, 30, f"Page {doc.page}")
-        canvas.restoreState()
 
-    styles = getSampleStyleSheet()
-    st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=11.5, textColor=colors.white, leading=14)
-    st_b_sub = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
-    st_tlp = ParagraphStyle("TLP", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#fbbf24"), alignment=2, fontName="Helvetica-Bold")
-    st_utc = ParagraphStyle("UTC", parent=styles["Normal"], fontSize=7, textColor=colors.HexColor("#cbd5e1"), alignment=2)
-    st_sec = ParagraphStyle("SC", parent=styles["Heading2"], fontSize=8.8, textColor=colors.HexColor("#0f172a"), spaceBefore=5, spaceAfter=2)
-    st_sum = ParagraphStyle("SM", parent=styles["Normal"], fontSize=7.3, textColor=colors.HexColor("#1e293b"), leading=9, spaceAfter=3)
-    st_lbl = ParagraphStyle("LB", parent=styles["Normal"], fontSize=8.2, textColor=colors.HexColor("#0f172a"), fontName="Helvetica-Bold", spaceBefore=4, spaceAfter=2)
-    st_code = ParagraphStyle("CD", parent=styles["Code"], fontSize=6.8, leading=8.2, textColor=colors.HexColor("#0f172a"))
-    st_th = ParagraphStyle("TH", fontSize=7.8, textColor=colors.white)
-    st_td = ParagraphStyle("TD", fontSize=7.8, textColor=colors.HexColor("#1e293b"))
-    st_td_mono = ParagraphStyle("TDM", fontSize=7.8, fontName="Courier")
-    grid = [("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 2.8), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+class Acquisition:
+    """Takes each live artefact, hashes it at once and records when, how and by whom (ACQUISITION.log + .sha256)."""
 
-    banner = Table([
-        [Paragraph(_x(title), st_b_title), Paragraph(_x(tlp), st_tlp)],
-        [Paragraph("SECURITY OPERATIONS & DIGITAL FORENSICS  |  ISO/IEC 27037  |  RFC 3227  |  NIST SP 800-61", st_b_sub),
-         Paragraph(f"GENERATED UTC: {utc_stamp('%Y-%m-%d %H:%M:%SZ')}", st_utc)],
-    ], colWidths=[370, 153])
-    banner.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                                ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
-                                ("LEFTPADDING", (0, 0), (0, -1), 10), ("RIGHTPADDING", (1, 0), (1, -1), 10)]))
-    head = [banner, Paragraph("1. Executive Summary & Case Metadata", st_sec), Paragraph(_x(exec_summary), st_sum)]
+    def __init__(self, master, collector):
+        self.master, self.collector, self.rows = master, collector, []
 
-    t_rows = [[Paragraph("<b>Parameter</b>", st_th), Paragraph("<b>Record</b>", st_th)]]
-    t_rows += [[Paragraph(f"<b>{_x(k)}</b>", st_td), Paragraph(_x(v), st_td)] for k, v in meta_dict.items()]
-    tbl = Table(t_rows, colWidths=[150, 373])
-    tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (0, -1), colors.HexColor("#f8fafc"))] + grid))
-    head.append(tbl)
-
-    head.append(Paragraph("2. Indicators of Compromise (IoCs)", st_sec))
-    i_rows = [[Paragraph("<b>Indicator Type</b>", st_th), Paragraph("<b>Observable</b>", st_th), Paragraph("<b>Status</b>", st_th)]]
-    i_rows += [[Paragraph(_x(a), st_td), Paragraph(_x(b), st_td_mono), Paragraph(_x(c), st_td)] for a, b, c in ioc_rows]
-    itbl = Table(i_rows, colWidths=[125, 258, 140])
-    itbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b"))] + grid))
-    head.append(itbl)
-
-    def code_box(text, max_lines=None):
-        lines = text.splitlines()
-        if max_lines and len(lines) > max(max_lines, REPORT_KEEP_WHOLE):   # short blocks (commands, the log line) stay whole
-            lines = lines[:max_lines] + [f"... ({len(text.splitlines()) - max_lines} more lines in the hashed evidence files)"]
-        box = Table([[Paragraph("<br/>".join(_x(l) for l in lines), st_code)]], colWidths=[523])
-        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")), ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 4)]))
-        return box
-
-    def build_story(budget):
-        story = list(head)
-        for sec_title, blocks in sections_list:
-            story.append(Paragraph(_x(sec_title), st_sec))
-            for b_lbl, b_code in blocks:
-                if b_lbl:
-                    story.append(Paragraph(_x(b_lbl), st_lbl))
-                if b_code:
-                    story.extend([code_box(b_code, budget), Spacer(1, 3)])
-        next_sec = 4
-        if custody_box:
-            story.append(Paragraph(f"{next_sec}. Evidence Handling & Chain of Custody", st_sec))
-            story.append(code_box(custody_box))
-            next_sec += 1
-        story.append(Paragraph(f"{next_sec}. Report Integrity", st_sec))
-        story.append(code_box(report_integrity_steps(pdf_path)))
-        next_sec += 1
-        story.append(Paragraph(f"{next_sec}. Sign-Off", st_sec))
-        sig = Table([
-            [Paragraph("<b>Lead Analyst</b>", st_th), Paragraph("<b>Peer Review</b>", st_th)],
-            [Paragraph(f"Examiner: {_x(getpass.getuser())} (Incident Responder / DFIR Lab)<br/>Signature: ____________________________", st_td),
-             Paragraph(f"Audit vault: {_x(vault_status or 'not checked')}<br/>Reviewer / Date (UTC): ___________________", st_td)],
-        ], colWidths=[261, 262])
-        sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")), ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#f8fafc")),
-                                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")), ("PADDING", (0, 0), (-1, -1), 3)]))
-        story.append(sig)
-        return story
-
-    # One page: the type stays at its size; long evidence blocks are cut instead (the full text is in the hashed
-    # evidence files, and each cut block says how many lines it left out).
-    import io
-    for budget in REPORT_LINE_BUDGETS:
-        buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=20, bottomMargin=38)
-        doc.build(build_story(budget), onFirstPage=draw_footer, onLaterPages=draw_footer)
-        if doc.page == 1:
-            break
-    with open(pdf_path, "wb") as f:
-        f.write(buf.getvalue())
-    return pdf_path
+    def take(self, filename, cmd):
+        content = run_safe(cmd)
+        path = os.path.join(self.master, filename)
+        _write_private(path, content)
+        row = {"utc": iso_utc(), "file": filename, "bytes": os.path.getsize(path), "sha256": sha256_file(path),
+               "command": shlex.join(cmd), "collector": self.collector}
+        self.rows.append(row)
+        log = os.path.join(self.master, "ACQUISITION.log")
+        new = not os.path.exists(log)
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            if new:
+                f.write("# CyberShield DFIR acquisition log | utc\tfile\tbytes\tsha256\tcommand\tcollected_by\n")
+            f.write("\t".join(str(row[k]) for k in ("utc", "file", "bytes", "sha256", "command", "collector")) + "\n")
+        fd = os.open(os.path.join(self.master, "ACQUISITION.sha256"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write(f"{row['sha256']}  {filename}\n")
+        return content
 
 
 def _write_private(path, text):
@@ -972,28 +1177,313 @@ def _write_private(path, text):
         f.write(text)
 
 
-def hash_acquisition(master, names):
-    """Hashes freshly acquired files at once and appends them to ACQUISITION.sha256 (sha256sum format).
-
-    Memory and live state change every instant, so a second capture never has the same hash: the digest taken right
-    after acquisition is what later proves the file was not altered."""
-    lines = [f"{sha256_file(os.path.join(master, n))}  {n}" for n in names]
-    fd = os.open(os.path.join(master, "ACQUISITION.sha256"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(fd, "a", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    return lines
+VOLATILE_COMMANDS = (  # RFC 3227 order: network first, then processes, then sessions
+    ("volatile_network_sockets.txt", ["ss", "-tunap"]),
+    ("volatile_processes.txt", ["ps", "auxww"]),
+    ("volatile_sessions.txt", ["who", "-a"]),
+)
 
 
-def capture_volatile(master):
-    """RFC 3227: network sockets and processes first, then sessions. Returns {filename: content}."""
-    captured = {
-        "volatile_network_sockets.txt": run_safe(["ss", "-tunap"]),
-        "volatile_processes.txt": run_safe(["ps", "auxww"]),
-        "volatile_sessions.txt": run_safe(["who", "-a"]),
+def capture_volatile(master, acq=None):
+    """RFC 3227: network sockets and processes first, then sessions, each hashed as it is taken. Returns {file: content}."""
+    acq = acq or Acquisition(master, f"{getpass.getuser()}@{os.uname().nodename}")
+    return {fn: acq.take(fn, cmd) for fn, cmd in VOLATILE_COMMANDS}
+
+
+def _excerpt(t, filename, content, n=12):
+    lines = content.splitlines()
+    return t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines)), "\n".join(lines[:n]) or "(empty)"
+
+
+def build_report_model(action, alert_data, cfg, ev):
+    """Everything a forensic report states, as data: section A to K plus the summary page. Rendering is separate."""
+    lang = report_lang(cfg)
+    t = REPORT_TEXT[lang]
+    examiner, host = getpass.getuser(), os.uname().nodename
+    kind = {"ram": "volatile"}.get(action, action)
+    rid = str(alert_data.get("id", "manual"))
+    title = str(alert_data.get("title", "Security event"))
+    score = alert_data.get("cvss", "n/a")
+    band = severity_band(score)[0]
+    band_txt = BAND_PT.get(band, band) if lang == "PT" else band
+    mitre = f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}"
+    details = str(alert_data.get("details", ""))
+    iocs = extract_iocs(details)
+    block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
+    system = system_profile()
+    acq = Acquisition(ev["master"], f"{examiner}@{host}")
+
+    t_start = iso_utc()
+    facts, extra_custody, lock_note, ok_n = [], [], "", (0, 0)
+    if kind == "incident":
+        who = acq.take("incident_sessions_who.txt", ["who"])
+        last = acq.take("incident_recent_logins_last.txt", ["last", "-n", "5"])
+        facts += [_excerpt(t, "incident_sessions_who.txt", who), _excerpt(t, "incident_recent_logins_last.txt", last)]
+    else:
+        captured = capture_volatile(ev["master"], acq)
+        facts += [_excerpt(t, fn, captured[fn]) for fn, _ in VOLATILE_COMMANDS]
+    t_end = iso_utc()
+
+    if kind == "custody":
+        manifest, verif, ok = [], [], 0
+        names = sorted(f for f in os.listdir(ev["master"]) if os.path.isfile(os.path.join(ev["master"], f)))
+        for fn in names:
+            fp, dst = os.path.join(ev["master"], fn), os.path.join(ev["working"], fn)
+            digest = sha256_file(fp)
+            shutil.copy2(fp, dst)
+            match = sha256_file(dst) == digest
+            ok += match
+            verif.append(f"{fn}: {'OK' if match else 'MISMATCH'}")
+            os.chmod(fp, 0o444)
+            manifest.append(f"{digest}  {fn}")
+        manifest_path = os.path.join(ev["master"], "CHAIN-OF-CUSTODY.sha256")
+        _write_private(manifest_path, "\n".join(manifest) + "\n")
+        os.chmod(manifest_path, 0o444)
+        lock_note = t["lock_ro"]
+        if os.geteuid() == 0 and shutil.which("chattr"):
+            res = subprocess.run(["chattr", "+i"] + [os.path.join(ev["master"], f) for f in os.listdir(ev["master"])], capture_output=True)
+            if res.returncode == 0:
+                lock_note = t["lock_immutable"]
+        t_seal = iso_utc()
+        ok_n = (ok, len(names))
+        facts = [(t["f_manifest"] + f" (SHA-256 {sha256_file(manifest_path)})", "\n".join(manifest)),
+                 (t["f_working"], "\n".join(verif)), (t["f_lock"], f"{lock_note}\n{ev['master']}")] + facts
+        extra_custody.append((t_seal, t["c_seal"], examiner, "—", t["c_preserve"], t["c_copies"].format(ok=ok, n=len(names))))
+
+    report_path = ev["report_path"]
+    report_id = os.path.splitext(os.path.basename(report_path))[0]
+    t_report = iso_utc()
+    fmt = dict(host=host, rule=rid, title=title, band=band_txt, score=score, start=t_start, end=t_end,
+               ok=ok_n[0], n=ok_n[1], lock=lock_note)
+
+    ioc_rows = [
+        (t["ioc_ip"], ", ".join(iocs["ips"]) or t["ioc_none"], t["ioc_public"] if block_ip else t["ioc_internal"]),
+        (t["ioc_actor"], ", ".join(iocs["actors"]) or t["ioc_none"], ""),
+        (t["ioc_target"], ", ".join(iocs["users"]) or t["ioc_none"], ""),
+        (t["ioc_cmd"], ", ".join(iocs["commands"]) or t["ioc_none"], ""),
+    ]
+    recommended = []
+    if kind == "incident":
+        recommended = [t["rec_block"].format(ip=block_ip)] if block_ip else []
+        recommended.append(t["rec_account"])
+
+    timeline = []
+    if alert_data.get("timestamp"):
+        timeline.append((str(alert_data["timestamp"]), t["t_alert"].format(rule=rid)))
+    timeline.append((t_start, t["t_start"]))
+    timeline += [(r["utc"], t["t_file"].format(file=r["file"])) for r in acq.rows]
+    timeline.append((t_end, t["t_end"]))
+    if kind == "custody":
+        timeline.append((extra_custody[0][0], t["t_seal"]))
+    timeline += [(t_report, t["t_report"]), ("—", t["t_vault"])]
+
+    yes_no = {"yes": t["yes"], "no": t["no"]}.get(system["ntp"], t["unknown"])
+    tool = tool_profile()
+    return {
+        "lang": lang, "kind": kind, "tlp": cfg.get("tlp", "TLP:AMBER"),
+        "title": t[f"title_{kind}"], "report_id": report_id, "version": t["version_original"], "generated": t_report,
+        "case_id": ev["case_id"], "org": cfg.get("report_org") or t["def_org"],
+        "summary": t[f"sum_{kind}"].format(**fmt), "conclusion": t[f"conclusion_{kind}"],
+        "key_fact": details or "—",
+        "request": [(t["k_requester"], cfg.get("report_requester") or examiner), (t["k_request_date"], t_start),
+                    (t["k_purpose"], t[f"purpose_{kind}"].format(title=title)), (t["k_scope"], t["scope"].format(host=host)),
+                    (t["k_legal"], cfg.get("report_legal_basis") or t["def_legal"]),
+                    (t["k_examiner"], f"{examiner} @ {host}"), (t["k_role"], cfg.get("report_examiner_role") or t["def_role"])],
+        "alert": [(t["k_rule"], f"{rid} — {title}"), (t["k_score"], t["score_note"].format(score=score, band=band_txt)),
+                  (t["k_mitre"], mitre), (t["k_cwe"], alert_data.get("cwe") or alert_data.get("cve", "n/a")),
+                  (t["k_detected"], str(alert_data.get("timestamp", "—"))),
+                  (t["k_logsource"], str(alert_data.get("source", alert_data.get("logsource", "n/a")))),
+                  (t["k_sla"], str(alert_data.get("sla", "n/a")))],
+        "system": [(t["sys_hostname"], system["hostname"]), (t["sys_fqdn"], system["fqdn"]), (t["sys_os"], system["os"]),
+                   (t["sys_kernel"], system["kernel"]), (t["sys_arch"], system["arch"]),
+                   (t["sys_machine_id"], system["machine_id"] or t["unknown"]), (t["sys_hw"], system["hw"] or t["unknown"]),
+                   (t["sys_serial"], system["serial"] or t["serial_root"]), (t["sys_ip"], "\n".join(system["ips"]) or t["unknown"]),
+                   (t["sys_mac"], "\n".join(system["macs"]) or t["unknown"]), (t["sys_tz"], system["timezone"]),
+                   (t["sys_ntp"], yes_no), (t["sys_boot"], system["boot"]), (t["sys_now"], system["local_now"])],
+        "clock": f"{system['timezone']}; NTP: {yes_no}",
+        "window": f"{t_start} — {t_end}",
+        "tool": [(t["tool_name"], tool["name"]), (t["tool_engine"], f"{tool['engine']}\n{tool['engine_sha256']}"),
+                 (t["tool_rules"], f"{tool['rules']}\n{tool['rules_sha256']}"), (t["tool_python"], tool["python"]),
+                 (t["tool_validated"], t["tool_validated_text"])],
+        "commands": "\n".join(r["command"] for r in acq.rows),
+        "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"]),
+        "logline": details or "—", "iocs": ioc_rows, "facts": facts,
+        "interpretation": t["i_consistent"].format(title=title, mitre=alert_data.get("mitre", "n/a")),
+        "alternatives": [str(f) for f in (alert_data.get("falsepositives") or [])],
+        "note": str(alert_data.get("note", "")), "recommended": recommended, "limits": t["limits"],
+        "timeline": timeline,
+        "custody": [(t_end, t["c_collect"], examiner, "—", t["c_live"], t["c_hash_ok"])] + extra_custody,
+        "disposition": t["c_disposition_text"].format(master=ev["master"], working=ev["working"], report=report_path,
+                                                      retention=cfg.get("report_retention") or t["def_retention"]),
+        "integrity": report_integrity_steps(report_path, lang),
+        "vault": vault_status_text(cfg),
+        "examiner": examiner, "role": cfg.get("report_examiner_role") or t["def_role"],
+        "t": t,
     }
-    for fn, content in captured.items():
-        _write_private(os.path.join(master, fn), content)
-    return captured
+
+
+def render_report_text(model, path):
+    t = model["t"]
+    out = [model["title"], f"{model['tlp']} | {model['report_id']} | {model['version']}", "", t["s_summary"], model["summary"],
+           f"{t['k_conclusion']}: {model['conclusion']}", ""]
+    def rows(title, items):
+        out.extend([title] + [f"  {k}: {v}" for k, v in items] + [""])
+    rows(t["s_request"], model["request"])
+    rows(t["k_rule"], model["alert"])
+    rows(t["s_system"], model["system"])
+    rows(t["s_tool"], model["tool"])
+    out += [t["m_commands"], model["commands"], t["m_impact_text"], ""]
+    out += [t["s_acq"]] + ["\t".join(str(r[k]) for k in ("utc", "file", "bytes", "sha256", "command")) for r in model["acquisition"]] + [""]
+    out += [t["s_facts"], t["f_logline"], model["logline"]] + [f"{a}\n{b}" for a, b in model["facts"]] + [""]
+    out += [t["s_interp"], model["interpretation"]] + [f"- {a}" for a in model["alternatives"]] + [f"- {x}" for x in model["limits"]] + [""]
+    out += [t["s_timeline"]] + [f"  {a}  {b}" for a, b in model["timeline"]] + [""]
+    out += [t["s_custody"]] + ["  " + " | ".join(r) for r in model["custody"]] + [model["disposition"], ""]
+    out += [t["s_integrity"], model["integrity"], "", t["s_sign"], t["declaration"], "",
+            "(Install python3-reportlab for the PDF version.)"]
+    _write_private(path, "\n".join(out) + "\n")
+    return path
+
+
+def render_report_pdf(model, pdf_path):
+    """Summary page for the SOC, then annexes A-K for the case file; 'Page X of Y' on every page."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.pdfgen import canvas as rl_canvas
+        from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
+    except ImportError:
+        return render_report_text(model, pdf_path[:-4] + ".txt" if pdf_path.endswith(".pdf") else pdf_path + ".txt")
+
+    t = model["t"]
+    footer_left = f"{model['tlp']}  |  {model['report_id']}  |  v{model['version']}  |  {model['org']}"
+
+    class NumberedCanvas(rl_canvas.Canvas):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self._pages = []
+
+        def showPage(self):
+            self._pages.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._pages)
+            for state in self._pages:
+                self.__dict__.update(state)
+                self.saveState()
+                self.setStrokeColor(colors.HexColor("#cbd5e1"))
+                self.line(36, 42, A4[0] - 36, 42)
+                self.setFont("Helvetica", 7)
+                self.setFillColor(colors.HexColor("#475569"))
+                self.drawString(36, 30, footer_left[:120])
+                self.drawRightString(A4[0] - 36, 30, t["page"].format(p=self._pageNumber, n=total))
+                self.restoreState()
+                super().showPage()
+            super().save()
+
+    styles = getSampleStyleSheet()
+    ink, line_c = colors.HexColor("#0f172a"), colors.HexColor("#cbd5e1")
+    st_b_title = ParagraphStyle("BT", parent=styles["Heading1"], fontSize=12, textColor=colors.white, leading=15)
+    st_b_sub = ParagraphStyle("BS", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#94a3b8"))
+    st_tlp = ParagraphStyle("TLP", parent=styles["Normal"], fontSize=8, textColor=colors.HexColor("#fbbf24"), alignment=2, fontName="Helvetica-Bold")
+    st_utc = ParagraphStyle("UTC", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#cbd5e1"), alignment=2)
+    st_sec = ParagraphStyle("SC", parent=styles["Heading2"], fontSize=10.5, textColor=ink, spaceBefore=8, spaceAfter=4)
+    st_body = ParagraphStyle("BD", parent=styles["Normal"], fontSize=8.8, leading=11.5, textColor=colors.HexColor("#1e293b"), spaceBefore=3, spaceAfter=4)
+    st_lbl = ParagraphStyle("LB", parent=styles["Normal"], fontSize=8.6, textColor=ink, fontName="Helvetica-Bold", spaceBefore=5, spaceAfter=2)
+    st_code = ParagraphStyle("CD", parent=styles["Code"], fontSize=7.2, leading=8.8, textColor=ink, leftIndent=0)
+    st_th = ParagraphStyle("TH", fontSize=8, leading=10, textColor=colors.white, fontName="Helvetica-Bold")
+    st_td = ParagraphStyle("TD", fontSize=8.2, leading=10.2, textColor=colors.HexColor("#1e293b"))
+    st_tdb = ParagraphStyle("TDB", parent=st_td, fontName="Helvetica-Bold")
+    st_mono = ParagraphStyle("TDM", fontSize=7, leading=8.6, fontName="Courier", textColor=ink)
+    grid = [("GRID", (0, 0), (-1, -1), 0.5, line_c), ("PADDING", (0, 0), (-1, -1), 3), ("VALIGN", (0, 0), (-1, -1), "TOP")]
+
+    def p(text, style=st_td):
+        return Paragraph(_x(text).replace("\n", "<br/>"), style)
+
+    def kv_table(rows, w0=150):
+        tbl = Table([[p(k, st_tdb), p(v)] for k, v in rows], colWidths=[w0, 523 - w0])
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f8fafc"))] + grid))
+        return tbl
+
+    def head_table(cols, rows, widths, mono_cols=(), blank_rows=0):
+        data = [[p(c, st_th) for c in cols]]
+        data += [[p(v, st_mono if i in mono_cols else st_td) for i, v in enumerate(r)] for r in rows]
+        data += [[""] * len(cols) for _ in range(blank_rows)]   # rows to fill in by hand (24 pt: room to write)
+        tbl = Table(data, colWidths=widths, repeatRows=1, rowHeights=[None] * (1 + len(rows)) + [24] * blank_rows)
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ink)] + grid))
+        return tbl
+
+    def code(text):
+        box = Table([[Paragraph("<br/>".join(_x(l) for l in str(text).splitlines()) or " ", st_code)]], colWidths=[523])
+        box.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f1f5f9")), ("BOX", (0, 0), (-1, -1), 0.5, line_c),
+                                 ("PADDING", (0, 0), (-1, -1), 4)]))
+        return box
+
+    def section(title, *flowables):
+        return [KeepTogether([Paragraph(_x(title), st_sec), flowables[0]])] + list(flowables[1:])
+
+    banner = Table([
+        [p(model["title"], st_b_title), p(model["tlp"], st_tlp)],
+        [p(t["standards"], st_b_sub), p(f"{t['generated']}: {model['generated']}", st_utc)],
+    ], colWidths=[360, 163])
+    banner.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), ink), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                                ("TOPPADDING", (0, 0), (-1, 0), 9), ("BOTTOMPADDING", (0, 1), (-1, 1), 9),
+                                ("LEFTPADDING", (0, 0), (0, -1), 10), ("RIGHTPADDING", (1, 0), (1, -1), 10)]))
+    req = dict(model["request"])
+    al = dict(model["alert"])
+    story = [banner, Paragraph(_x(t["s_summary"]), st_sec), p(model["summary"], st_body),
+             kv_table([(t["k_case"], model["case_id"]), (t["k_report"], f"{model['report_id']}  ·  v{model['version']}"),
+                       (t["k_org"], model["org"]), (t["k_requester"], req[t["k_requester"]]), (t["k_legal"], req[t["k_legal"]]),
+                       (t["k_system"], f"{dict(model['system'])[t['sys_hostname']]}  ·  {dict(model['system'])[t['sys_os']]}"),
+                       (t["k_rule"], al[t["k_rule"]]), (t["k_score"], al[t["k_score"]]), (t["k_mitre"], al[t["k_mitre"]]),
+                       (t["k_window"], model["window"]), (t["k_clock"], model["clock"]),
+                       (t["k_examiner"], f"{req[t['k_examiner']]} — {model['role']}"), (t["k_vault"], model["vault"])]),
+             Paragraph(_x(t["k_finding"]), st_lbl), code(model["key_fact"]),
+             Paragraph(_x(t["k_conclusion"]), st_lbl), p(model["conclusion"], st_body),
+             Paragraph(_x(t["s_integrity"]), st_lbl), code(model["integrity"]),
+             PageBreak()]
+
+    story += section(t["s_request"], kv_table(model["request"]))
+    story += section(t["s_system"], kv_table(model["system"]))
+    story += section(t["s_tool"], kv_table(model["tool"]), Paragraph(_x(t["m_commands"]), st_lbl), code(model["commands"]),
+                     Paragraph(_x(t["m_impact"]), st_lbl), p(t["m_impact_text"], st_body),
+                     Paragraph(_x(t["m_deviations"]), st_lbl), p(t["m_deviations_none"], st_body))
+    story += section(t["s_acq"], head_table(t["acq_cols"], [(r["utc"], r["file"], str(r["bytes"]), r["sha256"], r["command"])
+                                                           for r in model["acquisition"]], [72, 112, 38, 176, 125], mono_cols=(3, 4)),
+                     p(model["acq_note"], st_body))
+    facts = [Paragraph(_x(t["f_logline"]), st_lbl), code(model["logline"]), Paragraph(_x(t["f_iocs"]), st_lbl),
+             head_table(t["ioc_cols"], model["iocs"], [130, 263, 130], mono_cols=(1,))]
+    for lbl, body in model["facts"]:
+        facts += [Paragraph(_x(lbl), st_lbl), code(body)]
+    story += section(t["s_facts"], *facts)
+    interp = [p(model["interpretation"], st_body), Paragraph(_x(t["i_alternatives"]), st_lbl),
+              p("\n".join(f"• {a}" for a in model["alternatives"]) or t["i_alternatives_none"], st_body)]
+    if model["note"]:
+        interp += [Paragraph(_x(t["i_note"]), st_lbl), p(model["note"], st_body)]
+    if model["recommended"]:
+        interp += [Paragraph(_x(t["i_recommended"]), st_lbl), p("\n".join(f"• {r}" for r in model["recommended"]), st_body)]
+    interp += [Paragraph(_x(t["i_limits"]), st_lbl), p("\n".join(f"• {x}" for x in model["limits"]), st_body)]
+    story += section(t["s_interp"], *interp)
+    story += section(t["s_timeline"], head_table(["UTC", ""], model["timeline"], [130, 393], mono_cols=(0,)))
+    story += section(t["s_custody"], head_table(t["c_cols"], model["custody"], [92, 96, 70, 70, 85, 110], blank_rows=4),
+                     Paragraph(_x(t["c_disposition"]), st_lbl), code(model["disposition"]))
+    story += section(t["s_integrity"], code(model["integrity"]))
+    story += section(t["s_gloss"], kv_table(t["gloss"], 95), p(t["privacy"], st_body))
+    sig_rows = [[p(t["sig_examiner"], st_th), p(t["sig_reviewer"], st_th), p(t["sig_authoriser"], st_th)],
+                [p(f"{t['sig_name']}: {model['examiner']}\n{t['sig_role']}: {model['role']}\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________"),
+                 p(f"{t['sig_name']}: ____________\n{t['sig_role']}: ____________\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________"),
+                 p(f"{t['sig_name']}: ____________\n{t['sig_role']}: ____________\n\n{t['sig_signature']}: ____________\n{t['sig_date']}: ____________")]]
+    sig = Table(sig_rows, colWidths=[175, 174, 174])
+    sig.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), ink)] + grid))
+    story += section(t["s_sign"], p(t["declaration"], st_body), sig)
+
+    os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
+    doc = SimpleDocTemplate(pdf_path, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=28, bottomMargin=52,
+                            title=f"{model['title']} {model['report_id']}", author=model["examiner"],
+                            subject=model["case_id"], creator=f"CyberShield DFIR {__version__}")
+    doc.build(story, canvasmaker=NumberedCanvas)
+    return pdf_path
 
 
 def execute_forensic_action(action, alert_data, cfg=None, base_dir=None):
@@ -1077,7 +1567,13 @@ def verify_report(path, cfg):
     return code, "\n".join(lines)
 
 
+REPORT_PREFIX = {"incident": "SECURITY-INCIDENT", "volatile": "VOLATILE-STATE", "custody": "CHAIN-OF-CUSTODY"}
+
+
 def _execute_forensic_action(action, alert_data, cfg, base_ev):
+    kind = {"ram": "volatile"}.get(action, action)
+    if kind not in REPORT_PREFIX:
+        raise ValueError(f"unknown action {action!r}")
     ts_id = utc_stamp("%Y%m%d-%H%M%S-%fZ")
     rule = re.sub(r"[^A-Za-z0-9-]", "", str(alert_data.get("id", "manual")))[:24] or "manual"
     case_id = f"CASE-{rule}-{ts_id}"
@@ -1085,115 +1581,20 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     master, working = os.path.join(ev_dir, "01_IMMUTABLE_MASTER"), os.path.join(ev_dir, "02_WORKING_COPY")
     for d in (out_dir, master, working):
         os.makedirs(d, mode=0o700, exist_ok=True)
-
-    iocs = extract_iocs(alert_data.get("details", ""))
-    now_loc, now_utc = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), utc_stamp("%Y-%m-%d %H:%M:%S UTC")
-    analyst, host = getpass.getuser(), os.uname().nodename
-    sev, cvss_v = str(alert_data.get("severity", "MEDIUM")).upper(), alert_data.get("cvss", "n/a")
-    tlp = cfg.get("tlp", "TLP:AMBER")
-    status = vault_status_text(cfg)
-    block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
-    ioc_table = [
-        ("Source IP Address", ", ".join(iocs["ips"]) or "None (local event)", "Public: can be contained" if block_ip else "Not blockable (internal/none)"),
-        ("Acting user (origin)", ", ".join(iocs["actors"]) or "Not present in the log line", "Who ran / requested it"),
-        ("Target account", ", ".join(iocs["users"]) or "Not present in the log line", "Review account activity"),
-        ("Command / Vector", ", ".join(iocs["commands"]) or str(alert_data.get("mitre", "n/a")), "Recorded in the report"),
-    ]
-    base_meta = {
-        "Case / Incident ID": case_id,
-        "Detection rule": f"{alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}",
-        "Severity score": f"{cvss_v}/10 [{sev}] (CVSS-scale risk score assigned by the rule, not a CVSS assessment)",
-        "MITRE ATT&CK": f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}",
-        "Weakness (CWE)": alert_data.get("cwe") or alert_data.get("cve", "n/a"),
-        "Examiner / Host": f"{analyst} @ {host} (Linux)",
-    }
-
-    if action in ("ram", "volatile"):
-        captured = capture_volatile(master)
-        acq = hash_acquisition(master, sorted(captured))
-        summary = (f"Live collection of volatile system state on '{host}' following RFC 3227 order of volatility "
-                   "(network sockets, process list, sessions), each file hashed (SHA-256) right after acquisition. "
-                   "Process memory was NOT dumped automatically; the manual procedure, with its hashing step, is listed below.")
-        meta = dict(base_meta, **{"Acquisition timestamp": f"{now_loc} ({now_utc})"})
-        secs = [("3. Collected Artifacts & Procedures", [
-            ("[DONE] Captured and hashed at acquisition (ACQUISITION.sha256) in the master folder:", f"{master}\n" + "\n".join(acq)),
-            ("Live sockets (ss -tunap), first lines:", "\n".join(captured["volatile_network_sockets.txt"].splitlines()[:6])),
-            ("[MANUAL] Process memory acquisition (not performed by CyberShield):",
-             f"M='{master}'\n"
-             'sudo cp -p /proc/<PID>/exe "$M/binary.dump" && sudo gcore -o "$M/ram_memory" <PID>\n'
-             'cd "$M" && sudo sha256sum -- binary.dump ram_memory.<PID> | sudo tee -a ACQUISITION.sha256   # hash at once\n'
-             "Full RAM: a dedicated tool such as AVML or LiME; hash its output the same way."),
-        ])]
-        return export_pdf_report(os.path.join(out_dir, f"VOLATILE-STATE-{ts_id}.pdf"), "VOLATILE STATE ACQUISITION REPORT (RFC 3227)",
-                                 summary, meta, ioc_table, secs, "", tlp, status)
-
-    if action == "custody":
-        capture_volatile(master)
-        manifest, verif = [], []
-        for fn in sorted(os.listdir(master)):
-            fp = os.path.join(master, fn)
-            if not os.path.isfile(fp):
-                continue
-            digest = sha256_file(fp)
-            dst = os.path.join(working, fn)
-            shutil.copy2(fp, dst)
-            verif.append(f"{fn}: {'OK' if sha256_file(dst) == digest else 'MISMATCH'} (working copy re-hashed)")
-            os.chmod(fp, 0o444)
-            manifest.append(f"{digest}  {fn}")
-        manifest_txt = "\n".join(manifest) + "\n"
-        manifest_path = os.path.join(master, "CHAIN-OF-CUSTODY.sha256")
-        _write_private(manifest_path, manifest_txt)
-        manifest_digest = sha256_file(manifest_path)
-        record_path = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
-        _write_private(record_path, f"Case: {case_id}\nSealed (UTC): {now_utc}\nCustodian: {analyst} @ {host}\n"
-                                    f"Manifest: {manifest_path}\nManifest SHA-256: {manifest_digest}\n"
-                                    "Verify: cd 02_WORKING_COPY && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256\n")
-        os.chmod(manifest_path, 0o444)
-        lock_note = "chmod 0444 (read-only; the owner can still revert this)"
-        if os.geteuid() == 0 and shutil.which("chattr"):
-            res = subprocess.run(["chattr", "+i"] + [os.path.join(master, f) for f in os.listdir(master)], capture_output=True)
-            if res.returncode == 0:
-                lock_note = "chattr +i (immutable until root runs chattr -i)"
-        summary = (f"Chain of custody for '{case_id}': volatile artifacts collected, hashed (SHA-256) and copied to a separate "
-                   f"working folder whose copies were re-hashed. Master files locked with {lock_note}.")
-        meta = dict(base_meta, **{"Sealing timestamp (UTC)": now_utc, "Manifest SHA-256": manifest_digest,
-                                  "Compliance reference": alert_data.get("compliance", "n/a")})
-        secs = [("3. Hash Manifest & Verification", [
-            ("SHA-256 manifest (sha256sum format):", manifest_txt.strip()),
-            ("Working-copy verification:", "\n".join(verif) + f"\nMaster: {master}"),
-        ])]
-        cust = (f"[{now_utc}] Sealed by: {analyst}\nReleased by (name) : ______________________________\n"
-                "Received by (name) : ______________________________\nDate / time (UTC)  : ______________________________")
-        return export_pdf_report(os.path.join(out_dir, f"CHAIN-OF-CUSTODY-{ts_id}.pdf"), "DIGITAL EVIDENCE & CHAIN OF CUSTODY RECORD (ISO/IEC 27037)",
-                                 summary, meta, ioc_table, secs, cust, tlp, status)
-
-    who_out, last_out = run_safe(["who"]), run_safe(["last", "-n", "5"])
-    for fn, content in (("incident_sessions_who.txt", who_out), ("incident_recent_logins_last.txt", last_out)):
-        _write_private(os.path.join(master, fn), content)
-    hash_acquisition(master, ["incident_recent_logins_last.txt", "incident_sessions_who.txt"])
-    recommended = f"sudo cybershield --block {block_ip}" if block_ip else "Review the account; if the activity was not yours, change the password (passwd) and check sudoers."
-    summary = (f"Alert '{alert_data.get('title', 'Security event')}' raised on '{host}' and triaged following NIST SP 800-61: "
-               "indicators extracted from the log line and containment options listed.")
-    meta = dict(base_meta, **{"Detection timestamp": alert_data.get("timestamp", f"{now_loc} ({now_utc})"),
-                              "Log source": alert_data.get("source", alert_data.get("logsource", "n/a")),
-                              "Response SLA (rule)": alert_data.get("sla", "n/a"),
-                              "Compliance reference": alert_data.get("compliance", "n/a"),
-                              "Known false positives (rule)": known_false_positives(alert_data) or "None listed"})
-    secs = [("3. Analysis & Containment", [
-        ("STEP 1 — Active sessions (who):", who_out.strip() or "No active TTY"),
-        ("STEP 2 — Recent logins (last -n 5):", last_out.strip()),
-        ("STEP 3 — Recommended containment:", recommended),
-        ("Raw log line (the evidence that raised the alert):", alert_data.get("details", "") or "n/a"),
-    ])]
-    return export_pdf_report(os.path.join(out_dir, f"SECURITY-INCIDENT-{ts_id}.pdf"), "SECURITY INCIDENT REPORT (NIST SP 800-61)",
-                             summary, meta, ioc_table, secs, "", tlp, status)
+    ev = {"case_id": case_id, "master": master, "working": working,
+          "report_path": os.path.join(out_dir, f"{REPORT_PREFIX[kind]}-{ts_id}.pdf")}
+    model = build_report_model(kind, alert_data, cfg, ev)
+    if kind == "custody":
+        record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
+        _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
+    return render_report_pdf(model, ev["report_path"])
 
 
 # --------------------------------------------------------------------------- triage console (GUI)
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.8 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.9 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -1216,7 +1617,7 @@ UI = {
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE (NO WARRANTIES)",
     },
     "PT": {
-        "title": "CyberShield DFIR v4.8 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.9 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],

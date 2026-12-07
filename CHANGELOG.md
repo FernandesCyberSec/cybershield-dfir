@@ -4,6 +4,23 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.9.0] - 2026-12-07
+### Changed
+- **Linux reports rewritten as forensic reports** (incident, volatile state, chain of custody), asked for by the author, following SWGDE 18-Q-002, ISO/IEC 27037/27042, RFC 3227 and the ACPO principles. A summary page for the SOC, then annexes:
+  - A request, purpose, scope and **legal basis / authority**; B the system (OS, kernel, machine-id, hardware and serial, IPs, MACs, time zone, **NTP status**, boot time);
+  - C the tool (**version and SHA-256 of the engine and rules**), the exact commands, the **impact of live acquisition** and deviations; D the **acquisition log** (UTC with milliseconds, bytes, SHA-256, command, collector) for each file;
+  - E observed facts (the log line verbatim, never cut) kept apart from F interpretation ("consistent with", alternative explanations, recommended actions not performed, limitations);
+  - G timeline (UTC); H chain of custody with rows to fill in by hand and the **disposition of evidence**; I integrity; J glossary and data-protection note; K declaration and signatures (examiner, reviewer, authoriser).
+- "Page X of Y" on every page; PDF metadata (title, author, case). Reports are in **Portuguese** when the language is PT.
+- Every evidence file is hashed as it is taken and listed in `ACQUISITION.log` (UTC, file, bytes, SHA-256, command, collector) next to `ACQUISITION.sha256`.
+- One time format everywhere in reports and evidence: ISO 8601 UTC with milliseconds (`2026-12-07T21:41:04.123Z`).
+- The one-page limit of 4.8.1 is replaced by the summary page; long evidence is excerpted (12 lines) with the full file in the evidence folder.
+- Installer: `--org`, `--legal-basis`, `--examiner-role`, `--requester`, `--retention`, kept across reinstalls.
+- Tests: every section in the three report types in both languages, the acquisition log matches the files, the timeline is ordered, config fields reach the report, the log line is never cut, page X of Y, the text fallback.
+
+### Not changed
+- Windows reports keep the 4.8 format; the Windows code from 4.7 on has not yet run in CI.
+
 ## [4.8.2] - 2026-12-07
 ### Fixed
 - **Severity colours follow CVSS v3.1**, checked at the author's request. The Linux console had two colours (red for critical and high, blue for the rest) and the Windows console badge was always blue, even for a critical alert.

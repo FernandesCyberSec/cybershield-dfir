@@ -1,5 +1,5 @@
 @echo off
-:: CyberShield DFIR v4.8 - Windows installer launcher (MIT License, educational use only)
+:: CyberShield DFIR v4.9 - Windows installer launcher (MIT License, educational use only)
 :: Elevates if needed, then runs install-windows.ps1 from this folder.
 net session >nul 2>&1
 if errorlevel 1 (

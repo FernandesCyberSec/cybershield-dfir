@@ -96,7 +96,7 @@ case "$MODE" in
 esac
 
 if [ "$MODE" = help ]; then
-    payload | tar -xzOf - linux/install-linux.sh | sed -n '2,7p'
+    payload | tar -xzOf - linux/install-linux.sh | sed -n '2,9p'
     exit 0
 fi
 if [ "$(id -u)" -ne 0 ]; then

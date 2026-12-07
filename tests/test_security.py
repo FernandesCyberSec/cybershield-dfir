@@ -224,7 +224,8 @@ def test_custody_export(cfg, tmp_path, monkeypatch):
     case = next(p for p in (tmp_path / "ev").iterdir() if p.name.startswith("CASE-cs-lin-003-"))
     master = case / "01_IMMUTABLE_MASTER"
     manifest = (master / "CHAIN-OF-CUSTODY.sha256").read_text().splitlines()
-    assert len(manifest) == 3
+    assert sorted(r.split("  ", 1)[1] for r in manifest) == ["ACQUISITION.log", "ACQUISITION.sha256", "volatile_network_sockets.txt",
+                                                              "volatile_processes.txt", "volatile_sessions.txt"]
     for row in manifest:
         digest, name = row.split("  ", 1)
         assert cs.sha256_file(master / name) == digest == cs.sha256_file(case / "02_WORKING_COPY" / name)
@@ -520,23 +521,86 @@ def _pdf_pages(path):
         return len(re.findall(rb"/Type /Page[^s]", f.read()))
 
 
-@pytest.mark.parametrize("action", ["incident", "volatile", "custody"])
-def test_reports_fit_on_one_page_even_with_long_evidence(action, cfg, tmp_path, monkeypatch):
-    pytest.importorskip("reportlab")
-    long_out = "\n".join(f"tcp   ESTAB  0  0  192.168.88.249:{40000 + i}  142.250.{i % 255}.{i % 200}:443  "
-                         f"users:((\"firefox\",pid={3000 + i},fd={i}))" for i in range(400))
-    monkeypatch.setattr(cs, "run_safe", lambda cmd, *a, **k: long_out)
+ISO_MS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+
+
+def _model(action, cfg, tmp_path, monkeypatch, out="x\n", **alert_extra):
+    monkeypatch.setattr(cs, "run_safe", lambda cmd, *a, **k: out)
     monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
-    alert = dict(cs.DEMO_ALERT, timestamp="2026-12-07T21:00:00Z",
-                 details=("Dec  7 21:30:01 a-very-long-hostname-for-the-lab sudo: pam_unix(sudo:auth): authentication failure; "
-                          "logname=mint uid=1000 euid=0 tty=/dev/pts/1 ruser=mint rhost=203.0.113.250 user=administrator-account " * 3)[:240])
-    base = tmp_path / ("evidence-folder-with-a-rather-long-name-" * 2)
-    path = cs.execute_forensic_action(action, alert, cfg, base_dir=str(base))
-    assert path.endswith(".pdf") and _pdf_pages(path) == 1
-    if action == "incident":                                     # the cut lines exist, hashed, in the evidence folder
-        master = next(base.glob("CASE-*")) / "01_IMMUTABLE_MASTER"
-        assert (master / "incident_sessions_who.txt").read_text() == long_out
-        assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0
+    case = tmp_path / "CASE-test"
+    ev = {"case_id": "CASE-test", "master": str(case / "01_IMMUTABLE_MASTER"), "working": str(case / "02_WORKING_COPY"),
+          "report_path": str(tmp_path / "Relatorios-SOC" / "REPORT-1.pdf")}
+    for d in (ev["master"], ev["working"]):
+        os.makedirs(d)
+    alert = dict(cs.DEMO_ALERT, timestamp="2026-12-07T21:00:00Z", **alert_extra)
+    return cs.build_report_model(action, alert, cfg, ev), ev
+
+
+@pytest.mark.parametrize("action", ["incident", "volatile", "custody"])
+@pytest.mark.parametrize("lang", ["EN", "PT"])
+def test_forensic_report_states_what_a_court_report_needs(action, lang, cfg, tmp_path, monkeypatch):
+    """SWGDE 18-Q-002 / ACPO: request and authority, the system, the tool, each acquisition, facts vs interpretation,
+    timeline, custody and disposition, integrity, declaration."""
+    m, ev = _model(action, dict(cfg, lang=lang), tmp_path, monkeypatch)
+    t = cs.REPORT_TEXT[lang]
+    assert m["lang"] == lang and m["title"] == t[f"title_{action}"]
+    req = dict(m["request"])
+    assert req[t["k_legal"]] == t["def_legal"] and req[t["k_purpose"]] and req[t["k_scope"]]
+    system = dict(m["system"])
+    for key in ("sys_hostname", "sys_os", "sys_kernel", "sys_machine_id", "sys_tz", "sys_ntp", "sys_boot"):
+        assert system[t[key]]
+    tool = dict(m["tool"])
+    assert cs.sha256_file(os.path.realpath(cs.__file__)) in tool[t["tool_engine"]]
+    assert m["acquisition"] and m["commands"]
+    for row in m["acquisition"]:                                   # each item: when, what, how big, hash, how
+        assert ISO_MS.match(row["utc"]) and row["command"]
+        assert cs.sha256_file(os.path.join(ev["master"], row["file"])) == row["sha256"]
+    log = open(os.path.join(ev["master"], "ACQUISITION.log"), encoding="utf-8").read().splitlines()
+    assert log[0].startswith("# CyberShield DFIR acquisition log") and len(log) == 1 + len(m["acquisition"])
+    times = [a for a, _ in m["timeline"] if ISO_MS.match(a)]
+    assert times == sorted(times)
+    assert m["custody"][0][1] == t["c_collect"] and ev["master"] in m["disposition"]
+    assert m["limits"] and m["interpretation"] and "sha256sum -c" in m["integrity"]
+    if action == "custody":
+        assert m["custody"][1][5] == t["c_copies"].format(ok=5, n=5)
+
+
+def test_report_fields_come_from_the_config(cfg, tmp_path, monkeypatch):
+    conf = dict(cfg, report_org="ACME SOC", report_legal_basis="Mandado n.º 12/2026", report_requester="Dr. Silva",
+                report_examiner_role="Perito forense certificado", report_retention="5 anos")
+    m, _ = _model("incident", conf, tmp_path, monkeypatch)
+    req = dict(m["request"])
+    assert m["org"] == "ACME SOC" and "Mandado n.º 12/2026" in req.values() and "Dr. Silva" in req.values()
+    assert m["role"] == "Perito forense certificado" and "5 anos" in m["disposition"]
+
+
+def test_long_evidence_is_excerpted_but_the_log_line_never(cfg, tmp_path, monkeypatch):
+    long_out = "\n".join(f"line {i}" for i in range(400))
+    line = "Dec  7 21:30:01 oem sshd[1]: Failed password for root from 185.220.101.42 port 2222 ssh2 " * 4
+    m, ev = _model("incident", cfg, tmp_path, monkeypatch, out=long_out, details=line)
+    assert m["logline"] == line and m["key_fact"] == line
+    assert all(len(body.splitlines()) <= 12 for _, body in m["facts"])
+    assert open(os.path.join(ev["master"], "incident_sessions_who.txt"), encoding="utf-8").read() == long_out
+
+
+@pytest.mark.parametrize("lang, page_word", [("EN", b"Page 1 of "), ("PT", b"gina 1 de ")])
+def test_pdf_has_summary_page_annexes_and_page_x_of_y(lang, page_word, cfg, tmp_path, monkeypatch):
+    rl_config = pytest.importorskip("reportlab.rl_config")
+    monkeypatch.setattr(rl_config, "pageCompression", 0)
+    m, ev = _model("custody", dict(cfg, lang=lang), tmp_path, monkeypatch)
+    path = cs.render_report_pdf(m, ev["report_path"])
+    n = _pdf_pages(path)
+    data = open(path, "rb").read()
+    last = f"gina {n} de {n}".encode() if lang == "PT" else f"Page {n} of {n}".encode()
+    assert n >= 3 and page_word in data and last in data
+
+
+def test_text_report_when_reportlab_is_missing(cfg, tmp_path, monkeypatch):
+    m, ev = _model("volatile", dict(cfg, lang="PT"), tmp_path, monkeypatch)
+    path = cs.render_report_text(m, str(tmp_path / "r.txt"))
+    text = open(path, encoding="utf-8").read()
+    for key in ("s_request", "s_system", "s_tool", "s_acq", "s_facts", "s_interp", "s_timeline", "s_custody", "s_integrity", "s_sign"):
+        assert cs.REPORT_TEXT["PT"][key] in text
 
 
 @pytest.mark.parametrize("score, label", [(10, "CRITICAL"), (9.0, "CRITICAL"), (8.9, "HIGH"), (7.0, "HIGH"), (6.9, "MEDIUM"),
