@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.11 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.12 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.11.0"
+__version__ = "4.12.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -712,6 +712,82 @@ def system_shutting_down():
     return state == "stopping"
 
 
+# --------------------------------------------------------------------------- health: clock and heartbeat (v4.12)
+
+HEALTH_LOG = "/var/log/cybershield/health.log"
+HEALTH_INTERVAL_SEC = 300        # NTP state is checked every 5 min
+NTP_GRACE_SEC = 900              # no alert while the machine has been up less than 15 min (NTP still starting)
+CLOCK_JUMP_SEC = 120             # wall clock moving this much against the boot clock is reported
+HEARTBEAT_SEC = 900              # one heartbeat record in the SIEM export every 15 min
+
+
+def ntp_status():
+    """'yes', 'no' or 'unknown' (no timedatectl)."""
+    v = run_safe(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]).strip().lower()
+    return v if v in ("yes", "no") else "unknown"
+
+
+def boot_clock():
+    """Seconds since boot, counting suspend (CLOCK_BOOTTIME), so a resume is not mistaken for a clock change."""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):
+        return time.monotonic()
+
+
+class HealthMonitor:
+    """Writes clock problems to the health log, read by Sigma rules cs-lin-022/023 like any other log."""
+
+    def __init__(self, log_path=HEALTH_LOG, ntp=ntp_status, wall=time.time, boot=boot_clock):
+        self.log_path, self.ntp, self.wall, self.boot = log_path, ntp, wall, boot
+        self.ref = (wall(), boot())
+        self.last_ntp_check = None
+        self.reported = None          # last NTP state written ('no' or 'yes')
+        self.state = "unknown"
+
+    def _line(self, text):
+        return f"{iso_utc()} {sanitize_field(os.uname().nodename, 64)} cybershield-health: {text}"
+
+    def check(self):
+        lines = []
+        wall, boot = self.wall(), self.boot()
+        delta = (wall - self.ref[0]) - (boot - self.ref[1])
+        if abs(delta) > CLOCK_JUMP_SEC:
+            expected = datetime.fromtimestamp(self.ref[0] + (boot - self.ref[1]), timezone.utc)
+            lines.append(self._line(f"CLOCK_JUMP delta={delta:+.0f}s expected={iso_utc(expected)} "
+                                    f"now={iso_utc(datetime.fromtimestamp(wall, timezone.utc))} ntp={self.state}"))
+        self.ref = (wall, boot)
+        if self.last_ntp_check is None or boot - self.last_ntp_check >= HEALTH_INTERVAL_SEC:
+            self.last_ntp_check = boot
+            self.state = self.ntp()
+            if self.state == "no" and boot >= NTP_GRACE_SEC and self.reported != "no":
+                lines.append(self._line(f"CLOCK_UNSYNCHRONISED ntp=no uptime={int(boot)}s"))
+                self.reported = "no"
+            elif self.state == "yes" and self.reported == "no":
+                lines.append(self._line("CLOCK_SYNCHRONISED ntp=yes"))
+                self.reported = "yes"
+        if lines:
+            os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
+            _append_private(self.log_path, "\n".join(lines) + "\n")
+        return lines
+
+
+def rules_digest(paths=None):
+    for p in paths or RULE_PATHS:
+        if os.path.isfile(p):
+            return sha256_file(p)
+    return ""
+
+
+def write_heartbeat(cfg, rules, fim_files=None, ntp="unknown"):
+    """One record in the SIEM export (not in the vault chain): proves the sensor is alive and says what it runs."""
+    rec = {"timestamp": utc_stamp(), "host": sanitize_field(os.uname().nodename, 64), "severity": "HEARTBEAT",
+           "title": "CyberShield heartbeat", "version": __version__, "rules": len(rules),
+           "rules_sha256": rules_digest(), "fim_files": fim_files, "ntp": ntp, "uptime_s": int(boot_clock())}
+    _append_private(vault_paths(cfg)["siem"], json.dumps(rec) + "\n")
+    return rec
+
+
 def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     cfg = cfg or load_config()
     mp = mirror_path(cfg)
@@ -721,15 +797,24 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     follower = LogFollower(watch_paths(rules, cfg), from_end=True)
     correlator = AlertCorrelator()
     fim = FileIntegrityMonitor(cfg)
+    health = HealthMonitor()
     last_reload = time.monotonic()
+    last_beat = None
     print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
-          f"file integrity monitoring every {FIM_INTERVAL_SEC}s", flush=True)
+          f"file integrity monitoring every {FIM_INTERVAL_SEC}s; heartbeat every {HEARTBEAT_SEC // 60} min", flush=True)
     while True:
         try:
             try:
                 fim.scan()
             except OSError as e:
                 warn(f"file integrity monitoring: {e}")
+            try:
+                health.check()
+                if last_beat is None or time.monotonic() - last_beat >= HEARTBEAT_SEC:
+                    last_beat = time.monotonic()
+                    write_heartbeat(cfg, rules, len(fim._load() or {}), health.state)
+            except OSError as e:
+                warn(f"health monitor: {e}")
             if time.monotonic() - last_reload >= reload_sec:
                 cfg, rules = load_config(), load_sigma_rules("linux")
                 for p in watch_paths(rules, cfg):
@@ -1009,6 +1094,8 @@ REPORT_TEXT = {
         "k_request_date": "Request date (UTC)", "k_purpose": "Purpose", "k_scope": "Scope", "k_legal": "Legal basis / authority",
         "k_examiner": "Examiner", "k_role": "Examiner role / competence", "k_system": "System", "k_rule": "Detection rule",
         "k_score": "Score and band", "k_mitre": "MITRE ATT&CK®", "k_cwe": "Weakness (CWE)", "k_window": "Collection window (UTC)",
+        "no_technique": "No ATT&CK technique (context rule)",
+        "sys_clock_events": "Clock events (last 24 h)", "clock_events_none": "None recorded by the health monitor",
         "k_clock": "Clock", "k_vault": "Audit vault at export", "k_detected": "Alert time (as logged)",
         "k_logsource": "Log source", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
         "score_note": "{score}/10, {band} (CVSS v3.1 band; risk score assigned by the rule, not a CVSS assessment)",
@@ -1133,6 +1220,8 @@ REPORT_TEXT = {
         "k_request_date": "Data do pedido (UTC)", "k_purpose": "Finalidade", "k_scope": "Âmbito", "k_legal": "Base legal / autorização",
         "k_examiner": "Examinador", "k_role": "Função / competência do examinador", "k_system": "Sistema", "k_rule": "Regra de deteção",
         "k_score": "Score e faixa", "k_mitre": "MITRE ATT&CK®", "k_cwe": "Fraqueza (CWE)", "k_window": "Janela de recolha (UTC)",
+        "no_technique": "Sem técnica ATT&CK (regra de contexto)",
+        "sys_clock_events": "Eventos do relógio (últimas 24 h)", "clock_events_none": "Nenhum registado pelo monitor de saúde",
         "k_clock": "Relógio", "k_vault": "Cofre de auditoria na exportação", "k_detected": "Hora do alerta (como registada)",
         "k_logsource": "Origem do log", "k_sla": "SLA de resposta (regra)", "k_finding": "Facto principal", "k_conclusion": "Conclusão",
         "score_note": "{score}/10, {band} (faixa CVSS v3.1; score de risco atribuído pela regra, não é uma avaliação CVSS)",
@@ -1304,6 +1393,24 @@ def clock_profile():
             "local_now": f"{now:%Y-%m-%d %H:%M:%S} UTC{now:%z}"}
 
 
+def clock_events(path=None, now=None, hours=24):
+    """CLOCK_* lines of the health log in the last `hours` (newest last): a report must say if its clock moved."""
+    now = now or time.time()
+    out = []
+    try:
+        with open(path or HEALTH_LOG, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z \S+ cybershield-health: (CLOCK_\w+.*)", line.strip())
+                if not m:
+                    continue
+                ts = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+                if now - ts <= hours * 3600:
+                    out.append(f"{m.group(1)}Z {m.group(2)}")
+    except OSError:
+        pass
+    return out[-5:]
+
+
 def system_profile():
     """Identification of the examined system (SWGDE: unique identifiers of each item)."""
     u = os.uname()
@@ -1411,7 +1518,8 @@ def build_report_model(action, alert_data, cfg, ev):
     band = severity_band(alert_data.get("cvss", "n/a"))[0]
     score = fmt_score(alert_data.get("cvss", "n/a"), lang)
     band_txt = BAND_PT.get(band, band) if lang == "PT" else band
-    mitre = f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}"
+    mitre = (t["no_technique"] if str(alert_data.get("mitre", "")).strip() in ("-", "")
+             else f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}")
     details = str(alert_data.get("details", ""))
     iocs = extract_iocs(details)
     block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
@@ -1483,6 +1591,7 @@ def build_report_model(action, alert_data, cfg, ev):
     timeline += [(t_report, t["t_report"]), ("—", t["t_vault"])]
 
     yes_no = {"yes": t["yes"], "no": t["no"]}.get(system["ntp"], t["unknown"])
+    clk_events = clock_events()
     tool = tool_profile()
     return {
         "lang": lang, "kind": kind, "tlp": cfg.get("tlp", "TLP:AMBER"),
@@ -1504,8 +1613,9 @@ def build_report_model(action, alert_data, cfg, ev):
                    (t["sys_machine_id"], system["machine_id"] or t["unknown"]), (t["sys_hw"], system["hw"] or t["unknown"]),
                    (t["sys_serial"], system["serial"] or t["serial_root"]), (t["sys_ip"], "\n".join(system["ips"]) or t["unknown"]),
                    (t["sys_mac"], "\n".join(system["macs"]) or t["unknown"]), (t["sys_tz"], system["timezone"]),
-                   (t["sys_ntp"], yes_no), (t["sys_boot"], system["boot"]), (t["sys_now"], system["local_now"])],
-        "clock": f"{system['timezone']}; NTP: {yes_no}",
+                   (t["sys_ntp"], yes_no), (t["sys_boot"], system["boot"]), (t["sys_now"], system["local_now"]),
+                   (t["sys_clock_events"], "\n".join(clk_events) or t["clock_events_none"])],
+        "clock": f"{system['timezone']}; NTP: {yes_no}" + (f"; {len(clk_events)} × CLOCK_*" if clk_events else ""),
         "window": f"{t_start} — {t_end}",
         "tool": [(t["tool_name"], tool["name"]), (t["tool_engine"], f"{tool['engine']}\n{tool['engine_sha256']}"),
                  (t["tool_rules"], f"{tool['rules']}\n{tool['rules_sha256']}"), (t["tool_python"], tool["python"]),
@@ -1513,7 +1623,8 @@ def build_report_model(action, alert_data, cfg, ev):
         "commands": "\n".join(r["command"] for r in acq.rows),
         "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"]),
         "logline": details or "—", "iocs": ioc_rows, "facts": facts,
-        "interpretation": t["i_consistent"].format(title=title, mitre=alert_data.get("mitre", "n/a")),
+        "interpretation": t["i_consistent"].format(title=title, mitre=alert_data.get("mitre", "n/a")
+                                                   if alert_data.get("mitre") not in ("-", "", None) else t["no_technique"]),
         "alternatives": [str(f) for f in (alert_data.get("falsepositives") or [])],
         "note": str(alert_data.get("note", "")), "recommended": recommended, "limits": t["limits"],
         "timeline": timeline,
@@ -1894,7 +2005,7 @@ def inspection_commands(alert_data):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.11 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.12 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -1920,7 +2031,7 @@ UI = {
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
-        "title": "CyberShield DFIR v4.11 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.12 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -2293,6 +2404,147 @@ def coverage_report(rules=None, layer_paths=None):
     return "\n".join(lines)
 
 
+# --------------------------------------------------------------------------- self-check (v4.12)
+
+def last_heartbeat(cfg):
+    """The newest heartbeat record in the SIEM export, or None. Raises PermissionError if unreadable."""
+    try:
+        with open(vault_paths(cfg)["siem"], "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 512 * 1024))
+            tail = f.read().decode("utf-8", "replace").splitlines()
+    except FileNotFoundError:
+        return None
+    for line in reversed(tail):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get("severity") == "HEARTBEAT":
+            return rec
+    return None
+
+
+def command_output(cmd):
+    """stdout of a command whatever its exit status (systemctl is-active exits 3 for 'inactive'); '' if it cannot run."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _ago(seconds):
+    seconds = max(0, int(seconds))
+    if seconds < 120:
+        return f"{seconds} s ago"
+    if seconds < 7200:
+        return f"{seconds // 60} min ago"
+    if seconds < 172800:
+        return f"{seconds // 3600} h ago"
+    return f"{seconds // 86400} days ago"
+
+
+def doctor(cfg, runner=command_output, now=None):
+    """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
+    now = now or time.time()
+    res = []
+    add = lambda st, name, detail: res.append((st, name, detail))  # noqa: E731
+    root = os.geteuid() == 0
+
+    state = runner(["systemctl", "is-active", "cybershield-dfir.service"]).strip()
+    add("OK" if state == "active" else "FAIL", "Detection service", f"cybershield-dfir.service is {state or 'unknown'}")
+
+    rules = load_sigma_rules("linux")
+    add("OK" if rules else "FAIL", "Rules", f"{len(rules)} Linux rules loaded, SHA-256 {rules_digest()[:16] or '?'}…")
+
+    for path in watch_paths(rules, cfg):
+        name = f"Log {path}"
+        if not os.path.exists(path) and path == HEALTH_LOG:
+            add("OK", name, "not created: no clock problem recorded so far")
+        elif not os.path.exists(path):
+            hint = {"/var/log/audit/audit.log": "auditd not installed: cs-lin-017/018/019/021 inactive (sudo apt install auditd, then reinstall)",
+                    "/var/log/suricata/fast.log": "Suricata not installed: network rules inactive"}.get(path, "not created yet")
+            add("WARN", name, hint)
+        elif not root and not os.access(path, os.R_OK):
+            add("OK", name, "present (readable by the service; run with sudo to check its contents)")
+        else:
+            age = now - os.path.getmtime(path)
+            add("OK", name, f"present, last written {_ago(age)}")
+
+    if shutil_which("auditctl"):
+        if root:
+            loaded = runner(["auditctl", "-l"])
+            ok = "cs_identity" in loaded and "cs_logwipe" in loaded
+            add("OK" if ok else "FAIL", "auditd rules", "cs_identity and cs_logwipe loaded" if ok
+                else "CyberShield audit rules not loaded: sudo augenrules --load")
+        else:
+            add("OK", "auditd rules", "auditd installed (run with sudo to check the loaded rules)")
+
+    code, msg = check_vault(cfg)
+    add({0: "OK", 2: "FAIL"}.get(code, "WARN"), "Audit vault", msg)
+
+    base = os.path.join(vault_paths(cfg)["dir"], "fim-baseline.json")
+    try:
+        age = now - os.path.getmtime(base)
+        add("OK" if age < 5 * 60 else "FAIL", "File integrity monitoring",
+            f"baseline updated {_ago(age)}" + ("" if age < 5 * 60 else ": the daemon is not scanning"))
+    except FileNotFoundError:
+        add("WARN", "File integrity monitoring", "no baseline yet (created by the daemon within a minute of starting)")
+    except PermissionError:
+        add("OK", "File integrity monitoring", "baseline is root-only (run with sudo to check its age)")
+
+    try:
+        hb = last_heartbeat(cfg)
+        if hb is None:
+            add("WARN", "Heartbeat", "no heartbeat in the SIEM export yet (the daemon writes one at start, then every 15 min)")
+        else:
+            age = now - datetime.strptime(hb["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+            ok = age <= HEARTBEAT_SEC * 2
+            add("OK" if ok else "FAIL", "Heartbeat", f"last {_ago(age)}, version {hb.get('version')}"
+                + ("" if hb.get("version") == __version__ else f" (installed {__version__}: restart the service)")
+                + ("" if ok else ": the daemon has stopped writing"))
+    except PermissionError:
+        add("WARN", "Heartbeat", "no access to the SIEM export (join the 'cybershield' group)")
+    except (KeyError, ValueError):
+        add("WARN", "Heartbeat", "last heartbeat unreadable")
+
+    ntp = ntp_status()
+    add({"yes": "OK", "no": "FAIL"}.get(ntp, "WARN"), "Clock (NTP)",
+        {"yes": "synchronised", "no": "NOT synchronised: evidence times may be wrong (timedatectl status)"}.get(ntp, "timedatectl not available"))
+
+    try:
+        where = vault_paths(cfg)["dir"]
+        while not os.path.exists(where) and os.path.dirname(where) != where:
+            where = os.path.dirname(where)
+        st = os.statvfs(where)
+        free = st.f_bavail * st.f_frsize
+        pct = 100.0 * st.f_bavail / max(1, st.f_blocks)
+        add("OK" if pct >= 5 and free >= 500 * 2**20 else "FAIL", "Vault disk space", f"{free // 2**20} MiB free ({pct:.0f}%)")
+    except OSError as e:
+        add("WARN", "Vault disk space", str(e))
+
+    net = str(cfg.get("net_log_dir") or "").strip()
+    if net:
+        add("OK" if os.path.isdir(net) else "WARN", "Remote mirror", f"{net} " + ("mounted" if os.path.isdir(net)
+            else "not found (volume not mounted?): entries are caught up when it returns"))
+    return res
+
+
+def shutil_which(name):
+    import shutil
+    return shutil.which(name)
+
+
+def doctor_report(results):
+    width = max(len(n) for _, n, _ in results)
+    lines = [f"CyberShield DFIR {__version__} — self-check ({iso_utc()})", ""]
+    lines += [f"  [{st:<4}] {n:<{width}}  {d}" for st, n, d in results]
+    fails = sum(1 for st, _, _ in results if st == "FAIL")
+    warns = sum(1 for st, _, _ in results if st == "WARN")
+    lines += ["", f"{fails} failure(s), {warns} warning(s)." + ("" if os.geteuid() == 0 else " Run with sudo for the root-only checks.")]
+    return "\n".join(lines), (2 if fails else 1 if warns else 0)
+
+
 def request_seal(path, cfg):
     """From the GUI: seal the report in the vault through polkit (the vault key is root-only)."""
     if os.geteuid() == 0:
@@ -2531,6 +2783,7 @@ def main(argv=None):
     g.add_argument("--record-acceptance", metavar="WHO", help=argparse.SUPPRESS)  # used by the installer
     g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
+    g.add_argument("--doctor", action="store_true", help="self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
@@ -2583,6 +2836,10 @@ def main(argv=None):
     if a.coverage:
         print(coverage_report())
         return 0
+    if a.doctor:
+        text, code = doctor_report(doctor(cfg))
+        print(text)
+        return code
     if a.seal_report:
         ok, msg = seal_report(os.path.abspath(a.seal_report), cfg)
         print(msg)

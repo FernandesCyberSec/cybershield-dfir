@@ -7,7 +7,10 @@
 
 ## Privacy & Local-Only Execution
 * **Zero Telemetry:** All detection rules, cryptographic hashes, and PDF reports execute and remain 100% locally on the host system (or on an administrator-configured local network share).
-* **No External Data Collection:** No user data, logs, or system metrics are transmitted to the author or third parties.
+* **No External Data Collection:** No user data, logs, or system metrics are transmitted to the author or third parties. The heartbeat (v4.12) is written only to the local SIEM export; it leaves the machine only if you forward that file to your own SIEM.
+
+## Verifying a Release
+From v4.12.0 every release installer is built by the release workflow and signed through Sigstore: `gh attestation verify cybershield-dfir-linux-<version>.run -R FernandesCyberSec/cybershield-dfir`. Its CycloneDX SBOM (`.cdx.json`) lists every bundled file with its SHA-256. A file that fails verification must not be installed.
 
 ## Safe Usage Guidelines
 * Always test installers in a **virtual machine or isolated lab environment** before running them on a primary workstation.

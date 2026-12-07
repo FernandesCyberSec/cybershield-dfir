@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.11 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR v4.12 — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -88,14 +88,16 @@ sudo bash linux/install-linux.sh          # or: --yes --lang PT --profile PROD -
 ```
 Optional: `sudo apt install python3-tk python3-reportlab` for the console and PDF reports.
 
-**Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` and its `.sha256` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page, then:
+**Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-sha256sum -c cybershield-dfir-linux-4.8.0.run.sha256      # the file you downloaded is the one that was published
-bash cybershield-dfir-linux-4.8.0.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.8.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.8.0.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.12.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.12.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.12.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.12.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.8.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte) and by CI on every push.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.12.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+
+**Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation.
 
 Daily use:
 ```bash
@@ -112,6 +114,7 @@ sudo cybershield --block 1.2.3.4 # contain a public IP with UFW
 sudo cybershield --seal-report REPORT.pdf   # record a report's SHA-256 in the audit vault
 sudo cybershield --verify-report REPORT.pdf # was the report changed after it was sealed?
 cybershield --coverage           # MITRE ATT&CK coverage and how each detection was validated
+sudo cybershield --doctor        # self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk
 cybershield --notify             # desktop notifications (autostarted at login)
 ```
 After installing, log out and back in (or reboot) so the `cybershield` group and notifications take effect.
@@ -159,6 +162,8 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-019` System Log Deleted or Truncated (auditd) | high | 8.6 | T1685.006 | 1 | — |
 | `cs-lin-020` Shell History Truncated or Deleted (FIM) | high | 7.1 | T1070.003 | 2 | — |
 | `cs-lin-021` Audit Rules Removed or Auditing Disabled (auditd) | high | 8.8 | T1685.004 | 2 | — |
+| `cs-lin-022` System Clock Not Synchronised (health) | medium | 5.3 | — (no technique) | 1 | — |
+| `cs-lin-023` System Clock Changed by More Than Two Minutes (health) | medium | 4.4 | — (no technique) | 2 | — |
 | `cs-win-1102` Security Audit Log Cleared | high | 8.5 | T1685.005 | 1 | — |
 | `cs-win-4625` Windows Logon Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | — |
 | `cs-win-4672` Special Privileges Assigned to a Human Logon | high | 7.2 | T1078 | 1 | — |
@@ -187,6 +192,15 @@ To add a rule: write it in `rules/sigma/`, add positive and negative lines to `t
 * **auditd, when installed** (`sudo apt install auditd`, then reinstall CyberShield): `linux/audit/cybershield.rules` watches the account files and deletion/truncation under `/var/log`; the audit system itself records services stopping and rule changes. Without auditd, cs-lin-017/018/019/021 stay inactive and the installer says so.
 * Stopping rsyslog, journald, auditd or **CyberShield itself** raises cs-lin-018, except while the machine is shutting down.
 * The service reads home folders **read-only** (`ProtectHome=read-only`) so FIM can see `~/.ssh` and histories; it still cannot write outside the vault and its log folder.
+
+---
+
+## 🩺 Sensor health: self-check, heartbeat and clock (Linux)
+
+A sensor that stopped quietly is worse than none: you believe you are protected. Three things watch the watcher:
+* **`sudo cybershield --doctor`** checks, in one screen, that the service runs, the rules load (with their SHA-256), each log source exists and is being written, the auditd rules are loaded, the vault chain is intact, FIM is scanning, a recent heartbeat exists, the clock is synchronised, the vault disk has room and the remote mirror is mounted. Exit code 0 = OK, 1 = warnings, 2 = failures (usable from scripts and monitoring).
+* **Heartbeat:** every 15 minutes the daemon writes a `HEARTBEAT` record (version, number and SHA-256 of the rules, FIM files watched, NTP state, uptime) to the SIEM export, **not** to the vault chain, and never as a detection. In Wazuh it is rule 100203; pair it with Wazuh's own *agent disconnected* alert to notice a silent sensor.
+* **Clock:** forensic times are only as good as the clock. `cs-lin-022` fires when NTP is not synchronised 15 minutes after boot; `cs-lin-023` when the wall clock moves more than 2 minutes against the boot clock (which keeps counting through suspend, so a resume is not a false positive). Both are context rules, mapped to no ATT&CK technique. Every forensic report lists the clock events of the last 24 h in Annex B (system examined), next to the NTP state.
 
 ---
 
@@ -241,7 +255,7 @@ python3 -m pytest -q tests/
 pwsh -File tests/test_windows.ps1     # on Windows
 ```
 Sigma tooling: `python3 -m pip install -r requirements-sigma.txt && sigma check rules/sigma/`.
-After changing code, regenerate the checksums: `find linux windows rules tests tools emulation integrations -type f | sort | xargs sha256sum > SHA256SUMS.txt`.
+After changing code, regenerate the checksums: `sh tools/update_checksums.sh` (tracked files only; CI checks the list).
 
 ---
 

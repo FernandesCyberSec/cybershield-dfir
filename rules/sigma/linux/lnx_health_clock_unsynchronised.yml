@@ -1,0 +1,33 @@
+title: System Clock Not Synchronised
+id: 5f0c2a61-8d3e-4b7a-9c41-2e6d8a0b7f13
+status: experimental
+description: "The clock has not been synchronised by NTP for at least 15 minutes after boot. Every timestamp in the vault, the reports and the logs depends on it, so forensic times may be wrong until it is fixed. Recorded for context and mapped to no ATT&CK technique."
+references:
+    - https://www.freedesktop.org/software/systemd/man/latest/timedatectl.html
+    - https://www.rfc-editor.org/rfc/rfc3227
+author: Joao Fernandes
+date: 2026-12-07
+logsource:
+    product: linux
+    service: cybershield_health
+detection:
+    selection_health:
+        - 'cybershield-health: '
+    selection_event:
+        - 'CLOCK_UNSYNCHRONISED'
+    condition: selection_health and selection_event
+falsepositives:
+    - No network, or an NTP server blocked by the firewall
+    - Virtual machines that take the time from the host
+level: medium
+cybershield:
+    id: cs-lin-022
+    cvss: 5.3
+    sla: 24 h (Medium)
+    vector: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N
+    tactic: '-'
+    mitre: '-'
+    cwe: CWE-1188 (Initialization of a Resource with an Insecure Default)
+    sensor: CyberShield health monitor (timedatectl)
+    compliance: ISO/IEC 27001 A.8.17 (Clock synchronization) | NIS2 Art. 21
+    note: "Check with: timedatectl status. Reports made while the clock is unsynchronised say so in the time annex."

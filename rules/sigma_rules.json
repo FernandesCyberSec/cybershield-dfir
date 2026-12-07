@@ -795,6 +795,64 @@
     ]
   },
   {
+    "id": "cs-lin-022",
+    "title": "System Clock Not Synchronised",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/health.log",
+    "keyword_groups": [
+      [
+        "cybershield-health: "
+      ],
+      [
+        "CLOCK_UNSYNCHRONISED"
+      ]
+    ],
+    "cvss": 5.3,
+    "severity": "MEDIUM",
+    "sla": "24 h (Medium)",
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:N",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "CWE-1188 (Initialization of a Resource with an Insecure Default)",
+    "sensor": "CyberShield health monitor (timedatectl)",
+    "compliance": "ISO/IEC 27001 A.8.17 (Clock synchronization) | NIS2 Art. 21",
+    "note": "Check with: timedatectl status. Reports made while the clock is unsynchronised say so in the time annex.",
+    "falsepositives": [
+      "No network, or an NTP server blocked by the firewall",
+      "Virtual machines that take the time from the host"
+    ],
+    "sigma_id": "5f0c2a61-8d3e-4b7a-9c41-2e6d8a0b7f13"
+  },
+  {
+    "id": "cs-lin-023",
+    "title": "System Clock Changed by More Than Two Minutes",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/health.log",
+    "keyword_groups": [
+      [
+        "cybershield-health: "
+      ],
+      [
+        "CLOCK_JUMP"
+      ]
+    ],
+    "cvss": 4.4,
+    "severity": "MEDIUM",
+    "sla": "8 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:N",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "CWE-778 (Insufficient Logging)",
+    "sensor": "CyberShield health monitor (CLOCK_REALTIME vs CLOCK_BOOTTIME)",
+    "compliance": "ISO/IEC 27001 A.8.17 (Clock synchronization) | ISO/IEC 27037",
+    "note": "The line gives the size of the jump; check journalctl -u systemd-timesyncd and who ran date/timedatectl.",
+    "falsepositives": [
+      "First NTP synchronisation after boot when the hardware clock was wrong",
+      "Dual boot with Windows keeping the hardware clock in local time"
+    ],
+    "sigma_id": "9b3d7e24-1a6c-4f85-b2d0-7c8e5f4a3d61"
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

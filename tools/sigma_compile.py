@@ -5,7 +5,7 @@ Compile CyberShield's Sigma rules (rules/sigma/**/*.yml) into the JSON the engin
 The source of truth is standard Sigma (validated in CI with `sigma check` and converted to Splunk / ES|QL).
 The engines evaluate a subset of Sigma; anything outside it is a compile error, so a rule is never silently weakened:
 
-  * logsources: linux/auth, linux/auditd, linux/cybershield_fim, suricata/fast_log, windows/security
+  * logsources: linux/auth, linux/auditd, linux/cybershield_fim, linux/cybershield_health, suricata/fast_log, windows/security
   * keyword identifiers (list of strings, OR within the list), case-insensitive substring match
   * Windows field identifiers: EventID (one value) plus fields with no modifier, |contains, |startswith, |endswith
   * conditions: identifiers joined by 'and', each optionally negated, plus 'not 1 of prefix*'
@@ -38,6 +38,7 @@ LOGSOURCES = {
     ("suricata", "fast_log"): ("linux", "/var/log/suricata/fast.log"),
     ("linux", "auditd"): ("linux", "/var/log/audit/audit.log"),
     ("linux", "cybershield_fim"): ("linux", "/var/log/cybershield/fim.log"),     # written by the engine's file integrity monitor
+    ("linux", "cybershield_health"): ("linux", "/var/log/cybershield/health.log"),  # written by the engine's health monitor (clock)
     ("windows", "security"): ("windows", None),
 }
 FIELD_OPS = {None: "equals", "contains": "contains", "startswith": "startswith", "endswith": "endswith"}

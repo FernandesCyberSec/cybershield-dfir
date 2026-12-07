@@ -25,6 +25,13 @@
     <group>evidence,</group>
   </rule>
 
+  <rule id="100203" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="severity" type="pcre2">^HEARTBEAT$</field>
+    <description>CyberShield DFIR heartbeat from $(host): version $(version), $(rules) rules, NTP $(ntp)</description>
+    <group>heartbeat,</group>
+  </rule>
+
   <rule id="100210" level="8">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-lin-001$</field>
@@ -233,6 +240,20 @@
       <id>T1562.012</id>
     </mitre>
     <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100236" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-022$</field>
+    <description>CyberShield cs-lin-022: System Clock Not Synchronised on $(host) (score 5.3)</description>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100237" level="6">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-023$</field>
+    <description>CyberShield cs-lin-023: System Clock Changed by More Than Two Minutes on $(host) (score 4.4)</description>
+    <group>linux,sigma,medium,</group>
   </rule>
 
   <rule id="100218" level="12">

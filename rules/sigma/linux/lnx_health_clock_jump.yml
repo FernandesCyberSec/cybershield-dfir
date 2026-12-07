@@ -1,0 +1,33 @@
+title: System Clock Changed by More Than Two Minutes
+id: 9b3d7e24-1a6c-4f85-b2d0-7c8e5f4a3d61
+status: experimental
+description: "The wall clock moved by more than 120 s against the boot clock, which keeps counting through suspend. Setting the clock back or forward can hide activity or invalidate timelines; NTP correcting a wrong clock at boot also causes it. Recorded for context and mapped to no ATT&CK technique."
+references:
+    - https://man7.org/linux/man-pages/man2/clock_gettime.2.html
+    - https://www.rfc-editor.org/rfc/rfc3227
+author: Joao Fernandes
+date: 2026-12-07
+logsource:
+    product: linux
+    service: cybershield_health
+detection:
+    selection_health:
+        - 'cybershield-health: '
+    selection_event:
+        - 'CLOCK_JUMP'
+    condition: selection_health and selection_event
+falsepositives:
+    - First NTP synchronisation after boot when the hardware clock was wrong
+    - Dual boot with Windows keeping the hardware clock in local time
+level: medium
+cybershield:
+    id: cs-lin-023
+    cvss: 4.4
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:N
+    tactic: '-'
+    mitre: '-'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: CyberShield health monitor (CLOCK_REALTIME vs CLOCK_BOOTTIME)
+    compliance: ISO/IEC 27001 A.8.17 (Clock synchronization) | ISO/IEC 27037
+    note: "The line gives the size of the jump; check journalctl -u systemd-timesyncd and who ran date/timedatectl."

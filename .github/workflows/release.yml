@@ -1,0 +1,63 @@
+name: Release (signed Linux installer + SBOM)
+
+# On a version tag: rebuild the single-file installer from the tagged commit, write its CycloneDX SBOM, and attach
+# both to the GitHub release with signed attestations (Sigstore, SLSA build provenance), so anyone can prove that
+# the file came from this repository and this workflow:
+#   gh attestation verify cybershield-dfir-linux-<version>.run -R FernandesCyberSec/cybershield-dfir
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # create the release / upload its files
+      id-token: write          # Sigstore signing identity
+      attestations: write      # store the attestations
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0         # the installer's timestamp comes from the git history (reproducible build)
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Tag matches the engine version
+        run: |
+          v="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' linux/cybershield_linux.py)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but engine version $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q tests/
+      - name: Build the installer and its SBOM
+        run: |
+          bash tools/build_linux_installer.sh dist
+          bash dist/cybershield-dfir-linux-*.run --check
+          python tools/sbom.py dist/cybershield-dfir-linux-*.run
+          (cd dist && sha256sum cybershield-dfir-linux-* > SHA256SUMS-release.txt && cat SHA256SUMS-release.txt)
+      - name: Build provenance (SLSA, signed with Sigstore)
+        uses: actions/attest@v4
+        with:
+          subject-path: 'dist/cybershield-dfir-linux-*.run, dist/cybershield-dfir-linux-*.cdx.json'
+      - name: SBOM attestation
+        uses: actions/attest@v4
+        with:
+          subject-path: 'dist/cybershield-dfir-linux-*.run'
+          sbom-path: dist/cybershield-dfir-linux-${{ env.VERSION }}.cdx.json
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          fi

@@ -4,6 +4,21 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.12.0] - 2026-12-07
+### Added
+- **`cybershield --doctor`**: self-check of the service, rules (count and SHA-256), log sources, auditd rules, vault chain, FIM, heartbeat, NTP, vault disk space and remote mirror; exit code 0/1/2.
+- **Heartbeat** every 15 min in the SIEM export (version, rules and their SHA-256, FIM files, NTP, uptime): not in the vault chain, never a detection; Wazuh rule 100203.
+- **Clock health** (`/var/log/cybershield/health.log`): `cs-lin-022` NTP not synchronised 15 min after boot, `cs-lin-023` wall clock moved more than 2 min against `CLOCK_BOOTTIME` (suspend is not a false positive). Context rules, no ATT&CK technique.
+- Forensic reports list the **clock events of the last 24 h** (Annex B, system examined) and the clock line of the summary counts them.
+- **Signed releases**: `.github/workflows/release.yml` on version tags runs the tests, rebuilds the installer, writes a **CycloneDX 1.6 SBOM** (`tools/sbom.py`, validated against the official schema) and publishes both with **SLSA build provenance and an SBOM attestation** signed through Sigstore (`actions/attest@v4`). Verify with `gh attestation verify`.
+
+### Fixed
+- Reports for context rules (no ATT&CK technique) showed `- | -`; they now say "No ATT&CK technique (context rule)".
+- README: the checksum command is `sh tools/update_checksums.sh`; the single-file instructions show attestation verification.
+
+### Not verified here
+- The release workflow runs only on GitHub (signing needs GitHub's identity token): its first run is on the v4.12.0 tag.
+
 ## [4.11.0] - 2026-12-07
 ### Added
 - **File integrity monitoring** built into the daemon (no extra software): `authorized_keys`, cron, systemd units and enable links, `/etc/ld.so.preload`, shell histories, every 60 s; baseline in the vault folder (root only); one line per change in `/var/log/cybershield/fim.log`; changes during `dpkg`/`apt` marked `context=package-manager`.
