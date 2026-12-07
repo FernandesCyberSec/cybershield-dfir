@@ -18,7 +18,7 @@ detection:
     condition: keywords
 falsepositives:
     - Noisy or informational signatures (tune with suppress lists in Suricata)
-level: critical
+level: high
 cybershield:
     id: cs-lin-004
     cvss: 8.8

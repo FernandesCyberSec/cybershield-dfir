@@ -24,7 +24,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.8.1"
+$CsVersion  = "4.8.2"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -554,6 +554,23 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     return $htmlPath
 }
 
+# CVSS v3.1 qualitative bands with the colours most scanners and SIEMs use (critical red, high orange, medium yellow,
+# low green). Keep in sync with SEVERITY_BANDS in linux/cybershield_linux.py (a test compares them).
+$script:CsSeverityBands = @(
+    @{ Min = 9.0; Label = "CRITICAL"; Background = "#b91c1c"; Foreground = "#ffffff" },
+    @{ Min = 7.0; Label = "HIGH"; Background = "#c2410c"; Foreground = "#ffffff" },
+    @{ Min = 4.0; Label = "MEDIUM"; Background = "#facc15"; Foreground = "#111827" },
+    @{ Min = 0.1; Label = "LOW"; Background = "#15803d"; Foreground = "#ffffff" },
+    @{ Min = 0.0; Label = "NONE"; Background = "#475569"; Foreground = "#ffffff" }
+)
+
+function Get-CsSeverityBand($Score) {
+    $value = 0.0
+    if (-not [double]::TryParse([string]$Score, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$value)) { $value = 0.0 }
+    foreach ($b in $script:CsSeverityBands) { if ($value -ge $b.Min) { return $b } }
+    return $script:CsSeverityBands[-1]
+}
+
 function Get-CsCoverage {
     # Rules from the installed sigma_rules.json; validation from the ATT&CK Navigator layer installed next to them.
     $rulesPath = (Get-CsPaths).Rules
@@ -635,7 +652,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
   <Grid Margin="12">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border Grid.Row="0" Background="#1e2127" BorderBrush="#2f343f" BorderThickness="1" Padding="10" Margin="0,0,0,8">
-      <DockPanel><TextBlock Name="LblTop" FontWeight="Bold"/><Border Background="#2563eb" Padding="8,2" HorizontalAlignment="Right"><TextBlock Name="LblSev" FontWeight="Bold" Foreground="White"/></Border></DockPanel>
+      <DockPanel><TextBlock Name="LblTop" FontWeight="Bold"/><Border Name="BadgeSev" Background="#475569" Padding="8,2" HorizontalAlignment="Right"><TextBlock Name="LblSev" FontWeight="Bold" Foreground="White"/></Border></DockPanel>
     </Border>
     <TabControl Name="Tabs" Grid.Row="1" Background="#16181d" BorderBrush="#2f343f">
       <TabItem Name="Tab1"><StackPanel Margin="8">
@@ -658,7 +675,10 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         $f = { param($n) $win.FindName($n) }
         $win.Title = if ($isPt) { "CyberShield DFIR v$script:CsVersion — Consola SOC & Forense" } else { "CyberShield DFIR v$script:CsVersion — SOC & Forensics Console" }
         (& $f "LblTop").Text = if ($isPt) { "CENTRO DE OPERAÇÕES DE SEGURANÇA | CONSOLA DFIR" } else { "SECURITY OPERATIONS CENTER | INCIDENT TRIAGE & DFIR CONSOLE" }
-        (& $f "LblSev").Text = "$($Alert.severity) | SCORE $($Alert.cvss)"
+        $band = Get-CsSeverityBand $Alert.cvss
+        (& $f "LblSev").Text = "$($band.Label) | SCORE $($Alert.cvss)"
+        (& $f "BadgeSev").Background = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($band.Background)
+        (& $f "LblSev").Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($band.Foreground)
         (& $f "LblEdu").Text = if ($isPt) { "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT" } else { "EDUCATIONAL & LAB USE ONLY | MIT LICENSE" }
         (& $f "Tab1").Header = if ($isPt) { "1. Resumo & Contenção" } else { "1. Summary & Containment" }
         (& $f "Tab2").Header = if ($isPt) { "2. Estado Volátil" } else { "2. Volatile State" }

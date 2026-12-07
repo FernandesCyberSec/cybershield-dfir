@@ -537,3 +537,39 @@ def test_reports_fit_on_one_page_even_with_long_evidence(action, cfg, tmp_path, 
         master = next(base.glob("CASE-*")) / "01_IMMUTABLE_MASTER"
         assert (master / "incident_sessions_who.txt").read_text() == long_out
         assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0
+
+
+@pytest.mark.parametrize("score, label", [(10, "CRITICAL"), (9.0, "CRITICAL"), (8.9, "HIGH"), (7.0, "HIGH"), (6.9, "MEDIUM"),
+                                          (4.0, "MEDIUM"), (3.9, "LOW"), (0.1, "LOW"), (0, "NONE"), ("n/a", "NONE")])
+def test_severity_bands_follow_cvss_v31(score, label):
+    assert cs.severity_band(score)[0] == label
+
+
+def test_every_rule_label_matches_its_score_band():
+    """The Sigma level shown next to the score must name the same CVSS v3.1 band (8.8 cannot be CRITICAL)."""
+    for r in json.load(open(RULES, encoding="utf-8")):
+        assert r["severity"] == cs.severity_band(r["cvss"])[0], (r["id"], r["cvss"], r["severity"])
+
+
+def test_badge_colours_are_distinct_and_readable():
+    def lum(hex_colour):
+        c = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    bgs = [b[2] for b in cs.SEVERITY_BANDS]
+    assert len(set(bgs)) == len(bgs)
+    for _, label, bg, fg in cs.SEVERITY_BANDS:
+        hi, lo = sorted((lum(bg), lum(fg)), reverse=True)
+        assert (hi + 0.05) / (lo + 0.05) >= 4.5, label          # WCAG AA for the badge text
+
+
+def test_windows_console_uses_the_same_bands():
+    ps = open(os.path.join(os.path.dirname(__file__), "..", "windows", "cybershield_win.ps1"), encoding="utf-8-sig").read()
+    found = re.findall(r'@\{ Min = ([\d.]+); Label = "(\w+)"; Background = "(#[0-9a-f]{6})"; Foreground = "(#[0-9a-f]{6})" \}', ps)
+    assert [(float(m), l, b, f) for m, l, b, f in found] == list(cs.SEVERITY_BANDS)
+    assert 'Name="BadgeSev"' in ps and "Get-CsSeverityBand $Alert.cvss" in ps
+
+
+def test_notification_urgency_follows_the_score():
+    assert cs._urgency({"cvss": 7.0}) == "critical" and cs._urgency({"cvss": 5.3}) == "normal"
+    assert cs._urgency({"cvss": 3.1}) == "low"

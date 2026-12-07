@@ -36,7 +36,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.8.1"
+__version__ = "4.8.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -661,9 +661,33 @@ def pick_auto_open(alerts, threshold):
     return max(candidates, key=_score) if candidates else None
 
 
+# CVSS v3.1 qualitative bands (FIRST) with the colours most scanners and SIEMs use: critical red, high orange,
+# medium yellow, low green. Dark shades keep the badge text readable (contrast >= 4.5:1). Keep in sync with
+# $script:CsSeverityBands in windows/cybershield_win.ps1 (a test compares them).
+SEVERITY_BANDS = (  # (lowest score, label, badge background, badge text)
+    (9.0, "CRITICAL", "#b91c1c", "#ffffff"),
+    (7.0, "HIGH", "#c2410c", "#ffffff"),
+    (4.0, "MEDIUM", "#facc15", "#111827"),
+    (0.1, "LOW", "#15803d", "#ffffff"),
+    (0.0, "NONE", "#475569", "#ffffff"),
+)
+
+
+def severity_band(score):
+    """(label, background, text colour) for a 0-10 score, following the CVSS v3.1 bands."""
+    try:
+        value = float(score)
+    except (TypeError, ValueError):
+        value = 0.0
+    for low, label, bg, fg in SEVERITY_BANDS:
+        if value >= low:
+            return label, bg, fg
+    return SEVERITY_BANDS[-1][1:]
+
+
 def _urgency(alert):
-    sev = str(alert.get("severity", "")).upper()
-    return "critical" if sev in ("CRITICAL", "HIGH") else "normal" if sev == "MEDIUM" else "low"
+    label = severity_band(alert.get("cvss"))[0]
+    return "critical" if label in ("CRITICAL", "HIGH") else "normal" if label == "MEDIUM" else "low"
 
 
 def _markup_safe(text):
@@ -1351,7 +1375,8 @@ def launch_triage_gui(alert_data, cfg=None):
     top = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
     top.pack(fill="x")
     tk.Label(top, text=t["header"], bg=BG_CARD, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(side="left")
-    tk.Label(top, text=f"  {sev}  |  SCORE {cvss_v}  ", bg=(DANGER if sev in ("CRITICAL", "HIGH") else "#2563eb"), fg="#ffffff", font=("Sans", 8, "bold"), padx=8, pady=3).pack(side="right")
+    band, band_bg, band_fg = severity_band(cvss_v)
+    tk.Label(top, text=f"  {band}  |  SCORE {cvss_v}  ", bg=band_bg, fg=band_fg, font=("Sans", 8, "bold"), padx=8, pady=3).pack(side="right")
 
     sty = ttk.Style()
     sty.theme_use("clam")

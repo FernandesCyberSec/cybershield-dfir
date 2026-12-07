@@ -135,7 +135,7 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-001` Privileged Sudo Command Execution | medium | 6.0 | T1548.003 | 6 | ✅ |
 | `cs-lin-002` Privilege or User Context Switch With su (successful) | medium | 6.8 | T1078.003 | 3 | ✅ |
 | `cs-lin-003` SSH Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | ✅ |
-| `cs-lin-004` Suricata Priority 1 Signature Alert | critical | 8.8 | T1190 | 1 | — |
+| `cs-lin-004` Suricata Priority 1 Signature Alert | high | 8.8 | T1190 | 1 | — |
 | `cs-lin-005` Linux Local User Account Created With useradd | high | 8.0 | T1136.001 | 3 | ✅ |
 | `cs-lin-006` Local Account Created With Root UID or GID | critical | 9.0 | T1136.001 | 3 | ✅ |
 | `cs-lin-007` Sudoers Configuration Modified Through Sudo | high | 7.8 | T1548.003 | 3 | ✅ |

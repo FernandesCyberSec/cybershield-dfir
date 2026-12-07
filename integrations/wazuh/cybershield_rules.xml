@@ -62,7 +62,7 @@
     <mitre>
       <id>T1190</id>
     </mitre>
-    <group>linux,sigma,critical,</group>
+    <group>linux,sigma,high,</group>
   </rule>
 
   <rule id="100214" level="11">
