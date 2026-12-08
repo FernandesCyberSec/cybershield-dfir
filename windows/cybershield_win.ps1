@@ -24,7 +24,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.16.2"
+$CsVersion  = "4.17.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -47,7 +47,7 @@ function Get-CsPaths {
 }
 
 function Get-CsConfig {
-    $cfg = @{ lang = "EN"; min_cvss = 0.0; net_log_dir = ""; tlp = "TLP:AMBER"; evidence_dir = "" }
+    $cfg = @{ min_cvss = 0.0; net_log_dir = ""; tlp = "TLP:AMBER"; evidence_dir = "" }
     $p = (Get-CsPaths).Config
     if (Test-Path -LiteralPath $p) {
         try {
@@ -644,7 +644,7 @@ function Test-CsReport([string]$Path) {
 # ------------------------------------------------------------------ triage console (WPF)
 
 function Show-TriageConsole([hashtable]$Alert, $Cfg) {
-    $isPt = ($Cfg.lang -eq "PT"); $iocs = Extract-IoCs $Alert.details
+    $iocs = Extract-IoCs $Alert.details
     $tip = @($iocs.IPs | Where-Object { Test-SafePublicIP $_ }) | Select-Object -First 1
     try {
         Add-Type -AssemblyName PresentationFramework
@@ -674,35 +674,35 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
 "@
         $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
         $f = { param($n) $win.FindName($n) }
-        $win.Title = if ($isPt) { "CyberShield DFIR v$script:CsVersion — Consola SOC & Forense" } else { "CyberShield DFIR v$script:CsVersion — SOC & Forensics Console" }
-        (& $f "LblTop").Text = if ($isPt) { "CENTRO DE OPERAÇÕES DE SEGURANÇA | CONSOLA DFIR" } else { "SECURITY OPERATIONS CENTER | INCIDENT TRIAGE & DFIR CONSOLE" }
+        $win.Title = "CyberShield DFIR v$script:CsVersion — SOC & Forensics Console"
+        (& $f "LblTop").Text = "SECURITY OPERATIONS CENTER | INCIDENT TRIAGE & DFIR CONSOLE"
         $band = Get-CsSeverityBand $Alert.cvss
         (& $f "LblSev").Text = "$($band.Label) | SCORE $($Alert.cvss)"
         (& $f "BadgeSev").Background = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($band.Background)
         (& $f "LblSev").Foreground = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($band.Foreground)
-        (& $f "LblEdu").Text = if ($isPt) { "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT" } else { "EDUCATIONAL & LAB USE ONLY | MIT LICENSE" }
-        (& $f "Tab1").Header = if ($isPt) { "1. Resumo & Contenção" } else { "1. Summary & Containment" }
-        (& $f "Tab2").Header = if ($isPt) { "2. Estado Volátil" } else { "2. Volatile State" }
-        (& $f "Tab3").Header = if ($isPt) { "3. Cadeia de Custódia" } else { "3. Chain of Custody" }
+        (& $f "LblEdu").Text = "EDUCATIONAL & LAB USE ONLY | MIT LICENSE"
+        (& $f "Tab1").Header = "1. Summary & Containment"
+        (& $f "Tab2").Header = "2. Volatile State"
+        (& $f "Tab3").Header = "3. Chain of Custody"
         (& $f "TxtMeta").Text = "RULE: $($Alert.id) — $($Alert.title)`nDETECTED: $($Alert.timestamp) | HOST: $env:COMPUTERNAME`nSCORE: $($Alert.cvss)/10 [$($Alert.severity)] (rule-assigned, CVSS scale) | SLA: $($Alert.sla)`nMITRE: $($Alert.tactic) | $($Alert.mitre)`nCWE: $($Alert.cwe)`nSOURCE: $(($iocs.IPs) -join ', ') | USERS: $(($iocs.Users) -join ', ')`nGRC: $($Alert.compliance)$(if ($Alert.falsepositives) { "`nKNOWN FALSE POSITIVES: $($Alert.falsepositives)" })`n`nEVENT: $($Alert.details)"
-        (& $f "LblS1").Text = if ($isPt) { "PASSO 1 — Sessões e ligações ativas:" } else { "STEP 1 — Active sessions and network connections:" }
+        (& $f "LblS1").Text = "STEP 1 — Active sessions and network connections:"
         (& $f "BoxS1").Text = "qwinsta; Get-NetTCPConnection -State Established"
-        (& $f "LblS2").Text = if ($isPt) { "PASSO 2 — Contenção na Firewall do Windows (elevado):" } else { "STEP 2 — Containment in Windows Defender Firewall (elevated):" }
-        (& $f "BoxS2").Text = if ($tip) { "New-NetFirewallRule -DisplayName 'CyberShield-DFIR-Block-$tip' -Direction Inbound -RemoteAddress $tip -Action Block" } else { if ($isPt) { "Sem IP público para bloquear: rever a conta afetada (Get-LocalUser)." } else { "No public IP to block: review the affected account (Get-LocalUser)." } }
-        (& $f "LblS3").Text = if ($isPt) { "PASSO 3 — Verificar o cofre de auditoria:" } else { "STEP 3 — Verify the audit vault:" }
+        (& $f "LblS2").Text = "STEP 2 — Containment in Windows Defender Firewall (elevated):"
+        (& $f "BoxS2").Text = if ($tip) { "New-NetFirewallRule -DisplayName 'CyberShield-DFIR-Block-$tip' -Direction Inbound -RemoteAddress $tip -Action Block" } else { "No public IP to block: review the affected account (Get-LocalUser)." }
+        (& $f "LblS3").Text = "STEP 3 — Verify the audit vault:"
         (& $f "BoxS3").Text = "powershell -ExecutionPolicy Bypass -File `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -Verify"
         $ev = '$Case = "$HOME\Desktop\evidence\CASE-manual"'
         (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Hash at once (memory changes constantly; only the digest taken now proves the file was not altered later)`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\volatile_*`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`"`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\*.dmp`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`""
         (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`"`n`n" +
-            $(if ($isPt) { "# Relatório: hash e selo no cofre são feitos ao exportar (consola elevada); verificar antes de entregar:" } else { "# Report: the hash and the vault seal are done at export (elevated console); verify before handing it over:" }) +
+            $("# Report: the hash and the vault seal are done at export (elevated console); verify before handing it over:") +
             "`n`$Report = Get-ChildItem `"$(Get-CsEvidenceBase $Cfg)\Relatorios-SOC\*.html`" | Sort-Object LastWriteTime | Select-Object -Last 1`n" +
             "Get-Content `"`$(`$Report.FullName).sha256`"; (Get-FileHash `$Report.FullName -Algorithm SHA256).Hash.ToLower()`n" +
             "& `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -VerifyReport `$Report.FullName"
-        (& $f "BtnClose").Content = if ($isPt) { "Fechar" } else { "Close" }
+        (& $f "BtnClose").Content = "Close"
         $btnBlock = & $f "BtnBlock"
-        if ($tip) { $btnBlock.Content = if ($isPt) { "Bloquear $tip" } else { "Block $tip" } } else { $btnBlock.Visibility = "Collapsed" }
+        if ($tip) { $btnBlock.Content = "Block $tip" } else { $btnBlock.Visibility = "Collapsed" }
         $btnExport = & $f "BtnExport"; $tabs = & $f "Tabs"
-        $labels = if ($isPt) { @("Exportar Relatório", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar") } else { @("Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export") }
+        $labels = @("Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export")
         $btnExport.Content = $labels[0]
         $tabs.Add_SelectionChanged({ $btnExport.Content = $labels[$tabs.SelectedIndex] })
         (& $f "BtnClose").Add_Click({ $win.Close() })

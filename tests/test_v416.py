@@ -174,10 +174,10 @@ def test_dashboard_refuses_root_and_degrades_without_display(monkeypatch):
     assert cs.launch_dashboard({}) == 1
 
 
-def test_dashboard_texts_match_in_both_languages():
-    en, pt = cs.DASH_TEXT["EN"], cs.DASH_TEXT["PT"]
-    assert set(en) - {"states"} == set(pt) - {"states"} and len(en["cols"]) == len(pt["cols"]) == 7
-    assert "not attribution" in en["footer"] and "não atribuição" in pt["footer"] and "MIT License" in pt["footer"]
+def test_dashboard_texts_are_english_only():
+    assert list(cs.DASH_TEXT) == ["EN"] and list(cs.TOP_TEXT) == ["EN"] and list(cs.ACTOR_TEXT) == ["EN"]
+    en = cs.DASH_TEXT["EN"]
+    assert len(en["cols"]) == 7 and "not attribution" in en["footer"] and "MIT License" in en["footer"]
     assert cs._short_ts("2026-12-08T13:06:40Z") == "12-08 13:06:40"
 
 

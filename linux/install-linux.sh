@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.16 — Linux installer
+# CyberShield DFIR v4.17 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
-# Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice \
+# Non-interactive:  sudo bash linux/install-linux.sh --yes --profile PROD --net-dir /mnt/nas/cs --add-user alice \
 #                                                    [--no-notify] [--auto-open 7.5|off] [--no-honeytokens]
 #                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
 #                                                    --requester "Name" --retention "..."
@@ -32,7 +32,7 @@ ASSUME_YES=0 NOTIFY="" HONEY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" 
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
-        --lang)     LANG_SEL="${2:-}"; shift ;;
+        --lang)     LANG_SEL="${2:-}"; shift ;;   # accepted for older scripts; ignored (international English only)
         --profile)  PROF_SEL="${2:-}"; shift ;;
         --net-dir)  NET_DIR="${2:-}"; NET_DIR_SET=1; shift ;;
         --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
@@ -69,16 +69,13 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.16 — Installer (Linux)"
+echo "  CyberShield DFIR v4.17 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
-  EN: Open-source educational tool under the MIT License, provided "as is", without warranty of any
-      kind. The author accepts no liability for its use, its reports or any damage, data loss or decision
-      based on them. Test in a virtual machine first. Reports are not certified legal evidence.
-  PT: Ferramenta educativa de código aberto sob a Licença MIT, fornecida "tal como está", sem garantias.
-      O autor não assume responsabilidade pelo seu uso, pelos relatórios, nem por danos, perda de dados
-      ou decisões neles baseadas. Teste primeiro numa máquina virtual. Os relatórios não são prova certificada.
+  Open-source educational tool under the MIT License, provided "as is", without warranty of any kind.
+  The author accepts no liability for its use, its reports or any damage, data loss or decision based
+  on them. Test in a virtual machine first. Reports are not certified legal evidence.
   MITRE ATT&CK(R) is a registered trademark of The MITRE Corporation (see NOTICE).
 EOF_TERMS
 if [ "$ASSUME_YES" -ne 1 ]; then
@@ -90,8 +87,7 @@ else
     echo "[INFO] --yes: the terms above are accepted by running this installer."
 fi
 
-[ -n "$LANG_SEL" ] || ask LANG_SEL "Language [EN/PT] (default EN): " "EN"
-LANG_SEL="${LANG_SEL^^}"; [ "$LANG_SEL" = "PT" ] || LANG_SEL="EN"
+[ -z "$LANG_SEL" ] || echo "[INFO] --lang is ignored: all text and reports are in international English."
 
 [ -n "$PROF_SEL" ] || ask PROF_SEL "Profile [LAB = queue every alert / PROD = queue score >= 7.0 / or a minimum score 0-10] (default LAB): " "LAB"
 case "${PROF_SEL^^}" in
@@ -178,7 +174,7 @@ for q in cybershield-alerts.jsonl cybershield-siem.jsonl cybershield-triage.json
     touch "$VAULT_DIR/$q"; chown root:"$GROUP" "$VAULT_DIR/$q"; chmod 0640 "$VAULT_DIR/$q"
 done
 
-LANG_SEL="$LANG_SEL" MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" AUTO_OPEN_JSON="$AUTO_OPEN_JSON" \
+MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" AUTO_OPEN_JSON="$AUTO_OPEN_JSON" \
 REP_ORG="$REP_ORG" REP_LEGAL="$REP_LEGAL" REP_ROLE="$REP_ROLE" REP_REQ="$REP_REQ" REP_RET="$REP_RET" \
     python3 - "$ETC_DIR/config.json" <<'EOF_PY'
 import json, os, sys
@@ -188,7 +184,7 @@ try:
         old = json.load(f)
 except (OSError, ValueError):
     pass
-cfg = {"lang": os.environ["LANG_SEL"], "min_cvss": float(os.environ["MIN_CVSS"]),
+cfg = {"min_cvss": float(os.environ["MIN_CVSS"]),
        "net_log_dir": os.environ["NET_DIR"], "vault_log": os.environ["VAULT_LOG"], "tlp": "TLP:AMBER",
        "auto_open_min_cvss": json.loads(os.environ["AUTO_OPEN_JSON"])}
 # Report fields: kept from the previous install unless given again (empty = the report's default text).
@@ -234,7 +230,6 @@ Type=Application
 Name=CyberShield DFIR
 GenericName=Security dashboard
 Comment=Sensor status, scans, most severe detections, activities and MITRE ATT&CK hypotheses (educational tool)
-Comment[pt]=Estado do sensor, varreduras, deteções mais graves, atividades e hipóteses MITRE ATT&CK (ferramenta educativa)
 Exec=/usr/local/bin/cybershield --dashboard
 Icon=security-high
 Terminal=false
@@ -359,7 +354,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.16 detection daemon (educational)
+Description=CyberShield DFIR v4.17 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -409,7 +404,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.16 installed.
+[OK] CyberShield DFIR v4.17 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

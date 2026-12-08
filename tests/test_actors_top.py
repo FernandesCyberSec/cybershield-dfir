@@ -57,8 +57,8 @@ def test_actor_report_explains_and_warns(tmp_path):
     cfg = _siem(tmp_path, [("a", 5, "T1699 x", 1), ("b", 5, "T1222.002 x", 1), ("c", 5, "T1082 x", 1), ("d", 5, "- x", 1)], now)
     text = cs.actors_report(cfg, 24, now=now, data=DATA)
     assert "do not prove who attacked" in text and "Why these groups?" in text and "Rare-technique group" in text
-    cfg["lang"] = "PT"
-    assert "não provam quem atacou" in cs.actors_report(cfg, 24, now=now, data=DATA)
+    cfg["lang"] = "PT"                                     # an old setting: still English
+    assert cs.actors_report(cfg, 24, now=now, data=DATA) == text
     few = _siem(tmp_path, [("a", 5, "T1082 x", 1)], now)
     assert "at least 3 are needed" in cs.actors_report(few, 24, now=now, data=DATA)
 
@@ -92,9 +92,9 @@ def test_top_aggregates_repeats_in_the_same_second(tmp_path):
     assert len(lines) == 4                                   # 019 ×6, 019 once (another second), 021 ×4
     assert "×6" in text and "×4" in text and sum("cs-lin-019" in l for l in lines) == 2
     assert "24 h" in cs.top_report(cfg, 3, 24.0, now=now).splitlines()[0]
-    cfg["lang"] = "PT"
-    pt = cs.top_report(cfg, 3, 24, now=now)
-    assert pt.startswith("Top 3 deteções das últimas 24 h") and " nova " in pt and " new " not in pt
+    cfg["lang"] = "PT"                                     # an old setting: still English
+    en = cs.top_report(cfg, 3, 24, now=now)
+    assert en.startswith("Top 3 detections of the last 24 h") and " new " in en
 
 
 def test_hypotheses_are_per_activity_not_per_day(tmp_path):

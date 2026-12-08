@@ -5,7 +5,7 @@
 ![Purpose](https://img.shields.io/badge/purpose-education%20%26%20lab-orange)
 ![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-blueviolet)
 
-**CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows** (English and Portuguese). It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
+**CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows**, in international English. It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
 
 > 🤖 **Built with AI assistance.** Most of the code, rules, tests and documentation in this repository were written with an AI coding assistant (Claude, by Anthropic) under the author's direction, and reviewed, applied and tested by the author. See the [Transparency Note](#-transparency-note) for who did what.
 
@@ -37,7 +37,7 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 | **Containment** | `--block IP` / console button → `ufw prepend deny` (placed before existing allow rules), through `pkexec` | `-Block IP` / console button → inbound + outbound Windows Firewall rules |
 | **Evidence** | Collects sockets, processes and sessions (RFC 3227 order), SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
 | **Mapping** | Every rule tagged with **MITRE ATT&CK®** v20 (tactic + technique); coverage layer for the ATT&CK Navigator and `--coverage` | Same rules and layer, `-Coverage` |
-| **Reports** | Forensic PDF (summary page + annexes A–K, PT or EN) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
+| **Reports** | Forensic PDF (summary page + annexes A–K) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
 
 **Not included (manual steps shown in the console):** full-RAM or process memory acquisition (use AVML/LiME, `gcore`, ProcDump or WinPmem), disk imaging, legal-grade chain of custody.
 
@@ -84,18 +84,18 @@ cybershield-dfir/
 ```bash
 git clone https://github.com/FernandesCyberSec/cybershield-dfir.git && cd cybershield-dfir
 sha256sum -c SHA256SUMS.txt
-sudo bash linux/install-linux.sh          # or: --yes --lang PT --profile PROD --net-dir /mnt/nas/cs
+sudo bash linux/install-linux.sh          # or: --yes --profile PROD --net-dir /mnt/nas/cs
 ```
 Optional: `sudo apt install python3-tk python3-reportlab` for the console and PDF reports.
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.16.2.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.16.2.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.16.2.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.16.2.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.17.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.17.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.17.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.17.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.16.2.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.17.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -246,7 +246,7 @@ All three rules were checked on **real auditd 3.1.2 records from a 6.x kernel** 
 
 CyberShield is a professional tool and a teaching tool, kept in separate layers: the vault, the forensic reports and the SIEM export hold only facts and method; the explanations live in the console and the command line, and are marked "not part of the evidence".
 
-* **A learning card for every Linux rule**, in Portuguese and English (`rules/learn/linux.json`), in the same step format as the triage console: what it is, why it matters, the attacker's side (ATT&CK), numbered investigation steps with their commands, a **safe lab exercise** with the alert to expect and the command that undoes it, and references. Shown in the console's **4. Learn / 4. Aprender** tab and by `cybershield --explain RULE`.
+* **A learning card for every Linux rule** (`rules/learn/linux.json`), in the same step format as the triage console: what it is, why it matters, the attacker's side (ATT&CK), numbered investigation steps with their commands, a **safe lab exercise** with the alert to expect and the command that undoes it, and references. Shown in the console's **4. Learn** tab and by `cybershield --explain RULE`.
 * **Top N:** `cybershield --top 10 --hours 24` lists the most severe detections of a period, with their triage state.
 * **ATT&CK actor hypotheses:** `cybershield --actors --hours 24` compares the techniques detected in the period with what MITRE ATT&CK® documents for 230 groups and campaigns (offline, `integrations/attack/attack_groups.json`, regenerated with `tools/attack_groups.py` from the official STIX data). Each technique weighs by rarity (a technique used by 2 groups says much more than one used by 120); at least 3 different techniques are needed. The output starts with a warning that shared techniques **do not prove** who attacked, lists the alternative explanations, and explains the calculation ("Why these groups?").
 
@@ -264,7 +264,7 @@ CyberShield does not replace the firewall, the sandbox or the IDS: it reads what
  ~/Downloads ──────────────────────► FIM + AI-indicator scan ────┘        └──► cybershield-siem.jsonl ──► Wazuh agent
 ```
 
-* **OpenSnitch** knows which program opened each outbound connection, which an IDS cannot see. With its connection events in syslog (`sudo cybershield --opensnitch-logging`, asked by the installer; the original configuration is kept as `default-config.json.antes-cybershield`), `cs-lin-027` flags a program other than a browser or editor calling an **AI model API** (LLM-enabled malware asks the model for its next command), and `cs-lin-028` a program blocked ten times in a minute.
+* **OpenSnitch** knows which program opened each outbound connection, which an IDS cannot see. With its connection events in syslog (`sudo cybershield --opensnitch-logging`, asked by the installer; the original configuration is kept as `default-config.json.before-cybershield`), `cs-lin-027` flags a program other than a browser or editor calling an **AI model API** (LLM-enabled malware asks the model for its next command), and `cs-lin-028` a program blocked ten times in a minute.
 * **AppArmor and Firejail** already report to auditd: `cs-lin-029` records policy denials (once per profile every 10 minutes) and `cs-lin-030` raises a sandboxed program killed for a forbidden system call (a sandbox escape attempt).
 * **Immutable attributes:** if you protect folders with `chattr +i`, `cs-lin-031` alerts when the attribute is **removed** (except during package updates, e.g. an apt hook for `/boot`), and `cs-lin-032` when it **appears** where malware protects itself (`/tmp`, `/dev/shm`, cron, SSH keys, account files).
 * **Downloads:** every new file in `~/Downloads` is recorded; files up to 20 MB are scanned **locally** for AI API keys (Anthropic, OpenAI, Hugging Face, Google, Groq) and AI API endpoints. `cs-lin-033` fires on a key, or on an executable or script that calls an AI API. Only the provider name is logged, never the key. Files over 200 MB are tracked by size and time, not hashed.
@@ -307,7 +307,7 @@ Every report (incident, volatile state, chain of custody) is written for a case 
 | H | Custody and disposition | who held the evidence, when and why, rows to fill in by hand, retention and final disposition |
 | I–K | Integrity, glossary, data protection, declaration and signatures | how to verify the report, GDPR note, examiner / reviewer / authoriser |
 
-Reports are in Portuguese when the language is PT. Set the report fields once at install (they are kept across reinstalls):
+All program text and reports are in international English (since v4.17; an old `lang` setting is ignored). Set the report fields once at install (they are kept across reinstalls):
 
 ```bash
 sudo bash linux/install-linux.sh --yes --org "Org name" --legal-basis "Owner's consent" \

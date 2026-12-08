@@ -1,11 +1,12 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.15 — Windows installer (MIT License, educational & lab use only).
+CyberShield DFIR v4.17 — Windows installer (MIT License, educational & lab use only).
 .EXAMPLE
   .\install-windows.ps1                                   # interactive
-  .\install-windows.ps1 -Yes -Lang PT -Mode PROD -NetDir \\nas\cybershield
+  .\install-windows.ps1 -Yes -Mode PROD -NetDir \\nas\cybershield
 #>
 [CmdletBinding()]
+# -Lang is still accepted so older unattended scripts keep working; it is ignored: CyberShield is in international English.
 param([switch]$Yes, [string]$Lang = "", [string]$Mode = "", [string]$NetDir = "")
 
 $ErrorActionPreference = "Stop"
@@ -25,16 +26,15 @@ foreach ($f in $EngineSrc, $RulesSrc) { if (-not (Test-Path -LiteralPath $f)) { 
 $null = Get-Content -LiteralPath $RulesSrc -Raw | ConvertFrom-Json   # fails early on invalid JSON
 
 Write-Host "=================================================================="
-Write-Host "  CyberShield DFIR v4.15 - Installer (Windows)"
+Write-Host "  CyberShield DFIR v4.17 - Installer (Windows)"
 Write-Host "  MIT License | Educational & lab use only (no warranties)"
 Write-Host "=================================================================="
 if (-not $Yes) {
     if ((Read-Host "Type YES to accept the MIT License & educational disclaimer") -ne "YES") { exit 1 }
-    if (-not $Lang) { $Lang = (Read-Host "Language [EN/PT] (default EN)").ToUpper() }
     if (-not $Mode) { $Mode = (Read-Host "Profile [LAB = queue every alert / PROD = queue score >= 7.0] (default LAB)").ToUpper() }
     if (-not $PSBoundParameters.ContainsKey("NetDir")) { $NetDir = Read-Host "Optional network share (UNC) for the off-host log mirror (blank = none)" }
 }
-$Lang = $Lang.ToUpper(); if ($Lang -ne "PT") { $Lang = "EN" }
+if ($Lang) { Write-Host "[INFO] -Lang is ignored: all text and reports are in international English." }
 $Mode = $Mode.ToUpper()
 $minCvss = if ($Mode -eq "PROD") { 7.0 } else { 0.0 }
 
@@ -63,7 +63,7 @@ if (-not (Test-Path -LiteralPath $key)) {
     [System.IO.File]::WriteAllText($key, (-join ($bytes | ForEach-Object { $_.ToString("x2") })), $Utf8)
 }
 
-$cfg = [ordered]@{ lang = $Lang; min_cvss = $minCvss; net_log_dir = $NetDir; tlp = "TLP:AMBER" }
+$cfg = [ordered]@{ min_cvss = $minCvss; net_log_dir = $NetDir; tlp = "TLP:AMBER" }
 [System.IO.File]::WriteAllText((Join-Path $VaultDir "config.json"), ($cfg | ConvertTo-Json), $Utf8)
 
 # Detection runs as SYSTEM in session 0 (no GUI). The console is opened by the analyst with -Triage.

@@ -287,7 +287,7 @@ def test_invalid_rule_pattern_is_disabled(tmp_path):
 
 def test_notifications_single_and_burst():
     alerts = [{"id": "cs-lin-002", "title": "su <test>", "cvss": 6.8, "severity": "MEDIUM", "details": SU_PAM, "entry_digest": "d1"}]
-    [(summary, body, urgency, digest)] = cs.build_notifications(alerts, "PT")
+    [(summary, body, urgency, digest)] = cs.build_notifications(alerts)
     assert summary == "CyberShield: su <test>" and urgency == "normal" and digest == "d1"
     assert "mint → root" in body and "<" not in body
     burst = alerts * 3 + [{"id": "x", "title": "Suricata", "cvss": 8.8, "severity": "CRITICAL", "details": ""}]
@@ -537,7 +537,7 @@ def _model(action, cfg, tmp_path, monkeypatch, out="x\n", **alert_extra):
 
 
 @pytest.mark.parametrize("action", ["incident", "volatile", "custody"])
-@pytest.mark.parametrize("lang", ["EN", "PT"])
+@pytest.mark.parametrize("lang", ["EN"])
 def test_forensic_report_states_what_a_court_report_needs(action, lang, cfg, tmp_path, monkeypatch):
     """SWGDE 18-Q-002 / ACPO: request and authority, the system, the tool, each acquisition, facts vs interpretation,
     timeline, custody and disposition, integrity, declaration."""
@@ -583,7 +583,7 @@ def test_long_evidence_is_excerpted_but_the_log_line_never(cfg, tmp_path, monkey
     assert open(os.path.join(ev["master"], "incident_sessions_who.txt"), encoding="utf-8").read() == long_out
 
 
-@pytest.mark.parametrize("lang, page_word", [("EN", b"Page 1 of "), ("PT", b"gina 1 de ")])
+@pytest.mark.parametrize("lang, page_word", [("EN", b"Page 1 of ")])
 def test_pdf_has_summary_page_annexes_and_page_x_of_y(lang, page_word, cfg, tmp_path, monkeypatch):
     rl_config = pytest.importorskip("reportlab.rl_config")
     monkeypatch.setattr(rl_config, "pageCompression", 0)
@@ -591,16 +591,25 @@ def test_pdf_has_summary_page_annexes_and_page_x_of_y(lang, page_word, cfg, tmp_
     path = cs.render_report_pdf(m, ev["report_path"])
     n = _pdf_pages(path)
     data = open(path, "rb").read()
-    last = f"gina {n} de {n}".encode() if lang == "PT" else f"Page {n} of {n}".encode()
+    last = f"Page {n} of {n}".encode()
     assert n >= 3 and page_word in data and last in data
 
 
 def test_text_report_when_reportlab_is_missing(cfg, tmp_path, monkeypatch):
-    m, ev = _model("volatile", dict(cfg, lang="PT"), tmp_path, monkeypatch)
+    m, ev = _model("volatile", cfg, tmp_path, monkeypatch)
     path = cs.render_report_text(m, str(tmp_path / "r.txt"))
     text = open(path, encoding="utf-8").read()
     for key in ("s_request", "s_system", "s_tool", "s_acq", "s_facts", "s_interp", "s_timeline", "s_custody", "s_integrity", "s_sign"):
-        assert cs.REPORT_TEXT["PT"][key] in text
+        assert cs.REPORT_TEXT["EN"][key] in text
+
+
+def test_reports_are_in_english_even_with_an_old_portuguese_setting(cfg, tmp_path, monkeypatch):
+    """v4.17: international English only. A 'lang': 'PT' left in an old config changes nothing."""
+    m, _ = _model("incident", dict(cfg, lang="PT"), tmp_path, monkeypatch)
+    assert m["lang"] == "EN" and m["title"] == cs.REPORT_TEXT["EN"]["title_incident"]
+    assert list(cs.REPORT_TEXT) == ["EN"] and list(cs.NOTIFY_TEXT) == ["EN"] and list(cs.UI) == ["EN"]
+    text = open(cs.render_report_text(m, str(tmp_path / "r.txt")), encoding="utf-8").read()
+    assert not re.search("[ãõçáéíóúâêô]", text)
 
 
 @pytest.mark.parametrize("score, label", [(10, "CRITICAL"), (9.0, "CRITICAL"), (8.9, "HIGH"), (7.0, "HIGH"), (6.9, "MEDIUM"),
@@ -639,16 +648,16 @@ def test_notification_urgency_follows_the_score():
     assert cs._urgency({"cvss": 3.1}) == "low"
 
 
-@pytest.mark.parametrize("lang", ["EN", "PT"])
+@pytest.mark.parametrize("lang", ["EN"])
 def test_every_report_carries_the_disclaimer_and_mitre_notice(lang, cfg, tmp_path, monkeypatch):
     rl_config = pytest.importorskip("reportlab.rl_config")
     monkeypatch.setattr(rl_config, "pageCompression", 0)
     m, ev = _model("incident", dict(cfg, lang=lang), tmp_path, monkeypatch)
     t = cs.REPORT_TEXT[lang]
     assert (t["k_nature"], t["disclaimer_short"]) in m["doc_control"]
-    for word in ("MIT", "without warranty" if lang == "EN" else "sem garantia", "liability" if lang == "EN" else "responsabilidade"):
+    for word in ("MIT", "without warranty", "liability"):
         assert word in t["disclaimer"]
-    assert "registered trademark" in t["mitre_notice"] or "marcas registadas" in t["mitre_notice"]
+    assert "registered trademark" in t["mitre_notice"]
     pdf = open(cs.render_report_pdf(m, ev["report_path"]), "rb").read()
     assert pdf.count(b"MIT") >= _pdf_pages(ev["report_path"])          # footer disclaimer on every page
     text = open(cs.render_report_text(m, str(tmp_path / "r.txt")), encoding="utf-8").read()

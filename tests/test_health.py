@@ -128,7 +128,7 @@ def test_context_rules_say_no_technique_in_reports(tmp_path, monkeypatch):
     for d in (ev["master"], ev["working"]):
         os.makedirs(d)
     al = dict(cs.DEMO_ALERT, id="cs-lin-022", mitre="-", tactic="-", timestamp="2026-12-07T23:00:00Z")
-    for lang, text in (("PT", "Sem técnica ATT&CK"), ("EN", "No ATT&CK technique")):
-        model = cs.build_report_model("incident", al, {"lang": lang, "vault_log": str(tmp_path / "a.log")}, ev)
+    for text in ("No ATT&CK technique",):
+        model = cs.build_report_model("incident", al, {"vault_log": str(tmp_path / "a.log")}, ev)
         dump = json.dumps(model, ensure_ascii=False)
         assert "-|-" not in dump and "- | -" not in dump and "(-)" not in dump and text in dump

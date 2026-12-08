@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.16.2"
+__version__ = "4.17.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -79,7 +79,7 @@ def _x(text):
 # --------------------------------------------------------------------------- configuration
 
 def load_config(path=None):
-    cfg = {"lang": "EN", "min_cvss": 0.0, "net_log_dir": "", "vault_log": VAULT_LOG,
+    cfg = {"min_cvss": 0.0, "net_log_dir": "", "vault_log": VAULT_LOG,
            "key_file": "", "tlp": "TLP:AMBER", "evidence_dir": "", "watch_paths": [],
            "auto_open_min_cvss": DEFAULT_AUTO_OPEN}
     try:
@@ -1210,8 +1210,6 @@ def read_alerts(cfg, limit=10):
 NOTIFY_TEXT = {
     "EN": {"many": "CyberShield: {n} new alerts", "highest": "Highest: [{sev}] {title}", "list": "Run: cybershield --list",
            "open": "Open triage", "score": "score"},
-    "PT": {"many": "CyberShield: {n} novos alertas", "highest": "Mais grave: [{sev}] {title}", "list": "Execute: cybershield --list",
-           "open": "Abrir triagem", "score": "score"},
 }
 
 
@@ -1361,7 +1359,7 @@ def run_notifier(cfg=None, poll_sec=2.0, reload_sec=30.0, opener=None):
     except FileNotFoundError:
         pass
     with_actions = "--action" in run_safe([notify_send, "--help"])
-    lang = cfg.get("lang", "EN") if cfg.get("lang") in NOTIFY_TEXT else "EN"
+    lang = "EN"
     label = NOTIFY_TEXT[lang]["open"]
     opener = opener or open_console
     follower = LogFollower([path], from_end=True)
@@ -1430,10 +1428,11 @@ def _read_first_line(path):
 
 
 def report_lang(cfg):
-    return "PT" if str((cfg or {}).get("lang", "EN")).upper().startswith("PT") else "EN"
+    """Reports are written in international English only (v4.17); a 'lang' key in old configurations is ignored."""
+    return "EN"
 
 
-# Every visible string of the forensic reports, in English and Portuguese (European).
+# Every visible string of the forensic reports (international English).
 REPORT_TEXT = {
     "EN": {
         "title_incident": "SECURITY INCIDENT REPORT", "title_volatile": "VOLATILE STATE ACQUISITION REPORT",
@@ -1536,7 +1535,7 @@ REPORT_TEXT = {
         "k_date": "Date (UTC)", "k_class": "Classification", "k_dist": "Distribution", "status_final": "Final",
         "class_text": "{tlp}: limited disclosure, need-to-know within the organisation",
         "dist_text": "Requester and persons authorised in section A; copies are numbered by the requester.",
-        "empty": "(empty)", "evt": "Event", "rule_lang": "", "public_suffix": " (public address)",
+        "empty": "(empty)", "evt": "Event", "public_suffix": " (public address)",
         "c_final": "Final disposition (retained / returned / destroyed), date and by whom",
         "c_originals": "Originals", "c_working": "Working copies", "c_report": "Report", "c_retention": "Retention",
         "sig_rows": ["Name", "Role", "Signature", "Date (UTC)"],
@@ -1561,165 +1560,22 @@ REPORT_TEXT = {
         "conclusion_volatile": "Volatile state preserved with integrity from acquisition; no analysis of its content is made in this report.",
         "conclusion_custody": "Evidence preserved and sealed; working copies verified against the originals.",
     },
-    "PT": {
-        "title_incident": "RELATÓRIO DE INCIDENTE DE SEGURANÇA", "title_volatile": "RELATÓRIO DE AQUISIÇÃO DE ESTADO VOLÁTIL",
-        "title_custody": "REGISTO DE PROVA DIGITAL E CADEIA DE CUSTÓDIA",
-        "standards": "ISO/IEC 27037 | ISO/IEC 27042 | RFC 3227 | NIST SP 800-61 | SWGDE 18-Q-002",
-        "generated": "GERADO (UTC)", "page": "Página {p} de {n}",
-        "s_summary": "Resumo executivo", "s_request": "A. Pedido, âmbito e base legal", "s_system": "B. Sistema examinado",
-        "s_tool": "C. Ferramenta e método", "s_acq": "D. Registo de aquisição", "s_facts": "E. Factos observados",
-        "s_interp": "F. Interpretação, alternativas e limitações", "s_timeline": "G. Cronologia (UTC)",
-        "s_custody": "H. Cadeia de custódia e destino da prova", "s_integrity": "I. Integridade do relatório",
-        "s_gloss": "J. Glossário e proteção de dados", "s_sign": "K. Declaração e assinaturas",
-        "k_case": "N.º do caso", "k_report": "N.º do relatório / versão", "k_org": "Entidade examinadora", "k_requester": "Pedido por",
-        "k_request_date": "Data do pedido (UTC)", "k_purpose": "Finalidade", "k_scope": "Âmbito", "k_legal": "Base legal / autorização",
-        "k_examiner": "Examinador", "k_role": "Função / competência do examinador", "k_system": "Sistema", "k_rule": "Regra de deteção",
-        "k_score": "Score e faixa", "k_mitre": "MITRE ATT&CK®", "k_cwe": "Fraqueza (CWE)", "k_window": "Janela de recolha (UTC)",
-        "no_technique": "Sem técnica ATT&CK (regra de contexto)",
-        "sys_clock_events": "Eventos do relógio (últimas 24 h)", "clock_events_none": "Nenhum registado pelo monitor de saúde",
-        "k_clock": "Relógio", "k_vault": "Cofre de auditoria na exportação", "k_detected": "Hora do alerta (como registada)",
-        "k_logsource": "Origem do log", "k_sla": "SLA de resposta (regra)", "k_finding": "Facto principal", "k_conclusion": "Conclusão",
-        "score_note": "{score}/10, {band} (faixa CVSS v3.1; score de risco atribuído pela regra, não é uma avaliação CVSS)",
-        "sys_hostname": "Nome da máquina", "sys_fqdn": "Nome completo (FQDN)", "sys_os": "Sistema operativo", "sys_kernel": "Kernel",
-        "sys_arch": "Arquitetura", "sys_machine_id": "Machine ID (/etc/machine-id)", "sys_hw": "Hardware (fabricante / modelo)",
-        "sys_serial": "Número de série", "sys_ip": "Endereços IP", "sys_mac": "Endereços MAC", "sys_tz": "Fuso horário",
-        "sys_ntp": "Relógio sincronizado (NTP)", "sys_boot": "Último arranque (UTC)", "sys_now": "Hora local na aquisição",
-        "serial_root": "ilegível sem root", "unknown": "desconhecido", "yes": "sim", "no": "NÃO: as horas podem estar erradas",
-        "tool_name": "Ferramenta", "tool_engine": "Motor e SHA-256", "tool_rules": "Regras e SHA-256",
-        "tool_python": "Python / ReportLab", "tool_validated": "Estado de validação",
-        "tool_validated_text": "Ferramenta educativa com testes automáticos e corpus de deteção publicado; não validada de forma "
-                               "independente (ISO/IEC 27041, SWGDE 18-Q-001). Os resultados devem ser confirmados por um método validado antes de uso em processo.",
-        "m_commands": "Comandos executados no sistema em funcionamento (por esta ordem, RFC 3227)",
-        "m_impact": "Impacto da aquisição ao vivo",
-        "m_impact_text": "Os comandos acima correram no sistema em funcionamento: aparecem por instantes na lista de processos e podem "
-                         "deixar entradas nos seus logs. Nada foi escrito fora da pasta do caso. O estado volátil muda constantemente, "
-                         "por isso não pode ser adquirido de novo de forma idêntica; a integridade desde o momento da aquisição é provada "
-                         "pelo SHA-256 registado para cada ficheiro (secção D). Não foi feita imagem do disco nem da memória completa.",
-        "m_deviations": "Desvios ao procedimento", "m_deviations_none": "Nenhum registado.",
-        "acq_cols": ["Recolhido (UTC)", "Ficheiro", "Bytes", "SHA-256", "Comando"],
-        "acq_note": "Registado em ACQUISITION.log e ACQUISITION.sha256 (sha256sum -c) em: {master}",
-        "f_logline": "Linha de log que gerou o alerta (literal)", "f_iocs": "Indicadores extraídos da linha de log",
-        "ioc_cols": ["Tipo", "Observável", "Nota"], "ioc_ip": "Endereço IP", "ioc_actor": "Utilizador de origem",
-        "ioc_target": "Conta alvo", "ioc_cmd": "Comando / vetor", "ioc_none": "Não consta da linha de log",
-        "ioc_public": "Endereço público", "ioc_internal": "Interno ou inexistente",
-        "f_excerpt": "{file}, primeiras {n} de {total} linhas (ficheiro completo na pasta da prova)",
-        "f_manifest": "Manifesto de custódia (CHAIN-OF-CUSTODY.sha256)", "f_working": "Verificação das cópias de trabalho",
-        "f_lock": "Proteção dos originais",
-        "i_consistent": "Os factos observados são compatíveis com \"{title}\" ({mitre}). Trata-se da avaliação de uma regra de deteção, "
-                        "não de prova de intenção ou de autoria: confirmar com outras fontes antes de atribuir a atividade.",
-        "i_alternatives": "Explicações alternativas a excluir (falsos positivos conhecidos da regra)",
-        "i_alternatives_none": "Nenhuma indicada pela regra; considerar atividade administrativa ou automática.",
-        "i_note": "Nota da regra para o analista", "i_recommended": "Ações recomendadas (NÃO executadas por esta ferramenta)",
-        "i_limits": "Limitações",
-        "limits": ["A deteção é baseada em regras: atividade que não corresponda a nenhuma regra não é reportada.",
-                   "Os logs podem já estar incompletos ou alterados antes da recolha; a ferramenta não o consegue detetar.",
-                   "As horas dependem do relógio do sistema; ver o estado do NTP na secção B.",
-                   "Apenas aquisição ao vivo; sem imagem do disco nem da memória (ver secção C)."],
-        "rec_block": "Conter o endereço de origem: sudo cybershield --block {ip}",
-        "rec_account": "Rever a conta; se a atividade não foi autorizada, alterar a password (passwd) e rever o sudoers.",
-        "t_alert": "Alerta gerado pela regra {rule} (hora como escrita no log)", "t_start": "Início da aquisição",
-        "t_file": "Adquirido {file}", "t_end": "Fim da aquisição", "t_seal": "Originais trancados; manifesto de custódia escrito",
-        "t_report": "Relatório gerado", "t_vault": "SHA-256 do relatório selado no cofre de auditoria após a exportação (ver secção I)",
-        "c_cols": ["Data / hora (UTC)", "Ação", "De", "Para", "Finalidade", "Verificação de integridade"],
-        "c_collect": "Recolhido e com hash", "c_seal": "Trancado, copiado, novo hash", "c_live": "Aquisição ao vivo",
-        "c_preserve": "Preservação", "c_hash_ok": "SHA-256 registado", "c_copies": "{ok}/{n} cópias coincidem",
-        "c_disposition": "Destino da prova",
-        "c_disposition_text": "Originais: {master}\nCópias de trabalho: {working}\nRelatório: {report}\nConservação: {retention}\n"
-                              "Destino final (conservada / devolvida / destruída), data e por quem: ______________________________",
-        "integrity_text": "O SHA-256 deste relatório está no ficheiro .sha256 ao lado dele e selado no cofre de auditoria "
-                          "(um relatório não pode conter o seu próprio hash). Na pasta do relatório:",
-        "integrity_mismatch": "Qualquer MISMATCH: o relatório foi alterado depois da exportação; usar o original selado.",
-        "gloss": [("CVSS", "Common Vulnerability Scoring System; faixas v3.1: Baixa 0,1-3,9, Média 4,0-6,9, Alta 7,0-8,9, Crítica 9,0-10."),
-                  ("HMAC-SHA256", "Hash com chave que encadeia as entradas do cofre; alterar ou apagar uma quebra a cadeia."),
-                  ("IoC", "Indicador de compromisso: um observável como um endereço IP ou um nome de conta."),
-                  ("MITRE ATT&CK®", "Base pública de táticas e técnicas de atacantes (versão 20); marca registada da The MITRE Corporation."),
-                  ("NTP", "Network Time Protocol: mantém o relógio do sistema certo."),
-                  ("RFC 3227", "Orientações para recolha de prova: primeiro os dados mais voláteis."),
-                  ("SHA-256", "Hash criptográfico; qualquer alteração a um ficheiro muda-o."),
-                  ("TLP", "Traffic Light Protocol: quem pode receber este documento (AMBER: só quem precisa, na organização)."),
-                  ("UTC", "Tempo Universal Coordenado: todas as horas deste relatório.")],
-        "privacy": "Proteção de dados: este relatório e a prova contêm dados pessoais (nomes de conta, endereços IP, listas de "
-                   "processos e sessões). Tratar apenas para resposta ao incidente, partilhar só com quem precisa e não conservar "
-                   "além do prazo indicado na secção H. O fundamento de licitude deve ser confirmado pelo responsável pelo tratamento.",
-        "declaration": "Declaro que as ações descritas neste relatório foram realizadas por mim, ou sob a minha supervisão, nas horas "
-                       "indicadas; que os valores SHA-256 foram calculados no momento da aquisição; e que este relatório é completo e "
-                       "exato, tanto quanto é do meu conhecimento.",
-        "sig_examiner": "Examinador", "sig_reviewer": "Revisor", "sig_authoriser": "Autorizado por",
-        "sig_name": "Nome", "sig_role": "Função", "sig_signature": "Assinatura", "sig_date": "Data (UTC)",
-        "version_original": "1 (original)",
-        "disclaimer_short": "Ferramenta educativa · Licença MIT · fornecida tal como está, sem garantias · o autor não assume responsabilidade",
-        "k_nature": "Natureza da ferramenta",
-        "disclaimer": "Produzido pelo CyberShield DFIR, ferramenta educativa de código aberto distribuída sob a Licença MIT, fornecida "
-                      "\"tal como está\", sem garantia de qualquer tipo. O autor não assume qualquer responsabilidade pelo uso desta "
-                      "ferramenta, deste relatório ou da prova que descreve, nem por danos, perda de dados ou decisões neles baseadas. "
-                      "Este relatório documenta um processo; não constitui, por si só, prova legal certificada. O uso em processos reais "
-                      "exige um método validado, um examinador qualificado e a confirmação da base legal por um jurista.",
-        "s_disclaimer": "Aviso legal",
-        "mitre_notice": "MITRE ATT&CK® e ATT&CK® são marcas registadas da The MITRE Corporation; o conteúdo ATT&CK é usado ao abrigo "
-                        "dos Termos de Uso do ATT&CK. Esta ferramenta não é afiliada nem aprovada pela MITRE.",
-        "s_integrity_short": "Integridade do relatório", "s_doc": "Controlo do documento", "k_version": "Versão",
-        "k_status": "Estado", "k_date": "Data (UTC)", "k_class": "Classificação", "k_dist": "Distribuição",
-        "status_final": "Final", "class_text": "{tlp}: divulgação limitada, apenas a quem precisa na organização",
-        "dist_text": "Requerente e pessoas autorizadas na secção A; as cópias são numeradas pelo requerente.",
-        "empty": "(vazio)", "evt": "Evento", "rule_lang": " (texto da regra, em inglês)", "public_suffix": " (endereço público)",
-        "c_final": "Destino final (conservada / devolvida / destruída), data e por quem",
-        "c_originals": "Originais", "c_working": "Cópias de trabalho", "c_report": "Relatório", "c_retention": "Conservação",
-        "sig_rows": ["Nome", "Função", "Assinatura", "Data (UTC)"],
-        "vault_codes": {0: "Verificado na exportação", 2: "ADULTERAÇÃO DETETADA", 3: "Não verificado (requer root)"},
-        "def_org": "Laboratório CyberShield DFIR (pessoal)", "def_legal": "Consentimento do titular: exame de sistema próprio do examinador",
-        "def_role": "Resposta a incidentes / laboratório DFIR (formação)",
-        "def_retention": "conforme a política de conservação da entidade",
-        "purpose_incident": "Triagem do alerta \"{title}\" e recomendação de contenção.",
-        "purpose_volatile": "Preservação do estado volátil do sistema relacionado com o alerta \"{title}\".",
-        "purpose_custody": "Preservação, selagem e custódia da prova relacionada com o alerta \"{title}\".",
-        "scope": "Máquina {host}: a linha de log do alerta e o estado ao vivo indicado na secção D, no momento da aquisição. "
-                 "Sem imagem do disco, sem imagem da memória, sem outros sistemas.",
-        "sum_incident": "Na máquina {host}, a regra {rule} gerou o alerta \"{title}\" ({band}, score {score}). A linha de log, as sessões "
-                        "ativas e os logins recentes foram recolhidos e com hash às {start}. As opções de contenção constam como "
-                        "recomendações; nenhuma foi executada por este relatório.",
-        "sum_volatile": "Na máquina {host}, o estado volátil (sockets de rede, processos, sessões) foi recolhido pela ordem do RFC 3227 "
-                        "entre {start} e {end}, com o hash de cada ficheiro calculado na aquisição. A memória dos processos não foi copiada.",
-        "sum_custody": "Na máquina {host}, o estado volátil foi recolhido entre {start} e {end}, com hash, copiado para uma pasta de "
-                       "trabalho separada cujas cópias foram verificadas ({ok}/{n} coincidem), e os originais foram trancados ({lock}).",
-        "lock_ro": "só de leitura, chmod 0444: o dono pode reverter", "lock_immutable": "imutáveis, chattr +i: só o root pode reverter",
-        "conclusion_incident": "Os factos da secção E são compatíveis com o alerta. Ver na secção F as explicações alternativas e os limites.",
-        "conclusion_volatile": "Estado volátil preservado com integridade desde a aquisição; este relatório não analisa o seu conteúdo.",
-        "conclusion_custody": "Prova preservada e selada; cópias de trabalho verificadas contra os originais.",
-    },
 }
-BAND_PT = {"CRITICAL": "Crítica", "HIGH": "Alta", "MEDIUM": "Média", "LOW": "Baixa", "NONE": "Nenhuma"}
-
-
-VAULT_MSG_PT = (  # the vault's own messages, in Portuguese for PT reports
-    (r"^\[OK\] Vault is empty and ready\.$", "[OK] Cofre vazio e pronto."),
-    (r"^\[VERIFIED\] All (\d+) audit entries intact \(HMAC-SHA256\)\.?(.*)$", r"[VERIFICADO] As \1 entradas estão íntegras (HMAC-SHA256).\2"),
-    (r"^\[UNVERIFIED\].*$", "[NÃO VERIFICADO] A chave do cofre só é legível pelo root: sudo cybershield --verify"),
-    (r"^\[TAMPER\](.*)$", r"[ADULTERAÇÃO]\1"),
-)
-
-
-def report_vault_status(cfg, lang):
+def report_vault_status(cfg, lang="EN"):
     code, msg = check_vault(cfg)
-    if lang == "PT":
-        for pattern, repl in VAULT_MSG_PT:
-            if re.match(pattern, msg):
-                msg = re.sub(pattern, repl, msg)
-                break
-        msg = msg.replace("Remote mirror cross-checked", "Espelho remoto verificado").replace("entries", "entradas")
-    return f"{REPORT_TEXT[lang]['vault_codes'].get(code, '?')} — {msg}"
+    return f"{REPORT_TEXT['EN']['vault_codes'].get(code, '?')} — {msg}"
 
 
-def fmt_score(value, lang):
+def fmt_score(value, lang="EN"):
     try:
-        text = f"{float(value):.1f}"
+        return f"{float(value):.1f}"
     except (TypeError, ValueError):
         return str(value)
-    return text.replace(".", ",") if lang == "PT" else text
 
 
 def report_integrity_steps(report_path, lang="EN"):
     """How to check a report. Its own SHA-256 cannot be printed inside it (that would change the file)."""
-    t = REPORT_TEXT["PT" if lang == "PT" else "EN"]
+    t = REPORT_TEXT["EN"]
     name = os.path.basename(report_path)
     return (f"{t['integrity_text']}\n"
             f"R='{name}'\n"
@@ -1872,7 +1728,7 @@ def build_report_model(action, alert_data, cfg, ev):
     title = str(alert_data.get("title", "Security event"))
     band = severity_band(alert_data.get("cvss", "n/a"))[0]
     score = fmt_score(alert_data.get("cvss", "n/a"), lang)
-    band_txt = BAND_PT.get(band, band) if lang == "PT" else band
+    band_txt = band
     mitre = (t["no_technique"] if str(alert_data.get("mitre", "")).strip() in ("-", "")
              else f"{alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}")
     details = str(alert_data.get("details", ""))
@@ -2187,7 +2043,7 @@ def render_report_pdf(model, pdf_path):
                      labelled(t["m_commands"], code(model["commands"])),
                      KeepTogether([h2(t["m_impact"]), para(t["m_impact_text"], st_body)]),
                      KeepTogether([h2(t["m_deviations"]), para(t["m_deviations_none"], st_body)]))
-    acq_rows = [(r["utc"], r["file"], f"{r['bytes']:,}".replace(",", "." if model["lang"] == "PT" else ","), r["sha256"], r["command"])
+    acq_rows = [(r["utc"], r["file"], f"{r['bytes']:,}", r["sha256"], r["command"])
                 for r in model["acquisition"]]
     story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [112, 142, 40, 141, W - 435], mono=(0, 1, 2, 3, 4), right=(2,)),
                      Spacer(1, 4), para(model["acq_note"], st_note))
@@ -2195,10 +2051,10 @@ def render_report_pdf(model, pdf_path):
              labelled(t["f_iocs"], table(t["ioc_cols"][:2], model["iocs"], [LBL, W - LBL], mono=(1,)))]
     facts += [labelled(lbl, code(body)) for lbl, body in model["facts"]]
     story += section(t["s_facts"], *facts)
-    interp = [para(model["interpretation"], st_body), h2(t["i_alternatives"] + t["rule_lang"])]
+    interp = [para(model["interpretation"], st_body), h2(t["i_alternatives"])]
     interp += bullets(model["alternatives"]) if model["alternatives"] else [para(t["i_alternatives_none"], st_body)]
     if model["note"]:
-        interp += [h2(t["i_note"] + t["rule_lang"]), para(model["note"], st_body)]
+        interp += [h2(t["i_note"]), para(model["note"], st_body)]
     if model["recommended"]:
         interp += [h2(t["i_recommended"])] + bullets(model["recommended"])
     interp += [h2(t["i_limits"])] + bullets(model["limits"])
@@ -2394,42 +2250,6 @@ UI = {
         "popup_invalid": "Type a score between 0.0 and 10.0.",
         "popup_note": "Needs the administrator password. Applies within 30 s; desktop notifications are not affected.",
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
-    },
-    "PT": {
-        "title": "CyberShield DFIR v4.15 — Consola de Triagem SOC & Forense",
-        "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
-        "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia", "4. Aprender"],
-        "l_what": "O QUE É", "l_why": "PORQUE IMPORTA", "l_attacker": "DO LADO DO ATACANTE",
-        "l_step": "PASSO {n} ({title}):", "l_lab": "EXERCÍCIO DE LABORATÓRIO (experimenta num laboratório, vê o alerta, depois desfaz):",
-        "l_undo": "DESFAZER:", "l_expect": "alerta esperado: {rid}", "l_refs": "PARA SABER MAIS", "l_none": "Esta regra ainda não tem ficha de aprendizagem.",
-        "l_note": "Notas didáticas: não fazem parte da evidência.",
-        "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
-        "close": "Sair", "block": "Bloquear {ip} (UFW)", "caution": "Reveja antes de executar.",
-        "s1": "PASSO 1 (Quem tem sessão iniciada):", "s2": "PASSO 2 (Sessões recentes):",
-        "s3_ip": "PASSO 3 (Bloquear o IP de origem — inserido antes das regras allow existentes):",
-        "s3_local": "PASSO 3 (Se não foi você, altere a palavra-passe e reveja o sudoers):",
-        "s3_inspect": "PASSO 3 (Inspecionar a alteração antes de remover o que quer que seja — só leitura):",
-        "v1": "PASSO 1 (Estado volátil de rede, processos e sessões):",
-        "v2": "PASSO 2 (Manual — copiar o binário de um processo suspeito):",
-        "v3": "PASSO 3 (Manual — dump da memória de um processo sem o terminar):",
-        "v4": "PASSO 4 (Verificar a cópia de trabalho e procurar indicadores nela):",
-        "c1": "PASSO 1 (Criar as pastas do caso):", "c2": "PASSO 2 (Calcular os hashes das evidências originais):",
-        "c3": "PASSO 3 (Copiar para a pasta de trabalho e verificar):", "c4": "PASSO 4 (Trancar as evidências originais; chattr +i exige root):",
-        "c5": "PASSO 5 (Hash do relatório, selá-lo no cofre e verificá-lo antes de o entregar):",
-        "vol_obj": "OBJETIVO: recolher o estado mais volátil (ligações, processos, sessões) antes de isolar ou reiniciar. "
-                   "O botão de exportação recolhe sockets, processos e sessões; o dump de memória de processos é manual. "
-                   "Calcula o hash de cada ficheiro logo após a aquisição: a memória muda sempre, um novo dump nunca tem o mesmo hash.",
-        "cus_obj": "OBJETIVO: preservar a integridade com pasta original/pasta de trabalho, hashes SHA-256 em formato sha256sum e original só de leitura.",
-        "confirm": "Adicionar uma regra UFW a negar todo o tráfego de {ip}?\nSerá pedida a palavra-passe de administrador.",
-        "done": "Guardado em:", "edu": "APENAS PARA FINS EDUCATIVOS & LABORATÓRIO | LICENÇA MIT (SEM GARANTIAS)",
-        "ack": "Reconhecer", "close_case": "Fechar caso…", "note": "Nota do analista (opcional):",
-        "popup_btn": "Popup: {v}", "popup_off": "desligado", "popup_title": "Abrir esta consola automaticamente para:",
-        "popup_choices": {9.0: "Só críticos (score ≥ 9,0)", 7.0: "Altos e críticos (score ≥ 7,0)",
-                          4.0: "Médios ou superiores (score ≥ 4,0)", 0.1: "Todos os alertas (score ≥ 0,1)", None: "Nunca (desligado)"},
-        "popup_custom": "Score personalizado (0,0 a 10,0):", "popup_from": "faixa {band}", "popup_apply": "Aplicar",
-        "popup_invalid": "Escreva um score entre 0,0 e 10,0.",
-        "popup_note": "Pede a palavra-passe de administrador. Aplica-se em 30 s; as notificações do ambiente de trabalho não mudam.",
-        "verdicts": {"tp": "Verdadeiro positivo", "fp": "Falso positivo", "benign": "Benigno (atividade autorizada)"},
     },
 }
 
@@ -2845,14 +2665,11 @@ def fmt_hours(hours):
 TOP_TEXT = {
     "EN": {"title": "Top {n} detections of the last {h} h (most severe first; ×N = the same rule N times in the same second):",
            "none": "No detections in the last {h} h.", "mixed": "mixed"},
-    "PT": {"title": "Top {n} deteções das últimas {h} h (mais graves primeiro; ×N = a mesma regra N vezes no mesmo segundo):",
-           "none": "Nenhuma deteção nas últimas {h} h.", "mixed": "misto",
-           "states": {"new": "nova", "acknowledged": "reconhecida", "closed": "fechada"}},
 }
 
 
 def _lang(cfg):
-    return "PT" if str(cfg.get("lang", "EN")).upper() == "PT" else "EN"
+    return "EN"                                       # international English only (v4.17)
 
 
 def aggregate_detections(rows, states=None):
@@ -3016,26 +2833,6 @@ ACTOR_TEXT = {
            "layer": "ATT&CK Navigator layer written: {path} (open it at https://mitre-attack.github.io/attack-navigator/)",
            "notfound": "Activity {id} not found in the last {h} h.",
            "shared": "shared", "not_doc": "not documented", "group": "group", "campaign": "campaign", "weight": "weight"},
-    "PT": {"title": "Hipóteses de grupos ATT&CK para as deteções das últimas {h} h",
-           "few": "Só {n} técnica(s) distinta(s) observada(s): são precisas pelo menos {m} antes de comparar com grupos conhecidos "
-                  "(com menos, dezenas de grupos coincidem e a lista não quer dizer nada).",
-           "observed": "Técnicas observadas e quão raras são (usadas por n de {all} grupos e campanhas):",
-           "hyp": "Grupos e campanhas com o comportamento documentado mais parecido:",
-           "caveat": "LER PRIMEIRO: técnicas em comum não provam quem atacou. São hipóteses a investigar, não uma atribuição. "
-                     "A atribuição real exige infraestrutura, malware e contexto; considera também um atacante comum ou "
-                     "automatizado, um teste interno ou uma ferramenta legítima.",
-           "why": "Porquê estes grupos? Cada técnica pesa ln((N+1)/(n+1)): as raras contam muito, as comuns quase nada. "
-                  "Score = peso das técnicas em comum / peso de todas as observadas. "
-                  "Raro nos relatórios ATT&CK não quer dizer raro na tua máquina: o sudo (T1548.003) pesa muito porque "
-                  "poucos relatórios o nomeiam, mas qualquer administrador o usa. Pesa cada técnica contra o que é normal aqui.",
-           "per": "Comparação por atividade: deteções na mesma máquina com no máximo {g} min entre elas. Um dia inteiro de testes "
-                  "sem relação mistura técnicas e favorece sempre os grupos com mais técnicas documentadas.",
-           "activity": "Atividade {id}: {first} → {last} | {n} deteção(ões) | {k} técnica(s) | regras: {rules}",
-           "small": "Atividade {id} ({first} → {last}): {k} técnica(s), poucas para comparar ({tech}).",
-           "none": "Nenhuma atividade deste período tem {m} ou mais técnicas distintas: nada para comparar com grupos conhecidos.",
-           "layer": "Camada do ATT&CK Navigator escrita: {path} (abre-a em https://mitre-attack.github.io/attack-navigator/)",
-           "notfound": "Atividade {id} não encontrada nas últimas {h} h.",
-           "shared": "em comum", "not_doc": "não documentadas", "group": "grupo", "campaign": "campanha", "weight": "peso"},
 }
 
 
@@ -3143,7 +2940,7 @@ def load_learn(paths=None):
 
 def explain_rule(rid, lang="EN", learn=None, rules=None):
     """Plain-text teaching card for one rule, in the console's step format. Never part of the evidence."""
-    lang = "PT" if str(lang).upper() == "PT" else "EN"
+    lang = "EN"
     t = UI[lang]
     card = (learn if learn is not None else load_learn()).get(rid)
     rule = next((r for r in (rules if rules is not None else load_sigma_rules("linux") + load_sigma_rules("windows"))
@@ -3154,10 +2951,10 @@ def explain_rule(rid, lang="EN", learn=None, rules=None):
         head += f"\nScore {rule.get('cvss', '?')} ({rule.get('severity', '?')}) | MITRE ATT&CK®: {mitre if mitre != '-' else t['no_technique']}"
     if not card:
         return f"{head}\n\n{t['l_none']}"
-    out = [head, "", t["l_what"], "  " + card["what"][lang], "", t["l_why"], "  " + card["why"][lang], "",
-           t["l_attacker"], "  " + card["attacker"][lang], ""]
+    out = [head, "", t["l_what"], "  " + card["what"], "", t["l_why"], "  " + card["why"], "",
+           t["l_attacker"], "  " + card["attacker"], ""]
     for n, step in enumerate(card.get("steps", []), 1):
-        out += [t["l_step"].format(n=n, title=step["title"][lang]), "  $ " + step["cmd"].replace("\n", "\n  $ "), ""]
+        out += [t["l_step"].format(n=n, title=step["title"]), "  $ " + step["cmd"].replace("\n", "\n  $ "), ""]
     lab = card.get("lab")
     if lab:
         out += [t["l_lab"], "  $ " + lab["cmd"], "  -> " + t["l_expect"].format(rid=lab["expect"])]
@@ -3417,7 +3214,10 @@ def enable_opensnitch_logging(path=None, restart=True):
         return False, "Needs root: sudo cybershield --opensnitch-logging"
     with open(path, "r", encoding="utf-8") as f:
         cfg = json.load(f)
-    backup = path + ".antes-cybershield"
+    backup = path + ".before-cybershield"
+    legacy = path + ".antes-cybershield"                    # name used up to v4.16 (kept if present)
+    if os.path.exists(legacy) and not os.path.exists(backup):
+        backup = legacy
     if not os.path.exists(backup):
         shutil.copy2(path, backup)
     cfg.setdefault("Server", {}).setdefault("Loggers", [])
@@ -3589,30 +3389,8 @@ DASH_TEXT = {
            "none": "No detections in this period.", "updated": "Updated {t}",
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
            "result": "Scan result", "close": "Close", "saved": "Saved"},
-    "PT": {"title": "CyberShield DFIR — Painel", "refresh": "Atualizar", "quick": "Varredura rápida", "full": "Varredura completa",
-           "doctor": "Verificação (root)", "status": "Estado do sensor (clica numa luz para ver o detalhe)",
-           "top": "Deteções mais graves", "show": "Mostrar", "last": "das últimas", "hours": "h",
-           "cols": ("Score", "Gravidade", "Hora (UTC)", "Regra", "×N", "Estado", "Título"),
-           "acts": "Atividades (deteções nesta máquina com ≤ 30 min entre elas)",
-           "acols": ("Atividade", "Início (UTC)", "Fim", "Deteções", "Técnicas", "Máx."),
-           "export": "Exportar camada ATT&CK…", "learn": "Aprender sobre esta regra", "detail": "Detalhe",
-           "pick_det": "Seleciona uma deteção para ver a ficha didática; duplo clique abre a consola de triagem.",
-           "pick_act": "Seleciona uma atividade para comparar as técnicas com grupos e campanhas ATT&CK conhecidos.",
-           "running": "A correr a varredura {m} como root (pode aparecer uma janela de autorização)…",
-           "noacc": "Sem acesso às deteções: pede a um administrador que te junte ao grupo 'cybershield'.",
-           "notq": "Esta deteção está abaixo do limiar da fila, por isso não tem registo de triagem; mostro a ficha didática.",
-           "none": "Nenhuma deteção neste período.", "updated": "Atualizado {t}",
-           "states": {"new": "nova", "acknowledged": "reconhecida", "closed": "fechada", "mixed": "misto"},
-           "footer": "MIT License · uso educativo e de laboratório · sem garantias · as correspondências ATT&CK são hipóteses, não atribuição",
-           "result": "Resultado da varredura", "close": "Fechar", "saved": "Guardado"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
-DOCTOR_NAMES_PT = {"Detection service": "Serviço de deteção", "Rules": "Regras", "auditd rules": "Regras do auditd",
-                   "Decoy credentials": "Credenciais isco", "OpenSnitch events": "Eventos do OpenSnitch",
-                   "Audit vault": "Cofre de auditoria", "File integrity monitoring": "Integridade de ficheiros",
-                   "Heartbeat": "Sinal de vida", "Clock (NTP)": "Relógio (NTP)", "Vault disk space": "Espaço do cofre",
-                   "APT files readable": "Ficheiros APT legíveis", "APT keys in use": "Chaves APT em uso",
-                   "Remote mirror": "Espelho remoto"}
 
 
 def _short_ts(ts):
@@ -3713,7 +3491,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
     rhead.pack(fill="x")
     label(rhead, t["acts"], 10, True).pack(side="left")
     act = ttk.Treeview(right, columns=("id", "f", "l", "n", "k", "m"), show="headings", height=6)
-    for cid, name, width in zip(("id", "f", "l", "n", "k", "m"), t["acols"], (138, 100, 100, 70, 70, 44)):
+    for cid, name, width in zip(("id", "f", "l", "n", "k", "m"), t["acols"], (132, 96, 96, 86, 86, 44)):
         act.heading(cid, text=name)
         act.column(cid, width=width, minwidth=40, anchor="w" if cid in ("id", "f", "l") else "center", stretch=cid == "id")
     act.pack(fill="x", pady=(6, 4))
@@ -3749,7 +3527,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
             dot = tk.Canvas(chip, width=12, height=12, bg=CARD, highlightthickness=0)
             dot.create_oval(2, 2, 11, 11, fill=DASH_STATUS_COLOURS.get(st, MUTED), outline="")
             dot.pack(side="left", padx=(8, 4), pady=6)
-            shown = (("Registo " + name[4:]) if name.startswith("Log ") else DOCTOR_NAMES_PT.get(name, name)) if lang == "PT" else name
+            shown = name
             short = shown if len(shown) <= 26 else shown[:12] + "…" + shown[-12:]
             lab = tk.Label(chip, text=short, bg=CARD, fg=FG, font=("Sans", 8))
             lab.pack(side="left", padx=(0, 8))
@@ -3900,7 +3678,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
 
 def launch_triage_gui(alert_data, cfg=None):
     cfg = cfg or load_config()
-    lang = cfg.get("lang", "EN") if cfg.get("lang") in UI else "EN"
+    lang = "EN"
     t = UI[lang]
     if os.geteuid() == 0 and not os.environ.get("CYBERSHIELD_ALLOW_ROOT_GUI"):
         print("Refusing to run the graphical console as root. Run 'cybershield --triage' as your normal user.", file=sys.stderr)
@@ -4027,10 +3805,10 @@ def launch_triage_gui(alert_data, cfg=None):
     # 4. Learn: the rule's teaching card, in the same step format (never part of the evidence)
     lcard = load_learn().get(alert_data.get("id", ""))
     if lcard:
-        card(tabs[3], f"{t['l_what']}: {lcard['what'][lang]}\n\n{t['l_why']}: {lcard['why'][lang]}\n\n"
-                      f"{t['l_attacker']}: {lcard['attacker'][lang]}")
+        card(tabs[3], f"{t['l_what']}: {lcard['what']}\n\n{t['l_why']}: {lcard['why']}\n\n"
+                      f"{t['l_attacker']}: {lcard['attacker']}")
         for n, step in enumerate(lcard.get("steps", []), 1):
-            code_step(tabs[3], t["l_step"].format(n=n, title=step["title"][lang]), step["cmd"])
+            code_step(tabs[3], t["l_step"].format(n=n, title=step["title"]), step["cmd"])
         if lcard.get("lab"):
             lab = lcard["lab"]
             code_step(tabs[3], t["l_lab"] + "  (" + t["l_expect"].format(rid=lab["expect"]) + ")",
@@ -4084,7 +3862,7 @@ def launch_triage_gui(alert_data, cfg=None):
         tk.Button(dlg, text=t["close_case"], bg=ACCENT, fg="#ffffff", relief="flat", padx=14, pady=5, command=submit).pack(anchor="e", pady=(10, 0))
 
     def fmt_score_ui(v):
-        return t["popup_off"] if v is None else (f"≥ {v:.1f}".replace(".", ",") if lang == "PT" else f"≥ {v:.1f}")
+        return t["popup_off"] if v is None else f"≥ {v:.1f}"
 
     popup_btn = tk.Button(btn_bar, text=t["popup_btn"].format(v=fmt_score_ui(auto_open_threshold(cfg))), bg=BTN_SEC, fg=FG_TEXT,
                           relief="flat", padx=12, pady=6)
@@ -4117,7 +3895,7 @@ def launch_triage_gui(alert_data, cfg=None):
             try:
                 v = parse_auto_open(custom_val.get())
                 band = severity_band(v)[0] if v is not None else ""
-                band_txt.set(t["popup_from"].format(band=BAND_PT.get(band, band) if lang == "PT" else band.capitalize()) if band else "")
+                band_txt.set(t["popup_from"].format(band=band.capitalize()) if band else "")
             except ValueError:
                 band_txt.set(t["popup_invalid"])
 
@@ -4292,7 +4070,7 @@ def main(argv=None):
             return 0 if ok else 1
         return 0
     if a.explain:
-        print(explain_rule(a.explain.strip(), cfg.get("lang", "EN")))
+        print(explain_rule(a.explain.strip()))
         return 0
     if a.scan:
         code, text = run_scan(cfg, a.scan)

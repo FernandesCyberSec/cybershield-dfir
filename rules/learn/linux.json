@@ -1,30 +1,15 @@
 {
  "cs-lin-001": {
-  "what": {
-   "PT": "Um comando foi executado como root através do sudo.",
-   "EN": "A command was run as root through sudo."
-  },
-  "why": {
-   "PT": "O sudo é a porta para o controlo total da máquina: cada uso fica registado com o utilizador, a pasta e o comando, e esse registo é o primeiro sítio onde se vê um abuso.",
-   "EN": "sudo is the door to full control of the machine: each use is logged with the user, folder and command, and that log is the first place where abuse shows."
-  },
-  "attacker": {
-   "PT": "Depois de entrar com uma conta normal, o atacante tenta comandos com sudo para escalar privilégios (ATT&CK T1548.003).",
-   "EN": "After getting in with a normal account, an attacker tries sudo to escalate privileges (ATT&CK T1548.003)."
-  },
+  "what": "A command was run as root through sudo.",
+  "why": "sudo is the door to full control of the machine: each use is logged with the user, folder and command, and that log is the first place where abuse shows.",
+  "attacker": "After getting in with a normal account, an attacker tries sudo to escalate privileges (ATT&CK T1548.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os últimos usos do sudo",
-     "EN": "See the latest sudo uses"
-    },
+    "title": "See the latest sudo uses",
     "cmd": "sudo grep 'sudo:' /var/log/auth.log | tail -20"
    },
    {
-    "title": {
-     "PT": "Ver o que cada utilizador pode fazer com sudo",
-     "EN": "See what each user may do with sudo"
-    },
+    "title": "See what each user may do with sudo",
     "cmd": "sudo -l -U $USER; sudo grep -rv '^#' /etc/sudoers.d/"
    }
   ],
@@ -38,31 +23,16 @@
   ]
  },
  "cs-lin-002": {
-  "what": {
-   "PT": "Alguém mudou de utilizador com su (por exemplo, su - root) e a mudança foi aceite.",
-   "EN": "Someone switched user with su (for example su - root) and it succeeded."
-  },
-  "why": {
-   "PT": "Mudar para root com su dá uma sessão inteira como administrador, sem o registo comando a comando do sudo.",
-   "EN": "Switching to root with su gives a whole administrator session, without sudo's per-command log."
-  },
-  "attacker": {
-   "PT": "Com uma palavra-passe roubada, o atacante usa contas locais válidas para se mover (T1078.003).",
-   "EN": "With a stolen password, the attacker uses valid local accounts to move around (T1078.003)."
-  },
+  "what": "Someone switched user with su (for example su - root) and it succeeded.",
+  "why": "Switching to root with su gives a whole administrator session, without sudo's per-command log.",
+  "attacker": "With a stolen password, the attacker uses valid local accounts to move around (T1078.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as mudanças de utilizador recentes",
-     "EN": "See recent user switches"
-    },
+    "title": "See recent user switches",
     "cmd": "sudo grep -E 'su(\\[|:).*session opened' /var/log/auth.log | tail -10"
    },
    {
-    "title": {
-     "PT": "Ver quem tem sessão aberta agora",
-     "EN": "See who is logged in now"
-    },
+    "title": "See who is logged in now",
     "cmd": "who -a"
    }
   ],
@@ -72,38 +42,20 @@
   ]
  },
  "cs-lin-003": {
-  "what": {
-   "PT": "Cinco ou mais palavras-passe SSH erradas vindas do mesmo IP num minuto.",
-   "EN": "Five or more wrong SSH passwords from the same IP within a minute."
-  },
-  "why": {
-   "PT": "É o padrão de um ataque de força bruta automático; um utilizador real engana-se uma ou duas vezes, não cinco num minuto.",
-   "EN": "It is the pattern of an automated brute-force attack; a real user mistypes once or twice, not five times in a minute."
-  },
-  "attacker": {
-   "PT": "Ferramentas como hydra ou bots tentam listas de palavras-passe comuns (T1110.001).",
-   "EN": "Tools such as hydra or bots try lists of common passwords (T1110.001)."
-  },
+  "what": "Five or more wrong SSH passwords from the same IP within a minute.",
+  "why": "It is the pattern of an automated brute-force attack; a real user mistypes once or twice, not five times in a minute.",
+  "attacker": "Tools such as hydra or bots try lists of common passwords (T1110.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as tentativas falhadas e de onde vêm",
-     "EN": "See the failed attempts and where they come from"
-    },
+    "title": "See the failed attempts and where they come from",
     "cmd": "sudo grep 'Failed password' /var/log/auth.log | awk '{print $(NF-3)}' | sort | uniq -c | sort -rn | head"
    },
    {
-    "title": {
-     "PT": "Ver se alguma tentativa acabou por entrar",
-     "EN": "See whether an attempt got in"
-    },
+    "title": "See whether an attempt got in",
     "cmd": "sudo grep 'Accepted' /var/log/auth.log | tail -10"
    },
    {
-    "title": {
-     "PT": "Bloquear o IP, se for público",
-     "EN": "Block the IP, if it is public"
-    },
+    "title": "Block the IP, if it is public",
     "cmd": "sudo cybershield --block <IP>"
    }
   ],
@@ -113,31 +65,16 @@
   ]
  },
  "cs-lin-004": {
-  "what": {
-   "PT": "O Suricata viu tráfego que corresponde a uma assinatura de prioridade 1 (ataque conhecido).",
-   "EN": "Suricata saw traffic matching a priority-1 signature (known attack)."
-  },
-  "why": {
-   "PT": "Prioridade 1 são exploits e malware conhecidos; vale a pena ver o IP e a assinatura antes de decidir.",
-   "EN": "Priority 1 means known exploits and malware; check the IP and the signature before deciding."
-  },
-  "attacker": {
-   "PT": "Exploração de serviços expostos à rede (T1190).",
-   "EN": "Exploitation of network-facing services (T1190)."
-  },
+  "what": "Suricata saw traffic matching a priority-1 signature (known attack).",
+  "why": "Priority 1 means known exploits and malware; check the IP and the signature before deciding.",
+  "attacker": "Exploitation of network-facing services (T1190).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os últimos alertas do Suricata",
-     "EN": "See Suricata's latest alerts"
-    },
+    "title": "See Suricata's latest alerts",
     "cmd": "sudo tail -20 /var/log/suricata/fast.log"
    },
    {
-    "title": {
-     "PT": "Procurar o SID da assinatura nas regras",
-     "EN": "Look up the signature SID in the rules"
-    },
+    "title": "Look up the signature SID in the rules",
     "cmd": "sudo grep -r 'sid:<SID>;' /var/lib/suricata/rules/ | head -3"
    }
   ],
@@ -147,31 +84,16 @@
   ]
  },
  "cs-lin-005": {
-  "what": {
-   "PT": "Foi criada uma conta de utilizador nova com useradd.",
-   "EN": "A new user account was created with useradd."
-  },
-  "why": {
-   "PT": "Uma conta nova é uma forma simples e duradoura de voltar a entrar mais tarde.",
-   "EN": "A new account is a simple, lasting way to get back in later."
-  },
-  "attacker": {
-   "PT": "Criar contas locais para persistência (T1136.001).",
-   "EN": "Creating local accounts for persistence (T1136.001)."
-  },
+  "what": "A new user account was created with useradd.",
+  "why": "A new account is a simple, lasting way to get back in later.",
+  "attacker": "Creating local accounts for persistence (T1136.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as contas com shell de login",
-     "EN": "See accounts with a login shell"
-    },
+    "title": "See accounts with a login shell",
     "cmd": "grep -vE 'nologin|false$' /etc/passwd"
    },
    {
-    "title": {
-     "PT": "Ver quando e por quem foi criada",
-     "EN": "See when and by whom it was created"
-    },
+    "title": "See when and by whom it was created",
     "cmd": "sudo grep useradd /var/log/auth.log | tail -5"
    }
   ],
@@ -185,24 +107,12 @@
   ]
  },
  "cs-lin-006": {
-  "what": {
-   "PT": "Foi criada uma conta com UID ou GID 0, ou seja, um segundo root.",
-   "EN": "An account was created with UID or GID 0, i.e. a second root."
-  },
-  "why": {
-   "PT": "Uma conta com UID 0 é root com outro nome: passa despercebida a quem só procura 'root'.",
-   "EN": "A UID 0 account is root under another name: it goes unnoticed by anyone only looking for 'root'."
-  },
-  "attacker": {
-   "PT": "Persistência com privilégios máximos (T1136.001).",
-   "EN": "Persistence with full privileges (T1136.001)."
-  },
+  "what": "An account was created with UID or GID 0, i.e. a second root.",
+  "why": "A UID 0 account is root under another name: it goes unnoticed by anyone only looking for 'root'.",
+  "attacker": "Persistence with full privileges (T1136.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Listar todas as contas com UID 0",
-     "EN": "List every UID 0 account"
-    },
+    "title": "List every UID 0 account",
     "cmd": "awk -F: '$3 == 0 {print $1}' /etc/passwd"
    }
   ],
@@ -212,31 +122,16 @@
   ]
  },
  "cs-lin-007": {
-  "what": {
-   "PT": "O ficheiro sudoers (quem pode usar sudo) foi alterado através do sudo.",
-   "EN": "The sudoers file (who may use sudo) was changed through sudo."
-  },
-  "why": {
-   "PT": "Quem controla o sudoers controla quem é administrador.",
-   "EN": "Whoever controls sudoers controls who is an administrator."
-  },
-  "attacker": {
-   "PT": "Dar a si próprio sudo sem palavra-passe é uma escalada clássica (T1548.003).",
-   "EN": "Granting oneself passwordless sudo is a classic escalation (T1548.003)."
-  },
+  "what": "The sudoers file (who may use sudo) was changed through sudo.",
+  "why": "Whoever controls sudoers controls who is an administrator.",
+  "attacker": "Granting oneself passwordless sudo is a classic escalation (T1548.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Verificar a sintaxe e ver as regras",
-     "EN": "Check the syntax and see the rules"
-    },
+    "title": "Check the syntax and see the rules",
     "cmd": "sudo visudo -c && sudo grep -rv '^#' /etc/sudoers /etc/sudoers.d/ | grep -v '^$'"
    },
    {
-    "title": {
-     "PT": "Procurar NOPASSWD",
-     "EN": "Look for NOPASSWD"
-    },
+    "title": "Look for NOPASSWD",
     "cmd": "sudo grep -rn NOPASSWD /etc/sudoers /etc/sudoers.d/"
    }
   ],
@@ -246,24 +141,12 @@
   ]
  },
  "cs-lin-008": {
-  "what": {
-   "PT": "A shell ou a palavra-passe de uma conta de serviço (www-data, nobody...) foi mudada.",
-   "EN": "The shell or password of a service account (www-data, nobody...) was changed."
-  },
-  "why": {
-   "PT": "Contas de serviço não devem ter login; dar-lhes uma shell cria uma entrada escondida.",
-   "EN": "Service accounts should not log in; giving them a shell creates a hidden way in."
-  },
-  "attacker": {
-   "PT": "Reaproveitar contas válidas pouco vigiadas (T1078.003).",
-   "EN": "Reusing little-watched valid accounts (T1078.003)."
-  },
+  "what": "The shell or password of a service account (www-data, nobody...) was changed.",
+  "why": "Service accounts should not log in; giving them a shell creates a hidden way in.",
+  "attacker": "Reusing little-watched valid accounts (T1078.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver contas de sistema com shell",
-     "EN": "See system accounts with a shell"
-    },
+    "title": "See system accounts with a shell",
     "cmd": "awk -F: '$3 < 1000 && $7 !~ /nologin|false/ {print $1, $7}' /etc/passwd"
    }
   ],
@@ -273,31 +156,16 @@
   ]
  },
  "cs-lin-009": {
-  "what": {
-   "PT": "O Suricata viu tráfego de prioridade 2: normalmente varrimentos ou tentativas de reconhecimento.",
-   "EN": "Suricata saw priority-2 traffic: usually scans or reconnaissance attempts."
-  },
-  "why": {
-   "PT": "Antes de atacar, procura-se o que está exposto; ver isto cedo dá tempo para fechar portas.",
-   "EN": "Before attacking, people look for what is exposed; seeing it early gives time to close ports."
-  },
-  "attacker": {
-   "PT": "Varrimento ativo (T1595).",
-   "EN": "Active scanning (T1595)."
-  },
+  "what": "Suricata saw priority-2 traffic: usually scans or reconnaissance attempts.",
+  "why": "Before attacking, people look for what is exposed; seeing it early gives time to close ports.",
+  "attacker": "Active scanning (T1595).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as portas abertas na máquina",
-     "EN": "See the open ports on this machine"
-    },
+    "title": "See the open ports on this machine",
     "cmd": "sudo ss -tulpn"
    },
    {
-    "title": {
-     "PT": "Ver as regras da firewall",
-     "EN": "See the firewall rules"
-    },
+    "title": "See the firewall rules",
     "cmd": "sudo ufw status verbose"
    }
   ],
@@ -307,24 +175,12 @@
   ]
  },
  "cs-lin-010": {
-  "what": {
-   "PT": "Evento de contexto do Suricata (prioridade 3): protocolos estranhos, STUN, descoberta P2P.",
-   "EN": "Suricata context event (priority 3): odd protocols, STUN, P2P discovery."
-  },
-  "why": {
-   "PT": "Sozinho não é um ataque; serve para dar contexto a outros alertas.",
-   "EN": "On its own it is not an attack; it gives context to other alerts."
-  },
-  "attacker": {
-   "PT": "Sem técnica ATT&CK associada.",
-   "EN": "No ATT&CK technique."
-  },
+  "what": "Suricata context event (priority 3): odd protocols, STUN, P2P discovery.",
+  "why": "On its own it is not an attack; it gives context to other alerts.",
+  "attacker": "No ATT&CK technique.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os eventos recentes",
-     "EN": "See recent events"
-    },
+    "title": "See recent events",
     "cmd": "sudo grep 'Priority: 3' /var/log/suricata/fast.log | tail -10"
    }
   ],
@@ -332,24 +188,12 @@
   "refs": []
  },
  "cs-lin-011": {
-  "what": {
-   "PT": "Uma palavra-passe local errada (su, sudo, ecrã de login).",
-   "EN": "One wrong local password (su, sudo, login screen)."
-  },
-  "why": {
-   "PT": "Uma falha é normal; várias seguidas para a mesma conta (cs-lin-012) já não.",
-   "EN": "One failure is normal; several in a row for the same account (cs-lin-012) are not."
-  },
-  "attacker": {
-   "PT": "Adivinhar palavras-passe localmente (T1110.001).",
-   "EN": "Guessing passwords locally (T1110.001)."
-  },
+  "what": "One wrong local password (su, sudo, login screen).",
+  "why": "One failure is normal; several in a row for the same account (cs-lin-012) are not.",
+  "attacker": "Guessing passwords locally (T1110.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as falhas recentes",
-     "EN": "See recent failures"
-    },
+    "title": "See recent failures",
     "cmd": "sudo grep -E 'authentication failure|FAILED' /var/log/auth.log | tail -10"
    }
   ],
@@ -363,31 +207,16 @@
   ]
  },
  "cs-lin-012": {
-  "what": {
-   "PT": "Três ou mais palavras-passe erradas para a mesma conta em pouco tempo.",
-   "EN": "Three or more wrong passwords for the same account in a short time."
-  },
-  "why": {
-   "PT": "Alguém está a tentar adivinhar a palavra-passe dessa conta, à mão ou com um script.",
-   "EN": "Someone is trying to guess that account's password, by hand or with a script."
-  },
-  "attacker": {
-   "PT": "Força bruta local (T1110.001).",
-   "EN": "Local brute force (T1110.001)."
-  },
+  "what": "Three or more wrong passwords for the same account in a short time.",
+  "why": "Someone is trying to guess that account's password, by hand or with a script.",
+  "attacker": "Local brute force (T1110.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as falhas da conta",
-     "EN": "See the account's failures"
-    },
+    "title": "See the account's failures",
     "cmd": "sudo grep -E 'authentication failure.*user=' /var/log/auth.log | tail -10"
    },
    {
-    "title": {
-     "PT": "Ver se a conta ficou bloqueada",
-     "EN": "See whether the account got locked"
-    },
+    "title": "See whether the account got locked",
     "cmd": "sudo faillock --user $USER"
    }
   ],
@@ -397,31 +226,16 @@
   ]
  },
  "cs-lin-013": {
-  "what": {
-   "PT": "O ficheiro authorized_keys (chaves que entram por SSH sem palavra-passe) foi criado ou alterado.",
-   "EN": "The authorized_keys file (keys that log in over SSH without a password) was created or changed."
-  },
-  "why": {
-   "PT": "Uma chave acrescentada dá acesso permanente, mesmo depois de mudares a palavra-passe.",
-   "EN": "An added key gives permanent access, even after you change your password."
-  },
-  "attacker": {
-   "PT": "Persistência por chaves SSH (T1098.004), muito usada por grupos que atacam servidores Linux.",
-   "EN": "Persistence through SSH keys (T1098.004), widely used by groups attacking Linux servers."
-  },
+  "what": "The authorized_keys file (keys that log in over SSH without a password) was created or changed.",
+  "why": "An added key gives permanent access, even after you change your password.",
+  "attacker": "Persistence through SSH keys (T1098.004), widely used by groups attacking Linux servers.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as chaves, uma por linha, com o comentário no fim",
-     "EN": "See the keys, one per line, with the comment at the end"
-    },
+    "title": "See the keys, one per line, with the comment at the end",
     "cmd": "cat ~/.ssh/authorized_keys; sudo cat /root/.ssh/authorized_keys 2>/dev/null"
    },
    {
-    "title": {
-     "PT": "Ver quem mexeu no ficheiro (auditd)",
-     "EN": "See who touched the file (auditd)"
-    },
+    "title": "See who touched the file (auditd)",
     "cmd": "sudo ausearch -k cs_persist -i --start today | grep -A2 authorized_keys | tail -10"
    }
   ],
@@ -435,31 +249,16 @@
   ]
  },
  "cs-lin-014": {
-  "what": {
-   "PT": "Uma tarefa agendada (cron) foi criada ou alterada fora de uma instalação de pacotes.",
-   "EN": "A scheduled task (cron) was created or changed outside a package installation."
-  },
-  "why": {
-   "PT": "O cron corre comandos sozinho, para sempre: é uma das formas mais antigas de voltar a entrar.",
-   "EN": "cron runs commands by itself, forever: one of the oldest ways to get back in."
-  },
-  "attacker": {
-   "PT": "Persistência por cron (T1053.003).",
-   "EN": "Persistence through cron (T1053.003)."
-  },
+  "what": "A scheduled task (cron) was created or changed outside a package installation.",
+  "why": "cron runs commands by itself, forever: one of the oldest ways to get back in.",
+  "attacker": "Persistence through cron (T1053.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as tarefas do sistema e as tuas",
-     "EN": "See the system's and your tasks"
-    },
+    "title": "See the system's and your tasks",
     "cmd": "ls -la /etc/cron.d/; crontab -l; sudo crontab -l"
    },
    {
-    "title": {
-     "PT": "Ver o conteúdo do ficheiro novo",
-     "EN": "See the new file's content"
-    },
+    "title": "See the new file's content",
     "cmd": "sudo cat /etc/cron.d/<FILE>"
    }
   ],
@@ -473,31 +272,16 @@
   ]
  },
  "cs-lin-015": {
-  "what": {
-   "PT": "Um serviço systemd foi criado, alterado ou ativado fora de uma instalação de pacotes.",
-   "EN": "A systemd service was created, changed or enabled outside a package installation."
-  },
-  "why": {
-   "PT": "Um serviço arranca com a máquina e corre como root: persistência discreta e poderosa.",
-   "EN": "A service starts with the machine and runs as root: quiet, powerful persistence."
-  },
-  "attacker": {
-   "PT": "Criar ou modificar serviços do sistema (T1543.002).",
-   "EN": "Creating or modifying system services (T1543.002)."
-  },
+  "what": "A systemd service was created, changed or enabled outside a package installation.",
+  "why": "A service starts with the machine and runs as root: quiet, powerful persistence.",
+  "attacker": "Creating or modifying system services (T1543.002).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver o ficheiro e o que ele executa",
-     "EN": "See the file and what it runs"
-    },
+    "title": "See the file and what it runs",
     "cmd": "systemctl cat <NAME>.service"
    },
    {
-    "title": {
-     "PT": "Ver serviços ativados recentemente",
-     "EN": "See recently enabled services"
-    },
+    "title": "See recently enabled services",
     "cmd": "ls -lt /etc/systemd/system/*.wants/ | head"
    }
   ],
@@ -511,31 +295,16 @@
   ]
  },
  "cs-lin-016": {
-  "what": {
-   "PT": "O ficheiro /etc/ld.so.preload foi criado ou alterado.",
-   "EN": "/etc/ld.so.preload was created or changed."
-  },
-  "why": {
-   "PT": "Tudo o que lá estiver é carregado em todos os programas: é assim que muitos rootkits se escondem.",
-   "EN": "Whatever is listed there is loaded into every program: it is how many rootkits hide."
-  },
-  "attacker": {
-   "PT": "Desvio do carregador dinâmico (T1574.006).",
-   "EN": "Dynamic linker hijacking (T1574.006)."
-  },
+  "what": "/etc/ld.so.preload was created or changed.",
+  "why": "Whatever is listed there is loaded into every program: it is how many rootkits hide.",
+  "attacker": "Dynamic linker hijacking (T1574.006).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver o que está a ser carregado",
-     "EN": "See what is being loaded"
-    },
+    "title": "See what is being loaded",
     "cmd": "cat /etc/ld.so.preload"
    },
    {
-    "title": {
-     "PT": "Ver a quem pertencem essas bibliotecas",
-     "EN": "See which package owns those libraries"
-    },
+    "title": "See which package owns those libraries",
     "cmd": "dpkg -S $(cat /etc/ld.so.preload) 2>&1"
    }
   ],
@@ -545,31 +314,16 @@
   ]
  },
  "cs-lin-017": {
-  "what": {
-   "PT": "Os ficheiros de contas (/etc/passwd, shadow, group) foram escritos por um programa que não é das ferramentas de contas.",
-   "EN": "The account files (/etc/passwd, shadow, group) were written by a program that is not an account tool."
-  },
-  "why": {
-   "PT": "Editar estes ficheiros à mão permite criar contas ou mudar palavras-passe sem deixar o rasto normal.",
-   "EN": "Editing these files by hand creates accounts or changes passwords without the normal trail."
-  },
-  "attacker": {
-   "PT": "Manipulação de contas (T1098).",
-   "EN": "Account manipulation (T1098)."
-  },
+  "what": "The account files (/etc/passwd, shadow, group) were written by a program that is not an account tool.",
+  "why": "Editing these files by hand creates accounts or changes passwords without the normal trail.",
+  "attacker": "Account manipulation (T1098).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver quem escreveu e com que programa",
-     "EN": "See who wrote them and with which program"
-    },
+    "title": "See who wrote them and with which program",
     "cmd": "sudo ausearch -k cs_identity -i --start today | tail -20"
    },
    {
-    "title": {
-     "PT": "Verificar a coerência dos ficheiros",
-     "EN": "Check the files are consistent"
-    },
+    "title": "Check the files are consistent",
     "cmd": "sudo pwck -r; sudo grpck -r"
    }
   ],
@@ -583,24 +337,12 @@
   ]
  },
  "cs-lin-018": {
-  "what": {
-   "PT": "Um serviço de registo (rsyslog, journald, auditd) ou o próprio CyberShield foi parado.",
-   "EN": "A logging service (rsyslog, journald, auditd) or CyberShield itself was stopped."
-  },
-  "why": {
-   "PT": "Parar os registos é o que se faz antes de fazer algo que não se quer que fique escrito.",
-   "EN": "Stopping the logs is what you do before doing something you do not want written down."
-  },
-  "attacker": {
-   "PT": "Desligar o sistema de auditoria (T1685.004).",
-   "EN": "Disabling the audit system (T1685.004)."
-  },
+  "what": "A logging service (rsyslog, journald, auditd) or CyberShield itself was stopped.",
+  "why": "Stopping the logs is what you do before doing something you do not want written down.",
+  "attacker": "Disabling the audit system (T1685.004).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver o estado dos serviços de registo",
-     "EN": "See the logging services' state"
-    },
+    "title": "See the logging services' state",
     "cmd": "systemctl status rsyslog systemd-journald auditd cybershield-dfir --no-pager | grep -E '●|Active'"
    }
   ],
@@ -614,38 +356,20 @@
   ]
  },
  "cs-lin-019": {
-  "what": {
-   "PT": "Um ficheiro de registo em /var/log foi apagado ou esvaziado.",
-   "EN": "A log file under /var/log was deleted or emptied."
-  },
-  "why": {
-   "PT": "Apagar registos destrói evidência; o cofre do CyberShield e o espelho guardam o que já tinha sido visto.",
-   "EN": "Deleting logs destroys evidence; CyberShield's vault and mirror keep what had already been seen."
-  },
-  "attacker": {
-   "PT": "Limpar registos do sistema (T1685.006).",
-   "EN": "Clearing system logs (T1685.006)."
-  },
+  "what": "A log file under /var/log was deleted or emptied.",
+  "why": "Deleting logs destroys evidence; CyberShield's vault and mirror keep what had already been seen.",
+  "attacker": "Clearing system logs (T1685.006).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver quem apagou e com que programa",
-     "EN": "See who deleted it and with which program"
-    },
+    "title": "See who deleted it and with which program",
     "cmd": "sudo ausearch -k cs_logwipe -i --start today | tail -20"
    },
    {
-    "title": {
-     "PT": "Ler o essencial: comando (proctitle), ficheiro (name=) e programa (exe=)",
-     "EN": "Read the essentials: command (proctitle), file (name=) and program (exe=)"
-    },
+    "title": "Read the essentials: command (proctitle), file (name=) and program (exe=)",
     "cmd": "sudo ausearch -k cs_logwipe -i --start today | grep -E 'proctitle|name=|exe=' | tail -30"
    },
    {
-    "title": {
-     "PT": "Resumir por sessão e programa: ses=unset com ppid=1 é um serviço do arranque; ses=N é uma pessoa (terminal ou SSH) e merece atenção",
-     "EN": "Summarise by session and program: ses=unset with ppid=1 is a boot service; ses=N is a person (terminal or SSH) and deserves attention"
-    },
+    "title": "Summarise by session and program: ses=unset with ppid=1 is a boot service; ses=N is a person (terminal or SSH) and deserves attention",
     "cmd": "sudo ausearch -k cs_logwipe -i --start today | grep -oE 'ses=[^ ]+ comm=[^ ]+ exe=[^ ]+' | sort | uniq -c | sort -rn"
    }
   ],
@@ -659,24 +383,12 @@
   ]
  },
  "cs-lin-020": {
-  "what": {
-   "PT": "Um histórico da shell (.bash_history) foi esvaziado ou apagado.",
-   "EN": "A shell history (.bash_history) was emptied or deleted."
-  },
-  "why": {
-   "PT": "O histórico mostra os comandos usados; apagá-lo é apagar o rasto.",
-   "EN": "The history shows the commands used; deleting it erases the trail."
-  },
-  "attacker": {
-   "PT": "Limpar o histórico de comandos (T1070.003).",
-   "EN": "Clearing command history (T1070.003)."
-  },
+  "what": "A shell history (.bash_history) was emptied or deleted.",
+  "why": "The history shows the commands used; deleting it erases the trail.",
+  "attacker": "Clearing command history (T1070.003).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os comandos registados pelo auditd nessa sessão",
-     "EN": "See the commands auditd recorded in that session"
-    },
+    "title": "See the commands auditd recorded in that session",
     "cmd": "sudo ausearch -k cs_exec -i --start today | grep -E 'proctitle' | tail -20"
    }
   ],
@@ -686,31 +398,16 @@
   ]
  },
  "cs-lin-021": {
-  "what": {
-   "PT": "Regras de auditoria foram removidas, ou a auditoria foi desligada, por um utilizador com sessão.",
-   "EN": "Audit rules were removed, or auditing was turned off, by a logged-in user."
-  },
-  "why": {
-   "PT": "Sem regras de auditoria, deixam de se ver as contas, os registos apagados e os comandos.",
-   "EN": "Without audit rules, account changes, deleted logs and commands are no longer seen."
-  },
-  "attacker": {
-   "PT": "Desligar o sistema de auditoria (T1685.004).",
-   "EN": "Disabling the audit system (T1685.004)."
-  },
+  "what": "Audit rules were removed, or auditing was turned off, by a logged-in user.",
+  "why": "Without audit rules, account changes, deleted logs and commands are no longer seen.",
+  "attacker": "Disabling the audit system (T1685.004).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as regras carregadas",
-     "EN": "See the loaded rules"
-    },
+    "title": "See the loaded rules",
     "cmd": "sudo auditctl -l | grep cs_"
    },
    {
-    "title": {
-     "PT": "Repor as regras do CyberShield",
-     "EN": "Restore CyberShield's rules"
-    },
+    "title": "Restore CyberShield's rules",
     "cmd": "sudo augenrules --load"
    }
   ],
@@ -720,24 +417,12 @@
   ]
  },
  "cs-lin-022": {
-  "what": {
-   "PT": "O relógio não está sincronizado por NTP.",
-   "EN": "The clock is not synchronised by NTP."
-  },
-  "why": {
-   "PT": "Com o relógio errado, as horas das evidências deixam de ser fiáveis, e uma linha temporal pode ficar inútil em tribunal.",
-   "EN": "With a wrong clock, evidence times are no longer reliable and a timeline can become useless in court."
-  },
-  "attacker": {
-   "PT": "Sem técnica associada: é um problema de qualidade da evidência.",
-   "EN": "No technique: it is an evidence-quality issue."
-  },
+  "what": "The clock is not synchronised by NTP.",
+  "why": "With a wrong clock, evidence times are no longer reliable and a timeline can become useless in court.",
+  "attacker": "No technique: it is an evidence-quality issue.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver o estado do relógio",
-     "EN": "See the clock state"
-    },
+    "title": "See the clock state",
     "cmd": "timedatectl status"
    }
   ],
@@ -747,24 +432,12 @@
   ]
  },
  "cs-lin-023": {
-  "what": {
-   "PT": "O relógio mudou mais de 2 minutos de uma vez.",
-   "EN": "The clock jumped by more than 2 minutes."
-  },
-  "why": {
-   "PT": "Mudar a hora pode esconder atividade ou baralhar uma linha temporal; o NTP a corrigir um relógio errado também o faz.",
-   "EN": "Changing the time can hide activity or scramble a timeline; NTP fixing a wrong clock does it too."
-  },
-  "attacker": {
-   "PT": "Sem técnica associada.",
-   "EN": "No technique."
-  },
+  "what": "The clock jumped by more than 2 minutes.",
+  "why": "Changing the time can hide activity or scramble a timeline; NTP fixing a wrong clock does it too.",
+  "attacker": "No technique.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as últimas correções do NTP",
-     "EN": "See NTP's latest corrections"
-    },
+    "title": "See NTP's latest corrections",
     "cmd": "journalctl -u systemd-timesyncd --no-pager | tail -10"
    }
   ],
@@ -772,31 +445,16 @@
   "refs": []
  },
  "cs-lin-024": {
-  "what": {
-   "PT": "Um ficheiro de credenciais falso (isco) foi lido.",
-   "EN": "A decoy credentials file (honeytoken) was read."
-  },
-  "why": {
-   "PT": "Nenhum programa legítimo abre este ficheiro; quem o lê está à procura de credenciais. Agentes de IA fazem-no de forma sistemática, por isso caem quase sempre.",
-   "EN": "No legitimate program opens this file; whoever reads it is hunting for credentials. AI agents do it systematically, so they almost always fall for it."
-  },
-  "attacker": {
-   "PT": "Procurar credenciais em ficheiros (T1552.001).",
-   "EN": "Searching files for credentials (T1552.001)."
-  },
+  "what": "A decoy credentials file (honeytoken) was read.",
+  "why": "No legitimate program opens this file; whoever reads it is hunting for credentials. AI agents do it systematically, so they almost always fall for it.",
+  "attacker": "Searching files for credentials (T1552.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver que programa leu o isco e quem o lançou",
-     "EN": "See which program read the decoy and who started it"
-    },
+    "title": "See which program read the decoy and who started it",
     "cmd": "sudo ausearch -k cs_honeytoken -i --start today | tail -20"
    },
    {
-    "title": {
-     "PT": "Ver o que mais fez essa sessão",
-     "EN": "See what else that session did"
-    },
+    "title": "See what else that session did",
     "cmd": "sudo ausearch -k cs_exec --session <SESSION> -i | grep proctitle | tail -30"
    }
   ],
@@ -810,24 +468,12 @@
   ]
  },
  "cs-lin-025": {
-  "what": {
-   "PT": "Seis ou mais programas de descoberta diferentes na mesma sessão em 20 segundos.",
-   "EN": "Six or more different discovery programs in the same session within 20 seconds."
-  },
-  "why": {
-   "PT": "Uma pessoa corre um ou dois; um script ou um agente de IA corre a lista toda à velocidade de máquina.",
-   "EN": "A person runs one or two; a script or an AI agent runs the whole list at machine speed."
-  },
-  "attacker": {
-   "PT": "Descoberta do sistema (T1082), o primeiro passo depois de entrar.",
-   "EN": "System discovery (T1082), the first step after getting in."
-  },
+  "what": "Six or more different discovery programs in the same session within 20 seconds.",
+  "why": "A person runs one or two; a script or an AI agent runs the whole list at machine speed.",
+  "attacker": "System discovery (T1082), the first step after getting in.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver todos os comandos dessa sessão",
-     "EN": "See every command of that session"
-    },
+    "title": "See every command of that session",
     "cmd": "sudo ausearch -k cs_exec --session <SESSION> -i | grep proctitle"
    }
   ],
@@ -841,24 +487,12 @@
   ]
  },
  "cs-lin-026": {
-  "what": {
-   "PT": "Um agente de IA (claude, gemini, q) arrancou com as confirmações desligadas.",
-   "EN": "An AI agent (claude, gemini, q) started with its confirmations turned off."
-  },
-  "why": {
-   "PT": "Sem confirmações, o agente executa o que lhe pedirem, incluindo o que um pacote malicioso lhe pedir.",
-   "EN": "Without confirmations the agent runs whatever it is asked, including what a malicious package asks."
-  },
-  "attacker": {
-   "PT": "Injeção direta de prompt (T1699): o padrão do ataque s1ngularity aos pacotes npm.",
-   "EN": "Direct prompt injection (T1699): the pattern of the s1ngularity npm attack."
-  },
+  "what": "An AI agent (claude, gemini, q) started with its confirmations turned off.",
+  "why": "Without confirmations the agent runs whatever it is asked, including what a malicious package asks.",
+  "attacker": "Direct prompt injection (T1699): the pattern of the s1ngularity npm attack.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver quem lançou o agente",
-     "EN": "See who started the agent"
-    },
+    "title": "See who started the agent",
     "cmd": "sudo ausearch -k cs_exec -i --start today | grep -B3 -E 'dangerously|yolo|trust-all' | grep -E 'ppid|proctitle'"
    }
   ],
@@ -872,31 +506,16 @@
   ]
  },
  "cs-lin-027": {
-  "what": {
-   "PT": "Um programa que não é navegador nem editor ligou-se à API de um modelo de IA.",
-   "EN": "A program that is neither a browser nor an editor connected to an AI model API."
-  },
-  "why": {
-   "PT": "Malware recente pede ao modelo o próximo comando em vez de o trazer escrito; esta ligação denuncia-o.",
-   "EN": "Recent malware asks the model for its next command instead of carrying it; this connection gives it away."
-  },
-  "attacker": {
-   "PT": "Serviço web legítimo usado como canal (T1102).",
-   "EN": "Legitimate web service used as a channel (T1102)."
-  },
+  "what": "A program that is neither a browser nor an editor connected to an AI model API.",
+  "why": "Recent malware asks the model for its next command instead of carrying it; this connection gives it away.",
+  "attacker": "Legitimate web service used as a channel (T1102).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as ligações desse programa",
-     "EN": "See that program's connections"
-    },
+    "title": "See that program's connections",
     "cmd": "sudo grep 'opensnitch' /var/log/syslog | grep 'PATH=\"<PROGRAM>\"' | tail -5"
    },
    {
-    "title": {
-     "PT": "Ver o processo e quem o lançou",
-     "EN": "See the process and who started it"
-    },
+    "title": "See the process and who started it",
     "cmd": "ps -o pid,ppid,user,cmd -C <NAME>"
    }
   ],
@@ -910,24 +529,12 @@
   ]
  },
  "cs-lin-028": {
-  "what": {
-   "PT": "O OpenSnitch bloqueou o mesmo programa 10 vezes num minuto.",
-   "EN": "OpenSnitch blocked the same program 10 times within a minute."
-  },
-  "why": {
-   "PT": "Um programa que insiste depois de bloqueado comporta-se como um beacon a chamar o servidor do atacante.",
-   "EN": "A program that keeps trying after being blocked behaves like a beacon calling the attacker's server."
-  },
-  "attacker": {
-   "PT": "Protocolos web como canal de comando (T1071.001).",
-   "EN": "Web protocols as a command channel (T1071.001)."
-  },
+  "what": "OpenSnitch blocked the same program 10 times within a minute.",
+  "why": "A program that keeps trying after being blocked behaves like a beacon calling the attacker's server.",
+  "attacker": "Web protocols as a command channel (T1071.001).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os destinos bloqueados",
-     "EN": "See the blocked destinations"
-    },
+    "title": "See the blocked destinations",
     "cmd": "sudo grep 'ARG1=\"deny\"' /var/log/syslog | tail -10"
    }
   ],
@@ -937,24 +544,12 @@
   ]
  },
  "cs-lin-029": {
-  "what": {
-   "PT": "O AppArmor impediu um programa de fazer algo fora do seu perfil.",
-   "EN": "AppArmor stopped a program doing something outside its profile."
-  },
-  "why": {
-   "PT": "Normalmente é um perfil apertado demais; repetido no mesmo programa pode ser uma tentativa de abuso.",
-   "EN": "Usually a profile that is too strict; repeated for the same program it may be an abuse attempt."
-  },
-  "attacker": {
-   "PT": "Sem técnica associada (contexto).",
-   "EN": "No technique (context)."
-  },
+  "what": "AppArmor stopped a program doing something outside its profile.",
+  "why": "Usually a profile that is too strict; repeated for the same program it may be an abuse attempt.",
+  "attacker": "No technique (context).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as recusas de hoje",
-     "EN": "See today's denials"
-    },
+    "title": "See today's denials",
     "cmd": "sudo ausearch -m AVC -i --start today | grep DENIED | tail -10"
    }
   ],
@@ -964,31 +559,16 @@
   ]
  },
  "cs-lin-030": {
-  "what": {
-   "PT": "O kernel matou um programa numa sandbox (Firejail, seccomp) por uma chamada de sistema proibida.",
-   "EN": "The kernel killed a sandboxed program (Firejail, seccomp) for a forbidden system call."
-  },
-  "why": {
-   "PT": "Fugir de uma sandbox exige precisamente essas chamadas; se acontecer no navegador, uma página pode estar a tentar.",
-   "EN": "Escaping a sandbox needs exactly those calls; if it happens in the browser, a web page may be trying."
-  },
-  "attacker": {
-   "PT": "Fuga para o sistema anfitrião (T1611).",
-   "EN": "Escape to host (T1611)."
-  },
+  "what": "The kernel killed a sandboxed program (Firejail, seccomp) for a forbidden system call.",
+  "why": "Escaping a sandbox needs exactly those calls; if it happens in the browser, a web page may be trying.",
+  "attacker": "Escape to host (T1611).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver que chamada foi bloqueada",
-     "EN": "See which call was blocked"
-    },
+    "title": "See which call was blocked",
     "cmd": "sudo ausearch -m SECCOMP -i --start today | tail -5"
    },
    {
-    "title": {
-     "PT": "Traduzir o número da chamada",
-     "EN": "Translate the call number"
-    },
+    "title": "Translate the call number",
     "cmd": "ausyscall <NUMBER>"
    }
   ],
@@ -998,31 +578,16 @@
   ]
  },
  "cs-lin-031": {
-  "what": {
-   "PT": "O atributo imutável (i) ou só-acrescentar (a) foi retirado de uma pasta ou ficheiro protegido.",
-   "EN": "The immutable (i) or append-only (a) attribute was removed from a protected folder or file."
-  },
-  "why": {
-   "PT": "Quem quer deixar ficheiros numa pasta protegida tem de tirar primeiro o atributo.",
-   "EN": "Whoever wants to drop files into a protected folder must remove the attribute first."
-  },
-  "attacker": {
-   "PT": "Alterar permissões de ficheiros (T1222.002).",
-   "EN": "Modifying file permissions (T1222.002)."
-  },
+  "what": "The immutable (i) or append-only (a) attribute was removed from a protected folder or file.",
+  "why": "Whoever wants to drop files into a protected folder must remove the attribute first.",
+  "attacker": "Modifying file permissions (T1222.002).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver os atributos atuais",
-     "EN": "See the current attributes"
-    },
+    "title": "See the current attributes",
     "cmd": "sudo lsattr -d /* 2>/dev/null | awk '$1 ~ /[ia]/'"
    },
    {
-    "title": {
-     "PT": "Ver quem correu o chattr",
-     "EN": "See who ran chattr"
-    },
+    "title": "See who ran chattr",
     "cmd": "sudo ausearch -x chattr -i --start today | grep proctitle"
    }
   ],
@@ -1036,24 +601,12 @@
   ]
  },
  "cs-lin-032": {
-  "what": {
-   "PT": "O atributo imutável apareceu num sítio onde o malware se protege (/tmp, cron, chaves SSH...).",
-   "EN": "The immutable attribute appeared where malware protects itself (/tmp, cron, SSH keys...)."
-  },
-  "why": {
-   "PT": "Um ficheiro imutável nem o root o apaga sem tirar primeiro o atributo: é um truque clássico de persistência.",
-   "EN": "Not even root can delete an immutable file without removing the attribute first: a classic persistence trick."
-  },
-  "attacker": {
-   "PT": "Alterar permissões de ficheiros (T1222.002).",
-   "EN": "Modifying file permissions (T1222.002)."
-  },
+  "what": "The immutable attribute appeared where malware protects itself (/tmp, cron, SSH keys...).",
+  "why": "Not even root can delete an immutable file without removing the attribute first: a classic persistence trick.",
+  "attacker": "Modifying file permissions (T1222.002).",
   "steps": [
    {
-    "title": {
-     "PT": "Ver o ficheiro e os atributos",
-     "EN": "See the file and its attributes"
-    },
+    "title": "See the file and its attributes",
     "cmd": "lsattr <PATH>; ls -la <PATH>"
    }
   ],
@@ -1067,31 +620,16 @@
   ]
  },
  "cs-lin-033": {
-  "what": {
-   "PT": "Um ficheiro descarregado tem uma chave de API de IA, ou é um programa que chama uma API de IA.",
-   "EN": "A downloaded file holds an AI API key, or is a program that calls an AI API."
-  },
-  "why": {
-   "PT": "Malware com IA traz a chave e os prompts dentro; isso denuncia-o antes de correr. Uma chave tua num ficheiro também é um risco.",
-   "EN": "AI-enabled malware carries its key and prompts inside, which gives it away before it runs. Your own key in a file is a risk too."
-  },
-  "attacker": {
-   "PT": "Transferência de ferramentas (T1105).",
-   "EN": "Ingress tool transfer (T1105)."
-  },
+  "what": "A downloaded file holds an AI API key, or is a program that calls an AI API.",
+  "why": "AI-enabled malware carries its key and prompts inside, which gives it away before it runs. Your own key in a file is a risk too.",
+  "attacker": "Ingress tool transfer (T1105).",
   "steps": [
    {
-    "title": {
-     "PT": "Não executes o ficheiro; calcula o hash",
-     "EN": "Do not run the file; compute its hash"
-    },
+    "title": "Do not run the file; compute its hash",
     "cmd": "sha256sum <PATH>"
    },
    {
-    "title": {
-     "PT": "Ver as primeiras linhas sem o executar",
-     "EN": "See its first lines without running it"
-    },
+    "title": "See its first lines without running it",
     "cmd": "head -20 <PATH>"
    }
   ],
@@ -1105,45 +643,24 @@
   ]
  },
  "cs-lin-034": {
-  "what": {
-   "PT": "Um ficheiro em /etc/apt/apt.conf.d foi criado ou alterado fora de uma instalação de pacotes.",
-   "EN": "A file in /etc/apt/apt.conf.d was created or changed outside a package installation."
-  },
-  "why": {
-   "PT": "As opções DPkg::Pre-Invoke, DPkg::Post-Invoke e APT::Update::Pre-Invoke correm um comando como root em cada atualização. É persistência discreta: ninguém olha para estes ficheiros e o comando corre com privilégios máximos sempre que atualizas.",
-   "EN": "The DPkg::Pre-Invoke, DPkg::Post-Invoke and APT::Update::Pre-Invoke options run a command as root on every update. It is quiet persistence: nobody reads these files and the command runs with full privileges whenever you update."
-  },
-  "attacker": {
-   "PT": "Execução desencadeada por instaladores de pacotes (T1546.016). Também é usado de forma legítima, por exemplo para tirar e repor o chattr +i de /boot durante as atualizações.",
-   "EN": "Event-triggered execution through installer packages (T1546.016). Also used legitimately, e.g. to remove and restore chattr +i on /boot during updates."
-  },
+  "what": "A file in /etc/apt/apt.conf.d was created or changed outside a package installation.",
+  "why": "The DPkg::Pre-Invoke, DPkg::Post-Invoke and APT::Update::Pre-Invoke options run a command as root on every update. It is quiet persistence: nobody reads these files and the command runs with full privileges whenever you update.",
+  "attacker": "Event-triggered execution through installer packages (T1546.016). Also used legitimately, e.g. to remove and restore chattr +i on /boot during updates.",
   "steps": [
    {
-    "title": {
-     "PT": "Ler o ficheiro: cada linha Invoke é um comando que o root vai correr",
-     "EN": "Read the file: every Invoke line is a command root will run"
-    },
+    "title": "Read the file: every Invoke line is a command root will run",
     "cmd": "cat /etc/apt/apt.conf.d/<NAME>"
    },
    {
-    "title": {
-     "PT": "Ver todos os hooks que o APT tem neste momento",
-     "EN": "See every hook APT has right now"
-    },
+    "title": "See every hook APT has right now",
     "cmd": "apt-config dump | grep -i invoke"
    },
    {
-    "title": {
-     "PT": "Ver quem mexeu na pasta (comandos feitos com sudo)",
-     "EN": "See who touched the folder (commands run with sudo)"
-    },
+    "title": "See who touched the folder (commands run with sudo)",
     "cmd": "sudo grep 'COMMAND=.*apt.conf.d' /var/log/auth.log | tail -20"
    },
    {
-    "title": {
-     "PT": "Confirmar que o ficheiro é legível por todos (644): o APT lê-o também como utilizador normal",
-     "EN": "Check the file is world-readable (644): APT also reads it as a normal user"
-    },
+    "title": "Check the file is world-readable (644): APT also reads it as a normal user",
     "cmd": "ls -l /etc/apt/apt.conf.d/ && cybershield --doctor | grep APT"
    }
   ],
@@ -1158,52 +675,28 @@
   ]
  },
  "cs-lin-035": {
-  "what": {
-   "PT": "Uma fonte de pacotes (sources.list) ou uma chave de assinatura do APT foi criada ou alterada fora de uma instalação de pacotes.",
-   "EN": "An APT package source (sources.list) or signing key was created or changed outside a package installation."
-  },
-  "why": {
-   "PT": "O APT instala como root tudo o que uma fonte confiável oferece, desde que venha assinado por uma chave confiável. Quem acrescenta uma fonte e uma chave passa a decidir o que entra no sistema na próxima atualização.",
-   "EN": "APT installs as root whatever a trusted source offers, as long as a trusted key signed it. Whoever adds a source and a key decides what enters the system on the next update."
-  },
-  "attacker": {
-   "PT": "Comprometer a cadeia de fornecimento de software (T1195.002): uma fonte falsa, um servidor de espelho trocado ou uma chave plantada.",
-   "EN": "Compromising the software supply chain (T1195.002): a fake source, a swapped mirror or a planted key."
-  },
+  "what": "An APT package source (sources.list) or signing key was created or changed outside a package installation.",
+  "why": "APT installs as root whatever a trusted source offers, as long as a trusted key signed it. Whoever adds a source and a key decides what enters the system on the next update.",
+  "attacker": "Compromising the software supply chain (T1195.002): a fake source, a swapped mirror or a planted key.",
   "steps": [
    {
-    "title": {
-     "PT": "Ver as fontes e chaves alteradas mais recentemente",
-     "EN": "See the most recently changed sources and keys"
-    },
+    "title": "See the most recently changed sources and keys",
     "cmd": "ls -lt --time-style=full-iso /etc/apt/sources.list.d/ /etc/apt/keyrings/ | head -20"
    },
    {
-    "title": {
-     "PT": "Ler as linhas ativas: o URL tem de ser do fornecedor e o signed-by tem de apontar para a chave dele",
-     "EN": "Read the active lines: the URL must be the vendor's and signed-by must point to its key"
-    },
+    "title": "Read the active lines: the URL must be the vendor's and signed-by must point to its key",
     "cmd": "grep -rhv '^#' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep ."
    },
    {
-    "title": {
-     "PT": "Ver a impressão digital da chave e compará-la com a publicada no site do fornecedor",
-     "EN": "Show the key fingerprint and compare it with the one on the vendor's site"
-    },
+    "title": "Show the key fingerprint and compare it with the one on the vendor's site",
     "cmd": "gpg --show-keys /etc/apt/keyrings/<NAME>.gpg"
    },
    {
-    "title": {
-     "PT": "Ver quem a acrescentou (comandos feitos com sudo)",
-     "EN": "See who added it (commands run with sudo)"
-    },
+    "title": "See who added it (commands run with sudo)",
     "cmd": "sudo grep -E 'COMMAND=.*(sources.list|keyrings|trusted.gpg)' /var/log/auth.log | tail -20"
    },
    {
-    "title": {
-     "PT": "Confirmar permissões e chaves esquecidas: readable=no na linha do alerta faz falhar o Gestor de Atualizações",
-     "EN": "Check permissions and forgotten keys: readable=no on the alert line makes the Update Manager fail"
-    },
+    "title": "Check permissions and forgotten keys: readable=no on the alert line makes the Update Manager fail",
     "cmd": "cybershield --doctor | grep APT"
    }
   ],

@@ -74,5 +74,4 @@ def test_needs_root(setup, monkeypatch):
 def test_presets_are_the_cvss_band_floors():
     floors = sorted(b[0] for b in cs.SEVERITY_BANDS if b[0] > 0)
     assert sorted(v for v in cs.AUTO_OPEN_PRESETS if v is not None) == floors
-    for lang in ("EN", "PT"):
-        assert set(cs.UI[lang]["popup_choices"]) == set(cs.AUTO_OPEN_PRESETS)
+    assert set(cs.UI["EN"]["popup_choices"]) == set(cs.AUTO_OPEN_PRESETS)

@@ -146,7 +146,7 @@ def test_opensnitch_logging_helper(tmp_path, monkeypatch):
     data = json.loads(cfg.read_text())
     assert ok and cs.opensnitch_logging(str(cfg)) == "on" and data["DefaultAction"] == "deny"
     assert data["Server"]["Loggers"] == [cs.OPENSNITCH_LOGGER] and oct(os.stat(cfg).st_mode & 0o777) == "0o600"
-    assert json.loads(open(str(cfg) + ".antes-cybershield").read())["Server"]["Loggers"] is None
+    assert json.loads(open(str(cfg) + ".before-cybershield").read())["Server"]["Loggers"] is None
     ok, msg = cs.enable_opensnitch_logging(str(cfg), restart=False)
     assert ok and "already" in msg and len(json.loads(cfg.read_text())["Server"]["Loggers"]) == 1
 

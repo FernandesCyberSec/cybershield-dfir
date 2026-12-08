@@ -1,4 +1,5 @@
-"""Teaching cards (v4.15): every Linux rule has one, in PT and EN, with runnable steps and a lab that matches its rule."""
+"""Teaching cards (v4.15): every Linux rule has one, in international English (v4.17), with runnable steps and a lab
+that matches its rule."""
 import json
 import re
 import os
@@ -12,15 +13,16 @@ LEARN = json.load(open(os.path.join(HERE, "..", "rules", "learn", "linux.json"),
 RULES = json.load(open(os.path.join(HERE, "..", "rules", "sigma_rules.json"), encoding="utf-8"))
 
 
-def test_every_linux_rule_has_a_card_in_both_languages():
+def test_every_linux_rule_has_a_card_in_english():
     linux = {r["id"] for r in RULES if r["platform"] == "linux"}
     assert linux == set(LEARN)
     for rid, card in LEARN.items():
         for field in ("what", "why", "attacker"):
-            assert card[field]["PT"].strip() and card[field]["EN"].strip(), (rid, field)
+            assert isinstance(card[field], str) and card[field].strip(), (rid, field)
+            assert not re.search("[ãõçáéíóúâêô]", card[field]), (rid, field)
         assert card["steps"], rid
         for step in card["steps"]:
-            assert step["title"]["PT"] and step["title"]["EN"] and step["cmd"].strip(), rid
+            assert isinstance(step["title"], str) and step["title"] and step["cmd"].strip(), rid
 
 
 def test_labs_expect_a_real_rule_and_never_touch_real_data():
@@ -42,10 +44,9 @@ def test_placeholders_are_marked():
                 assert word not in step["cmd"], (rid, step["cmd"])
 
 
-def test_explain_in_both_languages():
-    pt = cs.explain_rule("cs-lin-024", "PT")
-    en = cs.explain_rule("cs-lin-024", "EN")
-    assert "O QUE É" in pt and "PASSO 1" in pt and "EXERCÍCIO" in pt and "não fazem parte da evidência" in pt
+def test_explain_in_english_whatever_is_asked():
+    en = cs.explain_rule("cs-lin-024")
+    assert cs.explain_rule("cs-lin-024", "PT") == en                  # an old 'PT' setting changes nothing
     assert "WHAT IT IS" in en and "STEP 1" in en and "cat ~/.aws/credentials" in en
     assert "MIT License" in en and "T1552.001" in en
     assert "No learning card" in cs.explain_rule("cs-win-1102", "EN")

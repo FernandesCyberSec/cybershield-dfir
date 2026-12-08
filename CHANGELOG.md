@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.17.0] - 2026-12-08
+### Changed
+- **International English only.** Every text of the program and of the reports is now in English: terminal output, notifications, the triage console, the dashboard, the Linux PDF and text reports, the Windows console, the learning cards (`rules/learn/linux.json` now holds plain English strings) and the installers. The Portuguese texts and the language prompt are removed; `--lang` (Linux) and `-Lang` (Windows) are still accepted so older unattended scripts keep working, and are ignored with a note. A `lang` key in an existing configuration is ignored, and the installer no longer writes it.
+- The OpenSnitch configuration backup is now `default-config.json.before-cybershield`; an existing `.antes-cybershield` copy from an earlier version is kept and still used as the original.
+- The legal notices in `README.md`, `NOTICE` and `SECURITY.md` keep their Portuguese version next to the English one.
+
 ## [4.16.2] - 2026-12-08
 ### Fixed
 - `cs-lin-019` path judgement, from the real boot of the author's machine: a relative file name is completed with the folder of the operation (auditd's PARENT item), not the process's working folder (`gzip` removing `dmesg.0`), and files that were not there (`nametype=UNKNOWN`, a failed `rm` of an old rotation) count as files of the event.
