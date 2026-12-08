@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.21 — Linux installer
+# CyberShield DFIR v4.22 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -76,7 +76,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.21 — Installer (Linux)"
+echo "  CyberShield DFIR v4.22 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -162,6 +162,7 @@ install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_laye
 [ -f "$REPO_ROOT/rules/learn/linux.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/linux.json" "$ETC_DIR/learn.json"
 [ -f "$REPO_ROOT/rules/references.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/references.json" "$ETC_DIR/references.json"
 [ -f "$REPO_ROOT/rules/learn/glossary.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/glossary.json" "$ETC_DIR/glossary.json"
+[ -f "$REPO_ROOT/rules/learn/playbooks.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/playbooks.json" "$ETC_DIR/playbooks.json"
 [ -f "$REPO_ROOT/DISCLAIMER.md" ] && install -o root -g root -m 0644 "$REPO_ROOT/DISCLAIMER.md" "$ETC_DIR/DISCLAIMER.md"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
@@ -404,7 +405,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.21 detection daemon (educational)
+Description=CyberShield DFIR v4.22 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -454,7 +455,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.21 installed.
+[OK] CyberShield DFIR v4.22 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

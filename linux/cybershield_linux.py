@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.21.0"
+__version__ = "4.22.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2957,7 +2957,7 @@ UI = {
     "EN": {
         "title": f"CyberShield DFIR v{__version__} — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
-        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports"],
+        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports", "6. Response"],
         "l_what": "WHAT IT IS", "l_why": "WHY IT MATTERS", "l_attacker": "THE ATTACKER'S SIDE",
         "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
         "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
@@ -3202,7 +3202,7 @@ def triage_metrics(alerts, states, now=None):
     return per
 
 
-RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED", "CONFIG", "LAB"}
+RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED", "CONFIG", "LAB", "RESPONSE"}
 
 
 def all_detections_report(cfg, limit=10):
@@ -3671,6 +3671,130 @@ def exceptions_check(cfg, now=None):
         return ("OK", name, "none active")
     detail = f"{len(active)} active ({', '.join(e['rule'] for e in active)})"
     return ("WARN", name, detail + f"; expiring within {EXCEPTION_WARN_DAYS} days: {', '.join(soon)}") if soon else ("OK", name, detail)
+
+
+# --------------------------------------------------------------------------- response playbooks (v4.22)
+
+PLAYBOOK_PATHS = ["/etc/cybershield/playbooks.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "playbooks.json")]
+STEP_RESULTS = ("done", "skipped", "not-applicable")
+PLAYBOOK_VARS = ("path", "ip", "user", "exe", "rule")
+
+
+def load_playbooks(paths=None):
+    for p in paths or PLAYBOOK_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("playbooks"), dict):
+                return data
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"playbooks": {}}
+
+
+def playbook_for(rule, data=None):
+    """(playbook id, playbook with the preserve step first) for a rule; the generic one if no playbook names it."""
+    data = data or load_playbooks()
+    books = data.get("playbooks", {})
+    pid = next((k for k, v in books.items() if rule in v.get("rules", [])), "generic")
+    pb = dict(books.get(pid) or {"title": "General incident response", "steps": []})
+    pb["steps"] = ([data["preserve"]] if data.get("preserve") else []) + list(pb.get("steps", []))
+    return pid, pb
+
+
+def alert_values(alert):
+    """Values for the playbook commands, taken from the alert's log line: path, ip, user, exe, rule."""
+    text = str(alert.get("details") or alert.get("log") or "")
+    vals = {"rule": str(alert.get("id") or "")}
+    m = re.search(r"\bpath=(/\S+)", text) or re.search(r'\bname="(/[^"]+)"', text)
+    if m:
+        vals["path"] = m.group(1)
+    ips = [ip for ip in re.findall(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", text) if all(int(o) < 256 for o in ip.split("."))]
+    if ips:
+        vals["ip"] = ips[0]
+    m = (re.search(r"\bfor (?:invalid user )?([A-Za-z0-9._-]+) from\b", text) or re.search(r"new user: name=([A-Za-z0-9._-]+)", text)
+         or re.search(r'\bacct="?([A-Za-z0-9._-]+)', text) or re.search(r"\buser=([A-Za-z0-9._-]+)", text))
+    if m:
+        vals["user"] = m.group(1)
+    m = re.search(r'\bexe="([^"]+)"', text)
+    if m:
+        vals["exe"] = m.group(1)
+    return vals
+
+
+def fill_command(cmd, vals):
+    """Replaces {path} {ip} {user} {exe} {rule} (shell-quoted); unknown ones become <PATH>, <IP>... for the analyst."""
+    import shlex
+    return re.sub(r"\{(" + "|".join(PLAYBOOK_VARS) + r")\}",
+                  lambda m: shlex.quote(vals[m.group(1)]) if vals.get(m.group(1)) else f"<{m.group(1).upper()}>", cmd)
+
+
+def response_records(cfg, digest):
+    """{step number: (result, by, utc, note)} recorded for an alert, from the group-readable SIEM export."""
+    out = {}
+    if not digest:
+        return out
+    try:
+        with open(vault_paths(cfg)["siem"], "r", encoding="utf-8") as f:
+            for line in f:
+                if '"RESPONSE"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                m = re.match(r"Response \S+ step (\d+) .* (done|skipped|not-applicable) for alert ([0-9a-f]{16}) \(\S+\) by (\S+)(?:: (.*))?$",
+                             r.get("title", ""))
+                if m and digest.startswith(m.group(3)):
+                    out[int(m.group(1))] = (m.group(2), m.group(4), r.get("timestamp", ""), m.group(5) or "")
+    except OSError:
+        pass
+    return out
+
+
+def playbook_text(alert, cfg=None, data=None):
+    """The playbook for an alert (or a rule id), its commands filled from the alert, and the steps already recorded."""
+    alert = alert if isinstance(alert, dict) else {"id": str(alert)}
+    pid, pb = playbook_for(alert.get("id"), data)
+    vals = alert_values(alert)
+    done = response_records(cfg or {}, alert.get("entry_digest", "")) if cfg is not None else {}
+    head = f"RESPONSE PLAYBOOK: {pb['title']} ({pid}) for {alert.get('id')}"
+    out = [head, "Phases as in NIST SP 800-61r3. CyberShield shows the commands; it never runs them. Steps marked [CHANGES] "
+           "alter the system: preserve the evidence first.", ""]
+    for n, s in enumerate(pb["steps"], 1):
+        mark = " [CHANGES]" if s.get("changes_system") else ""
+        rec = done.get(n)
+        status = f"   ✓ {rec[0]} by {rec[1]} at {rec[2]}" + (f": {rec[3]}" if rec[3] else "") if rec else ""
+        out += [f"{n}. {s['phase'].upper()}: {s['title']}{mark}{status}", f"   {s['why']}", f"   $ {fill_command(s['cmd'], vals)}", ""]
+    if alert.get("entry_digest"):
+        out.append(f"Record each step (root): sudo cybershield --playbook {alert['entry_digest'][:12]} --step N --result "
+                   f"{'|'.join(STEP_RESULTS)} --note TEXT")
+    out.append("Guidance for learning and lab use; adapt it to your system. MIT License | no warranty.")
+    return "\n".join(out)
+
+
+def record_response(cfg, ref, step, result, note=""):
+    """Root: records in the vault that a playbook step was done, skipped or not applicable for an alert."""
+    if os.geteuid() != 0:
+        return False, "Recording a response step needs root: sudo cybershield --playbook ALERT --step N --result done"
+    if result not in STEP_RESULTS:
+        return False, f"--result must be one of: {', '.join(STEP_RESULTS)}."
+    alert, err = resolve_alert(cfg, ref)
+    if err:
+        return False, err
+    pid, pb = playbook_for(alert.get("id"))
+    try:
+        step = int(step)
+    except (TypeError, ValueError):
+        step = 0
+    if not 1 <= step <= len(pb["steps"]):
+        return False, f"--step must be between 1 and {len(pb['steps'])} for this playbook ({pid})."
+    title = sanitize_field(pb["steps"][step - 1]["title"], 80)
+    who, note = sanitize_field(_acting_user(), 40), sanitize_field(note or "", 300)
+    digest = alert["entry_digest"]
+    append_tamper_evident_log(cfg, 0.0, "RESPONSE", "-", f"Response {pid} step {step} '{title}' {result} for alert {digest[:16]} "
+                              f"({alert.get('id')}) by {who}" + (f": {note}" if note else ""), queue=False)
+    return True, f"[OK] Step {step} ({title}) recorded as {result} for alert {digest[:12]} in the audit vault."
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -5023,6 +5147,16 @@ def launch_triage_gui(alert_data, cfg=None):
     rep_box.insert("1.0", reports_overview(cfg) + "\n\n" + "-" * 78 + "\n\n" + report_guide_text(jurisdiction(cfg)))
     rep_box.configure(state="disabled")
 
+    # 6. Response: the playbook for this alert, commands filled from its log line, steps already recorded
+    pb_box = tk.Text(tabs[5], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,
+                     insertbackground=FG_TEXT)
+    pb_scroll = tk.Scrollbar(tabs[5], command=pb_box.yview)
+    pb_box.configure(yscrollcommand=pb_scroll.set)
+    pb_scroll.pack(side="right", fill="y")
+    pb_box.pack(fill="both", expand=True)
+    pb_box.insert("1.0", playbook_text(alert_data, cfg))
+    pb_box.configure(state="disabled")
+
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     f_info.pack(fill="x")
     tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
@@ -5218,6 +5352,8 @@ def main(argv=None):
     g.add_argument("--except", dest="except_rule", metavar="RULE", help="add a time-limited exception (root): with --match, --reason, --days")
     g.add_argument("--unexcept", metavar="EXC-ID", help="end an exception now (root), with --reason")
     g.add_argument("--exceptions", action="store_true", help="list detection exceptions (active, expired, removed)")
+    g.add_argument("--playbook", metavar="ALERT|RULE", help="response playbook for an alert (--list number or digest) or a rule; "
+                   "with --step N --result: record a step (root)")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
@@ -5227,6 +5363,8 @@ def main(argv=None):
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
+    ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
+    ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
     ap.add_argument("--days", type=int, default=EXCEPTION_DEFAULT_DAYS, help=f"with --except: days until it expires (1-{EXCEPTION_MAX_DAYS})")
     ap.add_argument("--reason", default="", help="why: with --supplement, --except or --unexcept")
@@ -5342,6 +5480,20 @@ def main(argv=None):
         return 0 if ok else 1
     if a.exceptions:
         print(exceptions_report(cfg))
+        return 0
+    if a.playbook:
+        if a.step is not None or a.result:
+            ok, msg = record_response(cfg, a.playbook, a.step, a.result, a.note)
+            print(msg, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
+        if re.fullmatch(r"cs-[a-z]{3}-\d{3}", a.playbook):
+            print(playbook_text(a.playbook))
+            return 0
+        alert, err = resolve_alert(cfg, a.playbook)
+        if err:
+            print(err, file=sys.stderr)
+            return 1
+        print(playbook_text(alert, cfg))
         return 0
     if a.glossary is not None:
         print(glossary_text(a.glossary, jurisdiction(cfg)))

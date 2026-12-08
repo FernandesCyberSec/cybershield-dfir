@@ -1,0 +1,613 @@
+{
+ "_comment": "Response playbooks (NIST SP 800-61r3 phases). Teaching and guidance: commands are shown, never run by CyberShield. {path} {ip} {user} {exe} {rule} are filled from the alert.",
+ "preserve": {
+  "phase": "Preserve",
+  "title": "Keep the evidence before changing anything",
+  "cmd": "cybershield --triage",
+  "why": "Export the incident and volatile-state reports from the console first (RFC 3227: most volatile first). Steps marked [CHANGES] alter the system and the evidence.",
+  "changes_system": false
+ },
+ "playbooks": {
+  "persistence-cron": {
+   "title": "Unexpected scheduled task (cron)",
+   "rules": [
+    "cs-lin-014"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Read the job",
+     "cmd": "sudo cat {path}; sudo stat {path}",
+     "why": "A job that downloads, decodes or runs something from /tmp, /dev/shm or a home folder is persistence.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who wrote it",
+     "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
+     "why": "auditd records the program, user and login session that wrote the file.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is it from a package",
+     "cmd": "dpkg -S {path} || echo 'not shipped by any package'",
+     "why": "Package jobs are normal; a job no package owns needs an owner and a reason.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Disable it, keeping a copy",
+     "cmd": "sudo mv {path} /root/ && sudo ls -l /root/$(basename {path})",
+     "why": "Out of /etc/cron.d the job no longer runs; the copy stays for analysis (quarantine comes in a later version).",
+     "changes_system": true
+    },
+    {
+     "phase": "Eradicate",
+     "title": "Look for the rest of the foothold",
+     "cmd": "sudo ls -la /etc/cron.d /var/spool/cron/crontabs; sudo cybershield --scan quick",
+     "why": "Attackers rarely leave one persistence: check the other cron folders, services and SSH keys.",
+     "changes_system": false
+    },
+    {
+     "phase": "Recover",
+     "title": "Confirm nothing else is scheduled",
+     "cmd": "for u in $(cut -d: -f1 /etc/passwd); do sudo crontab -l -u $u 2>/dev/null | sed \"s/^/$u: /\"; done",
+     "why": "Lists every user's crontab in one place.",
+     "changes_system": false
+    }
+   ]
+  },
+  "persistence-systemd": {
+   "title": "Unexpected systemd unit",
+   "rules": [
+    "cs-lin-015"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Read the unit",
+     "cmd": "sudo systemctl cat $(basename {path}); sudo stat {path}",
+     "why": "ExecStart shows what runs and as which user.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who wrote it",
+     "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
+     "why": "Program, user and session that created the unit.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is it from a package",
+     "cmd": "dpkg -S {path} || echo 'not shipped by any package'",
+     "why": "Units in /etc/systemd/system are usually local; packages ship theirs in /lib/systemd/system.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Stop and disable it",
+     "cmd": "sudo systemctl disable --now $(basename {path})",
+     "why": "Stops the service now and at boot.",
+     "changes_system": true
+    },
+    {
+     "phase": "Eradicate",
+     "title": "Move the unit out, keeping a copy",
+     "cmd": "sudo mv {path} /root/ && sudo systemctl daemon-reload",
+     "why": "systemd forgets it after the reload.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Review what else is enabled",
+     "cmd": "systemctl list-unit-files --state=enabled --no-pager | grep -v '^systemd-'",
+     "why": "Compare with what you expect on this machine.",
+     "changes_system": false
+    }
+   ]
+  },
+  "persistence-ssh-key": {
+   "title": "SSH authorized key added or changed",
+   "rules": [
+    "cs-lin-013"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "List the keys and their fingerprints",
+     "cmd": "sudo ssh-keygen -lf {path}; sudo cat {path}",
+     "why": "Each line is a key that can log in as this user without a password.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who wrote it",
+     "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
+     "why": "Program, user and session that changed the file.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Was it used",
+     "cmd": "sudo grep 'Accepted publickey' /var/log/auth.log | tail -20",
+     "why": "Compare the fingerprints with those in the file.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Remove the unknown key",
+     "cmd": "sudo cp -a {path} /root/authorized_keys.$(date +%s) && sudoedit {path}",
+     "why": "Keep a copy, then delete only the line you do not recognise.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Check every user's keys",
+     "cmd": "sudo find / -xdev -name 'authorized_keys*' -exec ls -l {} \\; 2>/dev/null",
+     "why": "An attacker may have added keys for other accounts too.",
+     "changes_system": false
+    }
+   ]
+  },
+  "persistence-preload": {
+   "title": "Dynamic linker preload (rootkit technique)",
+   "rules": [
+    "cs-lin-016"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Read it",
+     "cmd": "sudo cat /etc/ld.so.preload; sudo stat /etc/ld.so.preload",
+     "why": "Every library listed is loaded into every program: a classic userland rootkit hook. Most systems have no such file.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Inspect the libraries",
+     "cmd": "for l in $(sudo cat /etc/ld.so.preload); do sudo ls -l $l; dpkg -S $l || echo \"$l: not from a package\"; done",
+     "why": "A library no package owns is very suspicious.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Disable the preload",
+     "cmd": "sudo mv /etc/ld.so.preload /root/ld.so.preload.$(date +%s)",
+     "why": "New programs stop loading the library; running ones keep it until restarted.",
+     "changes_system": true
+    },
+    {
+     "phase": "Eradicate",
+     "title": "Restart and rescan",
+     "cmd": "sudo reboot",
+     "why": "A hooked system cannot be trusted to report on itself: after the reboot run sudo rkhunter --check and sudo cybershield --scan full. Consider rebuilding.",
+     "changes_system": true
+    }
+   ]
+  },
+  "apt-trust": {
+   "title": "APT source, key or hook changed",
+   "rules": [
+    "cs-lin-034",
+    "cs-lin-035"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Read it",
+     "cmd": "sudo cat {path}; sudo stat {path}",
+     "why": "A source decides where root installs from; a hook runs as root on every apt run; a key decides what is trusted.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who wrote it and is it from a package",
+     "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40; dpkg -S {path} || echo 'not shipped by any package'",
+     "why": "A third-party installer adding its repository is normal; check you ran one at that time.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "For a key: who it belongs to",
+     "cmd": "gpg --show-keys {path} 2>/dev/null || sudo file {path}",
+     "why": "Compare the key owner and fingerprint with the vendor's published one.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Remove it, keeping a copy",
+     "cmd": "sudo mv {path} /root/ && sudo apt update",
+     "why": "apt stops using it; the update shows nothing else is broken.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Review all sources and keys",
+     "cmd": "sudo cybershield --doctor | grep -i apt; ls -l /etc/apt/sources.list.d /etc/apt/keyrings /etc/apt/trusted.gpg.d",
+     "why": "The doctor also flags unreadable files and keys no source uses.",
+     "changes_system": false
+    }
+   ]
+  },
+  "account": {
+   "title": "Account created or changed",
+   "rules": [
+    "cs-lin-005",
+    "cs-lin-006",
+    "cs-lin-008",
+    "cs-lin-017"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Look at the account",
+     "cmd": "getent passwd {user}; id {user}; sudo chage -l {user}",
+     "why": "UID 0, a login shell on a service account or a password set by hand are what attackers do.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Any account with root's UID",
+     "cmd": "awk -F: '$3==0 {print}' /etc/passwd",
+     "why": "Only root should have UID 0.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who did it",
+     "cmd": "sudo ausearch -k cs_identity -i | tail -60; sudo grep -E 'useradd|usermod|passwd' /var/log/auth.log | tail -20",
+     "why": "Program, user and session behind the change.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Lock the account and end its sessions",
+     "cmd": "sudo usermod -L -e 1 {user} && sudo pkill -KILL -u {user}",
+     "why": "Locked password and expired account: it can no longer log in. Its files stay for analysis.",
+     "changes_system": true
+    },
+    {
+     "phase": "Eradicate",
+     "title": "Remove it after the evidence is kept",
+     "cmd": "sudo userdel {user}",
+     "why": "Only once the incident report is exported; use -r to remove the home folder only after copying it.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Check its other footholds",
+     "cmd": "sudo ls -la /etc/sudoers.d; sudo find / -xdev -user {user} -newer /etc/hostname 2>/dev/null | head -50",
+     "why": "Sudo rights, SSH keys and files the account created.",
+     "changes_system": false
+    }
+   ]
+  },
+  "brute-force": {
+   "title": "Password guessing",
+   "rules": [
+    "cs-lin-003",
+    "cs-lin-011",
+    "cs-lin-012"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "See the attempts",
+     "cmd": "sudo grep -E 'Failed password|authentication failure' /var/log/auth.log | grep -F '{ip}' | tail -30",
+     "why": "Source, accounts tried and pace.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Did any attempt succeed",
+     "cmd": "sudo grep -E 'Accepted (password|publickey)' /var/log/auth.log | grep -F '{ip}'; last -i | head -20",
+     "why": "A success from the same source turns this into a compromise: follow the account playbook.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Block the source",
+     "cmd": "sudo cybershield --block {ip}",
+     "why": "Adds a UFW deny rule for a public address and records it in the vault.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Harden SSH",
+     "cmd": "sudo sshd -T | grep -Ei 'passwordauthentication|permitrootlogin|maxauthtries'",
+     "why": "Prefer keys only (PasswordAuthentication no) and no root login.",
+     "changes_system": false
+    }
+   ]
+  },
+  "privilege": {
+   "title": "Privilege use or change (sudo, su, sudoers)",
+   "rules": [
+    "cs-lin-001",
+    "cs-lin-002",
+    "cs-lin-007",
+    "cs-lin-030"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "What was run as root",
+     "cmd": "sudo grep -E 'sudo:|su:|su\\[' /var/log/auth.log | tail -30",
+     "why": "COMMAND= shows exactly what ran, from which folder and as which user.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who may use sudo",
+     "cmd": "sudo -l -U {user}; getent group sudo; sudo ls -la /etc/sudoers.d",
+     "why": "Unexpected NOPASSWD lines or new files in sudoers.d are a backdoor.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is the sudo configuration valid",
+     "cmd": "sudo visudo -c",
+     "why": "Also lists every file it read.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Remove an unexpected sudo rule",
+     "cmd": "sudo cp -a /etc/sudoers.d /root/sudoers.d.$(date +%s) && sudo visudo -f /etc/sudoers.d/FILE",
+     "why": "Keep a copy, then edit or remove only the unexpected line (replace FILE with the file found above).",
+     "changes_system": true
+    }
+   ]
+  },
+  "defence-impairment": {
+   "title": "Logging or auditing tampered with",
+   "rules": [
+    "cs-lin-018",
+    "cs-lin-019",
+    "cs-lin-020",
+    "cs-lin-021",
+    "cs-lin-031",
+    "cs-lin-032"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Is logging running",
+     "cmd": "systemctl is-active auditd rsyslog; sudo auditctl -s; sudo auditctl -l | wc -l",
+     "why": "Stopped services or 0 audit rules mean you are blind from that moment.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "What was removed or changed",
+     "cmd": "sudo ausearch -k cs_logwipe -i | tail -40",
+     "why": "Program and user that deleted or truncated logs.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Restore logging",
+     "cmd": "sudo systemctl start auditd rsyslog && sudo augenrules --load",
+     "why": "Restarts the services and reloads CyberShield's audit rules.",
+     "changes_system": true
+    },
+    {
+     "phase": "Analyse",
+     "title": "Check the vault and its remote copy",
+     "cmd": "sudo cybershield --verify",
+     "why": "The HMAC chain shows whether CyberShield's own record was touched; the remote mirror keeps a copy off the machine.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Attributes changed",
+     "cmd": "lsattr -d {path} 2>/dev/null; sudo lsattr /tmp /var/tmp /dev/shm 2>/dev/null | grep -- '-i-\\|-a-'",
+     "why": "Immutable files in temporary folders are a way to keep malware from being deleted.",
+     "changes_system": false
+    }
+   ]
+  },
+  "honeytoken": {
+   "title": "Decoy credentials read",
+   "rules": [
+    "cs-lin-024"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Which program read it",
+     "cmd": "sudo ausearch -k cs_honeytoken -i | tail -40",
+     "why": "No legitimate program reads these files: the exe= and the session are your lead.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is that program still running",
+     "cmd": "ps -ef --forest | grep -v grep | grep -F \"$(basename {exe})\"",
+     "why": "Find its parent process and how it started.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Stop the process",
+     "cmd": "sudo pkill -KILL -f {exe}",
+     "why": "Only once you know what it is and the report is exported.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Rotate real credentials",
+     "cmd": "ls -la ~/.aws ~/.ssh ~/.config 2>/dev/null",
+     "why": "If something searched for credentials, assume real ones it could reach are exposed: rotate them at the provider.",
+     "changes_system": false
+    }
+   ]
+  },
+  "network": {
+   "title": "Network alert (IDS or application firewall)",
+   "rules": [
+    "cs-lin-004",
+    "cs-lin-009",
+    "cs-lin-010",
+    "cs-lin-027",
+    "cs-lin-028"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Other alerts for this address",
+     "cmd": "sudo grep -F '{ip}' /var/log/suricata/fast.log | tail -30",
+     "why": "Signature names and direction: is this machine attacking or being attacked?",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is there a live connection",
+     "cmd": "sudo ss -tunap | grep -F '{ip}'",
+     "why": "The process holding the connection is shown at the end of the line.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Which program called out (OpenSnitch)",
+     "cmd": "sudo grep -i opensnitch /var/log/syslog | tail -20",
+     "why": "An unexpected program talking to the internet, or an AI API, needs an owner.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Block the address",
+     "cmd": "sudo cybershield --block {ip}",
+     "why": "UFW deny rule for a public address, recorded in the vault.",
+     "changes_system": true
+    }
+   ]
+  },
+  "ai-agent": {
+   "title": "Automated or AI-driven activity",
+   "rules": [
+    "cs-lin-025",
+    "cs-lin-026",
+    "cs-lin-033"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "What ran in that session",
+     "cmd": "sudo ausearch -k cs_exec -i | tail -80",
+     "why": "A burst of discovery commands in seconds, or an agent started without its confirmations, is a script or an AI agent at work.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is it still running",
+     "cmd": "ps -ef --forest | grep -Ei 'claude|codex|gemini|aider|ollama|python|node' | grep -v grep",
+     "why": "Find the agent and who started it.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "For a downloaded file",
+     "cmd": "sudo cat {path} | head -50; sha256sum {path}",
+     "why": "Look for embedded API keys and endpoints; check the hash on a reputation service.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Stop the agent",
+     "cmd": "sudo pkill -KILL -f {exe}",
+     "why": "Agents running without confirmations can change the system at machine speed.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Rotate exposed API keys",
+     "cmd": "grep -rIl 'sk-' ~ 2>/dev/null | head",
+     "why": "Rotate any key the agent or file could read, at the provider.",
+     "changes_system": false
+    }
+   ]
+  },
+  "clock": {
+   "title": "Clock not trustworthy",
+   "rules": [
+    "cs-lin-022",
+    "cs-lin-023"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Clock state",
+     "cmd": "timedatectl; sudo cybershield --doctor | grep -i clock",
+     "why": "NTP synchronised and the RTC in UTC are what make evidence times trustworthy.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Resynchronise",
+     "cmd": "sudo timedatectl set-ntp true && sudo systemctl restart systemd-timesyncd",
+     "why": "Turns NTP on and restarts the time service.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Note it in every report of the period",
+     "cmd": "cybershield --reports",
+     "why": "Times recorded while the clock was wrong must be read with that error in mind (section B).",
+     "changes_system": false
+    }
+   ]
+  },
+  "apparmor": {
+   "title": "Confinement denial (AppArmor)",
+   "rules": [
+    "cs-lin-029"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "What was denied",
+     "cmd": "sudo ausearch -m AVC -i | tail -30",
+     "why": "profile= and operation= show which program tried what.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Expected or not",
+     "cmd": "sudo aa-status | head -40",
+     "why": "A program in a profile trying something new after an update is usually benign; a shell or download is not.",
+     "changes_system": false
+    }
+   ]
+  },
+  "generic": {
+   "title": "General incident response",
+   "rules": [],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Read the rule's card",
+     "cmd": "cybershield --explain {rule}",
+     "why": "What the rule means, the attacker's side and the investigation steps.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Everything around that time",
+     "cmd": "cybershield --top 20 --hours 2",
+     "why": "Other detections in the same activity.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Decide on containment",
+     "cmd": "sudo cybershield --block {ip}",
+     "why": "Only if a public address is involved and the activity is not legitimate.",
+     "changes_system": true
+    }
+   ]
+  }
+ }
+}

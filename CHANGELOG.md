@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.22.0] - 2026-12-08
+### Added
+- **Response playbooks** (`rules/learn/playbooks.json`): 15 playbooks covering every Linux rule (cron, systemd, SSH keys, preload, APT trust, accounts, password guessing, privilege use, logging tampering, decoy credentials, network alerts, automated/AI activity, clock, AppArmor, generic), in NIST SP 800-61r3 phases, each starting with preserving the evidence. Steps that change the system are marked `[CHANGES]`.
+- `cybershield --playbook ALERT|RULE` fills the commands from the alert's log line (path, IP, account, program; shell-quoted, unknown values left as `<PATH>`...) and shows the steps already recorded; `sudo cybershield --playbook ALERT --step N --result done|skipped|not-applicable --note TEXT` records a step in the vault (`RESPONSE` record, not a detection).
+- Triage console tab **6. Response**; glossary term "Playbook".
+
 ## [4.21.0] - 2026-12-08
 ### Added
 - **Time-limited detection exceptions**: `sudo cybershield --except RULE --match TEXT --reason TEXT [--days N]` (1-90 days, default 30), `--unexcept EXC-ID --reason TEXT`, `--exceptions`. An exception covers one rule and one text of its log line, never a whole rule. Covered detections are still recorded in the vault and the SIEM export, marked `[excepted by EXC-… until …]`, but not queued or notified; after the end date they are queued again.

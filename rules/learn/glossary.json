@@ -293,6 +293,15 @@
    ]
   },
   {
+   "term": "Playbook",
+   "definition": "A prepared, ordered list of response steps for one kind of incident (analyse, contain, eradicate, recover), so the response is fast, complete and the same every time. Each step done is recorded, which documents the response.",
+   "in_cybershield": "cybershield --playbook ALERT|RULE; console tab 6. Response; sudo cybershield --playbook ALERT --step N --result done.",
+   "refs": [
+    "SP80061",
+    "CSF-RS.MA-02"
+   ]
+  },
+  {
    "term": "Significant incident (NIS2)",
    "definition": "An incident that caused or can cause severe disruption or financial loss, or considerable damage to others; it triggers the 24 h / 72 h / one-month reporting steps for entities in scope.",
    "in_cybershield": "Notification notes in section F.",
