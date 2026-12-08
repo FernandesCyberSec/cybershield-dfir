@@ -29,13 +29,11 @@ Write-Host "=================================================================="
 Write-Host "  CyberShield DFIR v4.17 - Installer (Windows)"
 Write-Host "  MIT License | Educational & lab use only (no warranties)"
 Write-Host "=================================================================="
-Write-Host "  Free, open-source, non-commercial software, provided 'as is' without warranty of any kind. To the"
-Write-Host "  maximum extent permitted by law the author accepts no liability for any damage, data loss, undetected"
-Write-Host "  incident, cost, fine or decision arising from its use. Use it only on systems you own or are authorised"
-Write-Host "  in writing to monitor; you are responsible for complying with the law. Reports are not certified evidence."
-Write-Host "  Full terms: DISCLAIMER.md in the repository."
+Write-Host "  Free, open-source software (MIT License), provided 'as is', without warranty of any kind, at your own"
+Write-Host "  risk. The author accepts no responsibility or liability for any use or misuse, failure, damage, data loss"
+Write-Host "  or decision based on it. Use it only on systems you own or are authorised to test. See DISCLAIMER.md."
 if (-not $Yes) {
-    if ((Read-Host "Type YES to accept these terms (DISCLAIMER.md) and the MIT License") -ne "YES") { exit 1 }
+    if ((Read-Host "Type YES to accept the MIT License and the disclaimer (DISCLAIMER.md)") -ne "YES") { exit 1 }
     if (-not $Mode) { $Mode = (Read-Host "Profile [LAB = queue every alert / PROD = queue score >= 7.0] (default LAB)").ToUpper() }
     if (-not $PSBoundParameters.ContainsKey("NetDir")) { $NetDir = Read-Host "Optional network share (UNC) for the off-host log mirror (blank = none)" }
 }

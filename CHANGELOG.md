@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.19.3] - 2026-12-08
+### Changed
+- DISCLAIMER.md is now the usual short MIT-style notice: provided "as is", without warranty, used at your own risk, no responsibility of the author for any use, misuse, failure, damage or decision; only on systems you own or are authorised to test. The installer, reports, console, README, NOTICE and SECURITY use the same wording. `--disclaimer`, `READ` in the installer and the accepted version's SHA-256 in the vault are kept.
+
 ## [4.19.2] - 2026-12-08
 ### Added
 - **DISCLAIMER.md**: full terms of use in English and Portuguese (nature of the software, no warranty, limitation of liability within what the law allows, the user's responsibility and lawful use, reports and legal references, third parties, indemnity, applicable law). It complements the MIT License, which is unchanged.

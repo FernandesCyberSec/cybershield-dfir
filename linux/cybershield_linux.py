@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.19.2"
+__version__ = "4.19.3"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1594,19 +1594,15 @@ REPORT_TEXT = {
         "reviews_none": "None recorded.", "k_original_status": "Original report",
         "original_unchanged": "Unchanged: its file, digest, seal and timestamp remain valid. Read both together.",
         "t_supplement": "Supplementary report issued (adds to {original})",
-        "disclaimer_short": "Free educational tool · MIT License · as is, no warranty · no liability of the author · not certified evidence",
+        "disclaimer_short": "Educational tool · MIT License · provided as is, without warranty · the author accepts no liability",
         "k_nature": "Nature of the tool",
-        "disclaimer": "Produced by CyberShield DFIR, free and open-source software for education and lab use, supplied free of "
-                      "charge outside any commercial activity under the MIT License, \"as is\", without warranty of any kind, "
-                      "including accuracy, completeness and fitness for a purpose. To the maximum extent permitted by the applicable "
-                      "law, the author and contributors accept no liability for any use of this tool, of this report or of the "
-                      "evidence it describes, nor for any damage, data loss, cost, sanction or decision based on them; liability "
-                      "that the law does not allow to be excluded (such as for intent or gross negligence) is not excluded. "
-                      "The examiner who ran the tool is responsible for having the right to examine this system and for complying "
-                      "with the applicable law. This report documents a process; it is not certified legal evidence on its own, and "
-                      "its legal references are information, not legal advice. Use in real proceedings requires a validated method, "
-                      "a qualified examiner and confirmation of the legal basis by a lawyer. Full terms: DISCLAIMER.md "
-                      "(cybershield --disclaimer).",
+        "disclaimer": "Produced by CyberShield DFIR, free and open-source software for educational and lab use, released under "
+                      "the MIT License and provided \"as is\", without warranty of any kind. The author accepts no responsibility "
+                      "or liability for any use or misuse of this tool, of this report or of the evidence it describes, for any "
+                      "failure or missed detection, or for any damage, data loss or decision based on them. This report documents "
+                      "a process; it is not certified legal evidence on its own, and its legal references are not legal advice. Use "
+                      "in real proceedings requires a validated method, a qualified examiner and confirmation of the legal basis by "
+                      "a lawyer.",
         "s_disclaimer": "Legal notice",
         "mitre_notice": "MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE Corporation; ATT&CK content is used under "
                         "the ATT&CK Terms of Use. This tool is not affiliated with or endorsed by MITRE.",
@@ -2917,7 +2913,7 @@ UI = {
                    "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
         "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
-        "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE | AS IS, NO WARRANTY, NO LIABILITY | cybershield --disclaimer",
+        "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE | AS IS, NO WARRANTY, NO LIABILITY",
         "ack": "Acknowledge", "close_case": "Close case…", "note": "Analyst note (optional):",
         "popup_btn": "Popup: {v}", "popup_off": "off", "popup_title": "Open this console automatically for:",
         "popup_choices": {9.0: "Critical only (score ≥ 9.0)", 7.0: "High and critical (score ≥ 7.0)",
@@ -3222,12 +3218,10 @@ LICENSE_TERMS = "MIT License + educational & lab-use disclaimer (as is, no warra
 DISCLAIMER_PATHS = ("/etc/cybershield/DISCLAIMER.md",
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "DISCLAIMER.md"))
 DISCLAIMER_SUMMARY = (
-    "CyberShield DFIR is free, open-source, non-commercial software for education and lab use, provided \"as is\" "
-    "without warranty of any kind. To the maximum extent permitted by law the author accepts no liability for any damage, "
-    "data loss, downtime, undetected incident, false positive, fine or decision arising from its use or its output. "
-    "Use it only on systems you own or are authorised in writing to monitor; you are responsible for complying with the "
-    "law (GDPR, Cybercrime Law, labour law, notification duties). Reports are not certified legal evidence and its legal "
-    "references are not legal advice. Full terms: cybershield --disclaimer")
+    "CyberShield DFIR is free, open-source software (MIT License) for educational and lab use, provided \"as is\", "
+    "without warranty of any kind, at your own risk. The author accepts no responsibility or liability for any use or "
+    "misuse, failure, missed detection, damage, data loss or decision based on it or on its reports. Use it only on "
+    "systems you own or are authorised to test. Full text: cybershield --disclaimer")
 
 
 def disclaimer_file():
@@ -3235,7 +3229,7 @@ def disclaimer_file():
 
 
 def disclaimer_text():
-    """Full terms of use (DISCLAIMER.md, English and Portuguese); the summary if the file is missing."""
+    """The disclaimer (DISCLAIMER.md, English and Portuguese); the summary if the file is missing."""
     path = disclaimer_file()
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -4788,7 +4782,7 @@ def main(argv=None):
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
-    g.add_argument("--disclaimer", action="store_true", help="show the full disclaimer and terms of use (English and Portuguese)")
+    g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold")

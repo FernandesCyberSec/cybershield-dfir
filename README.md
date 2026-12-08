@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.19.2.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.19.2.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.19.2.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.19.2.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.19.3.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.19.3.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.19.3.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.19.3.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.19.2.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.19.3.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -388,21 +388,21 @@ This project was built **with substantial help from an AI coding assistant** (Cl
 * **Verification:** nothing is accepted on the assistant's word alone. Every change is checked by the automated tests and CI in this repository (pytest, PowerShell 5.1 and 7 tests, shellcheck, PSScriptAnalyzer, the official `sigma check`) and by the author's own testing. Mistakes made along the way, including by the AI, are recorded in the [CHANGELOG](CHANGELOG.md).
 
 ## ⚠️ Educational Purpose & Disclaimer
-The full terms of use are in **[DISCLAIMER.md](DISCLAIMER.md)** (English and Portuguese; also `cybershield --disclaimer`). In short:
+See also [DISCLAIMER.md](DISCLAIMER.md) (`cybershield --disclaimer`).
 
-1. **Educational & lab use only.** Free, open-source, non-commercial software. Test in a virtual machine before using it anywhere else.
-2. **Provided "as is"**, without warranties, under the [MIT License](LICENSE): no guarantee that it detects or prevents any incident. To the maximum extent permitted by law, the author accepts no liability for any use of the tool, of its reports or of the evidence they describe, nor for damage, data loss, downtime, costs, fines or decisions based on them.
-3. **Your responsibility.** Use it only on systems you own or are authorised in writing to monitor, and comply with the law that applies to you (data protection, cybercrime, labour law, notification duties). Its legal references are information, not legal advice.
+1. **Educational & lab use only.** Test in a virtual machine before using it anywhere else.
+2. **Provided "as is"**, without warranties, under the [MIT License](LICENSE), at your own risk. The author accepts no responsibility or liability for any use or misuse of the tool, of its reports or of the evidence they describe, for any failure or missed detection, nor for damage, data loss, downtime or decisions based on them.
+3. **Only on systems you own or are authorised to test.** Its legal references are not legal advice.
 4. **Reports document a process; they are not certified legal evidence.** They follow ISO/IEC 27037 / 27042, RFC 3227, NIST SP 800-61 and SWGDE 18-Q-002, but real proceedings need a validated method, a qualified examiner and a legal basis confirmed by a lawyer. Everything runs locally; there is no telemetry.
 5. **Emulation** (Atomic Red Team) only on systems you own or are authorised to test.
 6. The installer shows these terms every time (also with `--yes`) and records who accepted them, when, and the SHA-256 of the DISCLAIMER.md accepted, in the audit vault.
 
 ### ⚠️ Aviso legal (PT)
-Os termos completos estão em **[DISCLAIMER.md](DISCLAIMER.md)** (inglês e português). Em resumo:
+Ver também [DISCLAIMER.md](DISCLAIMER.md).
 
-1. **Uso exclusivamente educativo e de laboratório.** Software livre, de código aberto e não comercial. Teste primeiro numa máquina virtual.
-2. **Fornecido "tal como está"**, sem garantias, sob a [Licença MIT](LICENSE): não se garante que detete ou impeça qualquer incidente. Na máxima medida permitida pela lei, o autor não assume qualquer responsabilidade pelo uso da ferramenta, dos relatórios ou da prova que descrevem, nem por danos, perda de dados, indisponibilidade, custos, coimas ou decisões neles baseadas.
-3. **Responsabilidade do utilizador.** Use-o apenas em sistemas próprios ou que esteja autorizado por escrito a monitorizar, e cumpra a lei aplicável (proteção de dados, cibercrime, direito do trabalho, deveres de notificação). As referências legais são informação, não aconselhamento jurídico.
+1. **Uso exclusivamente educativo e de laboratório.** Teste primeiro numa máquina virtual.
+2. **Fornecido "tal como está"**, sem garantias, sob a [Licença MIT](LICENSE), por conta e risco de quem o usa. O autor não assume qualquer responsabilidade pelo uso ou mau uso da ferramenta, dos relatórios ou da prova que descrevem, por falhas ou deteções em falta, nem por danos, perda de dados, indisponibilidade ou decisões neles baseadas.
+3. **Apenas em sistemas próprios ou com autorização.** As referências legais não constituem aconselhamento jurídico.
 4. **Os relatórios documentam um processo; não são prova legal certificada.** Seguem a ISO/IEC 27037 / 27042, o RFC 3227, o NIST SP 800-61 e a SWGDE 18-Q-002, mas o uso em processos reais exige um método validado, um examinador qualificado e a base legal confirmada por um jurista. Tudo corre localmente; não há telemetria.
 5. **Emulação** (Atomic Red Team) apenas em sistemas próprios ou com autorização.
 

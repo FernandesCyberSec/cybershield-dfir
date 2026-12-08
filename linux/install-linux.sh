@@ -80,21 +80,18 @@ echo "  CyberShield DFIR v4.19 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
-  Free, open-source, non-commercial software for education and lab use (MIT License), provided
-  "as is", without warranty of any kind: no guarantee that it detects or prevents any incident.
-  To the maximum extent permitted by law, the author accepts no liability for any damage, data loss,
-  downtime, undetected incident, false positive, cost, fine or decision arising from its use or output.
-  Use it only on systems you own or are authorised in writing to monitor. You are responsible for
-  complying with the law (GDPR, Cybercrime Law, labour law, notification duties) and for the actions
-  you enable (blocking, decoys, auditd, timestamps). Test in a virtual machine first.
-  Reports are not certified legal evidence; legal references are information, not legal advice.
+  Free, open-source software under the MIT License, for educational and lab use, provided "as is",
+  without warranty of any kind. You use it at your own risk: the author accepts no responsibility or
+  liability for any use or misuse, failure, missed detection, damage, data loss or decision based on
+  it or on its reports. Use it only on systems you own or are authorised to test, and test it in a
+  virtual machine first. Reports are not certified legal evidence.
   MITRE ATT&CK(R) is a registered trademark of The MITRE Corporation (see NOTICE).
 EOF_TERMS
 TERMS_FILE="$REPO_ROOT/DISCLAIMER.md"
-[ -f "$TERMS_FILE" ] && echo "  Full terms (English and Portuguese): DISCLAIMER.md; after installing: cybershield --disclaimer"
+[ -f "$TERMS_FILE" ] && echo "  Full text (English and Portuguese): DISCLAIMER.md; after installing: cybershield --disclaimer"
 if [ "$ASSUME_YES" -ne 1 ]; then
     while :; do
-        read -r -p "Type YES to accept these terms and the MIT License (READ to show the full terms): " ACK
+        read -r -p "Type YES to accept the MIT License and this disclaimer (READ to show the full text): " ACK
         if [ "${ACK^^}" = "READ" ] && [ -f "$TERMS_FILE" ]; then
             if command -v less >/dev/null; then less "$TERMS_FILE"; else cat "$TERMS_FILE"; fi
             continue

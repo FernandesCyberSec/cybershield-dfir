@@ -280,10 +280,10 @@ def test_files_root_adds_belong_to_the_report_owner(pki, report, tmp_path):
 
 def test_disclaimer_is_shown_and_its_version_recorded(tmp_path, monkeypatch):
     text = cs.disclaimer_text()
-    for must in ("as is", "maximum extent permitted", "intent", "authorised in writing", "not certified legal evidence",
-                 "not legal advice", "Portuguese law", "tal como está", "dolo ou culpa grave", "Lei n.º 109/2009"):
+    for must in ("MIT License", "AS IS", "no responsibility or liability", "misuse", "own risk", "authorised to test",
+                 "TAL COMO ESTÁ", "não assume qualquer responsabilidade"):
         assert must in text, must
-    assert "cybershield --disclaimer" in cs.DISCLAIMER_SUMMARY and "intent or gross negligence" in cs.REPORT_TEXT["EN"]["disclaimer"]
+    assert "cybershield --disclaimer" in cs.DISCLAIMER_SUMMARY and "no responsibility" in cs.REPORT_TEXT["EN"]["disclaimer"]
     cfg = {"vault_log": str(tmp_path / "v" / "a.log")}
     os.makedirs(tmp_path / "v")
     monkeypatch.setattr(os, "geteuid", lambda: 0)
