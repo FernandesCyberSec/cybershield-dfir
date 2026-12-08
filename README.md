@@ -84,18 +84,18 @@ cybershield-dfir/
 ```bash
 git clone https://github.com/FernandesCyberSec/cybershield-dfir.git && cd cybershield-dfir
 sha256sum -c SHA256SUMS.txt
-sudo bash linux/install-linux.sh          # or: --yes --profile PROD --net-dir /mnt/nas/cs
+sudo bash linux/install-linux.sh          # or: --yes --profile PROD --net-dir /mnt/nas/cs --jurisdiction PT
 ```
 Optional: `sudo apt install python3-tk python3-reportlab` for the console and PDF reports.
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.17.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.17.1.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.17.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.17.1.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.18.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.18.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.18.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.18.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.17.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.18.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -226,6 +226,19 @@ AI agents now run whole intrusions at machine speed, malware asks language model
 All three rules were checked on **real auditd 3.1.2 records from a 6.x kernel** (`tests/samples/auditd_real_v4.13.log`).
 
 **Privacy:** to see programs started in login sessions, auditd records the command line of every program run by a logged-in user (`key=cs_exec`). It stays on the machine, in `/var/log/audit` (root only), rotated by auditd. The installer stops the service while it reloads the rules and checks the decoys, so a reinstall does not raise alerts against itself.
+
+---
+
+## ⚖️ Legal and standards references (v4.18)
+
+Every legal, standard and framework reference CyberShield prints comes from one table, [`rules/references.json`](rules/references.json): the document, its edition, the exact provision and its title, and the source URL. Each provision was checked against the official text (EUR-Lex, Diário da República) or the standard's published table of contents; standards are cited by clause, never reproduced.
+
+* **Pinpoint citations:** laws by article, paragraph and point (`NIS2 Art. 23(4)(a)`, `GDPR Art. 33(1)`), ISO standards by edition and clause or Annex A control (`ISO/IEC 27037:2012 6.1`, `ISO/IEC 27001:2022 A.8.15`), NIST by revision and CSF 2.0 subcategory (`NIST SP 800-61r3`, `NIST CSF 2.0 DE.CM-09`), RFC 3227 by section.
+* **Rules** list the ids of the provisions they support (`cybershield.references`); the compiler builds the printed line from the table and rejects unknown ids. The mapping says what a detection supports, not that anyone is compliant.
+* **`--explain RULE`** shows the provisions with their titles; **reports** map each step of the method to the provisions it follows (section C), list the provisions related to the detection with a note on when notification duties apply (section F), and end with **L. References**, every cited provision with its document, edition and source.
+* **Jurisdiction:** `--jurisdiction PT` at install (kept across reinstalls) adds, after each EU provision, the Portuguese one: the Cybersecurity Legal Regime annexed to Decree-Law No. 125/2025 (e.g. Art. 42(1), initial notification within 24 hours) and Law No. 58/2019 (the CNPD as GDPR supervisory authority). The RJC's Art. 27 measures apply 24 months after the regulations named in Art. 10(2) of the Decree-Law; the table says so.
+
+Legal provisions change: the table records the date they were checked, and a lawyer must confirm which apply to a real case.
 
 ---
 

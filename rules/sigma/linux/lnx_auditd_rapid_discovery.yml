@@ -32,5 +32,5 @@ cybershield:
     mitre: T1082 System Information Discovery
     cwe: CWE-200 (Exposure of Sensitive Information to an Unauthorized Actor)
     sensor: auditd (execve of login sessions, key cs_exec)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [ISO27001-A.8.16, CSF-DE.CM-09]
     note: "The alert lists the programs. See every command of that session with: sudo ausearch -k cs_exec --session N -i"

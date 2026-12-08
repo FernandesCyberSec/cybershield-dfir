@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.15 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.17.1"
+__version__ = "4.18.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -46,6 +46,8 @@ VAULT_LOG = os.path.join(VAULT_DIR, "cybershield-audit.log")
 GENESIS = "0" * 64
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULE_PATHS = ["/etc/cybershield/sigma_rules.json", os.path.join(os.path.dirname(HERE), "rules", "sigma_rules.json")]
+REFERENCE_PATHS = ["/etc/cybershield/references.json", os.path.join(os.path.dirname(HERE), "rules", "references.json")]
+JURISDICTIONS = ("EU", "PT")
 LEARN_PATHS = ["/etc/cybershield/learn.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "linux.json")]
 GROUPS_PATHS = ["/etc/cybershield/attack_groups.json",
                 os.path.join(os.path.dirname(HERE), "integrations", "attack", "attack_groups.json")]
@@ -1458,11 +1460,27 @@ def report_lang(cfg):
 
 
 # Every visible string of the forensic reports (international English).
+METHOD_REFS = (  # step of the method -> reference ids (rules/references.json)
+    ("Order of collection: most volatile first", ("RFC3227-2.1", "ISO27037-6.8")),
+    ("Collection and acquisition: each file hashed when taken", ("ISO27037-5.4.3", "ISO27037-5.4.4", "RFC3227-3.2")),
+    ("Live analysis on the running system", ("ISO27042-7.2",)),
+    ("Preservation: originals locked, working copies re-hashed", ("ISO27037-5.4.5", "ISO27037-6.9")),
+    ("Chain of custody", ("ISO27037-6.1", "RFC3227-4.1")),
+    ("Documentation and audit trail: ACQUISITION.log, audit vault", ("ISO27037-6.6", "ACPO-P3", "CSF-RS.AN-06")),
+    ("Integrity and provenance: SHA-256, HMAC-chained vault", ("CSF-RS.AN-07", "ISO27001-A.5.28")),
+    ("Repeatability, reproducibility and continuity", ("ISO27037-5.3.3", "ISO27037-5.3.4", "ISO27042-5.2", "ISO27042-5.3")),
+    ("Interpretation: facts kept apart from assessment, alternatives listed", ("ISO27042-8.3", "CSF-RS.AN-03")),
+    ("Report content", ("SWGDE-18-Q-002", "ISO27042-9.2")),
+    ("Tool validation status", ("ISO27041", "SWGDE-18-Q-001")),
+    ("Incident response framework", ("SP80061",)),
+)
+PRIVACY_REFS = ("GDPR-5-1-f", "GDPR-32-1-b", "RFC3227-2.3")
+
 REPORT_TEXT = {
     "EN": {
         "title_incident": "SECURITY INCIDENT REPORT", "title_volatile": "VOLATILE STATE ACQUISITION REPORT",
         "title_custody": "DIGITAL EVIDENCE & CHAIN OF CUSTODY RECORD",
-        "standards": "ISO/IEC 27037 | ISO/IEC 27042 | RFC 3227 | NIST SP 800-61 | SWGDE 18-Q-002",
+        "standards": "ISO/IEC 27037:2012 | ISO/IEC 27042:2015 | RFC 3227 | NIST SP 800-61r3 | SWGDE 18-Q-002-1.0",
         "generated": "GENERATED (UTC)", "page": "Page {p} of {n}",
         "s_summary": "Executive summary", "s_request": "A. Request, scope and legal basis", "s_system": "B. System examined",
         "s_tool": "C. Tool and method", "s_acq": "D. Acquisition log", "s_facts": "E. Observed facts",
@@ -1486,8 +1504,20 @@ REPORT_TEXT = {
         "tool_name": "Tool", "tool_engine": "Engine file and SHA-256", "tool_rules": "Rules file and SHA-256",
         "tool_python": "Python / ReportLab", "tool_validated": "Validation status",
         "tool_validated_text": "Educational tool with automated tests and published detection corpus; not independently "
-                               "validated (ISO/IEC 27041, SWGDE 18-Q-001). Results must be confirmed by a validated method before use in proceedings.",
-        "m_commands": "Commands executed on the live system (in this order, RFC 3227)",
+                               "validated (ISO/IEC 27041:2015; SWGDE 18-Q-001-2.1). Results must be confirmed by a validated method before use in proceedings.",
+        "m_commands": "Commands executed on the live system (in this order, RFC 3227 Section 2.1)",
+        "m_method": "Method and the provisions it follows",
+        "m_method_cols": ["Step", "Provisions (see section L)"],
+        "i_provisions": "Legal, control and framework provisions related to this detection",
+        "i_provisions_note": "These provisions describe what the detection supports. Whether a notification duty applies depends on "
+                             "an assessment this report does not make: a significant incident ({sig}) and, for personal data, "
+                             "a risk to the people concerned ({gdpr}). Each deadline runs from the moment its provision states.",
+        "i_provisions_gdpr_doc": "When personal data are involved, this report can support the breach record required by {ref}.",
+        "privacy_refs": "Provisions: {refs}.",
+        "s_refs": "L. References",
+        "refs_cols": ["Provision", "Document, edition and source"],
+        "refs_note": "Each provision was checked against the official text or the standard's published table of contents on {date}. "
+                     "Standards are cited by clause; their text is not reproduced.",
         "m_impact": "Impact of live acquisition",
         "m_impact_text": "The commands above ran on the running system: they briefly appear in its process list and may leave "
                          "entries in its logs. Nothing was written outside the case folder. Live state changes constantly, so "
@@ -1875,9 +1905,46 @@ def build_report_model(action, alert_data, cfg, ev):
                         (t["k_nature"], t["disclaimer_short"])],
         "integrity": report_integrity_steps(report_path, lang),
         "vault": report_vault_status(cfg, lang),
+        **report_references(alert_data, cfg, t),
         "examiner": examiner, "role": cfg.get("report_examiner_role") or t["def_role"],
         "t": t,
     }
+
+
+def report_references(alert_data, cfg, t):
+    """Method -> provisions, the provisions related to the detection (with national ones for the configured
+    jurisdiction), and the annex rows of every provision the report cites."""
+    juris = jurisdiction(cfg)
+    table = load_references()
+    ids = alert_data.get("refs")
+    if not ids:
+        rule = next((r for r in load_sigma_rules("linux") + load_sigma_rules("windows") if r.get("id") == alert_data.get("id")), {})
+        ids = rule.get("refs") or []
+    provisions = related_provisions(ids, juris, table)
+    method = [(step, ", ".join(ref_label(r, table) for r in refs)) for step, refs in METHOD_REFS]
+    used = [p[3] for p in provisions]
+    notes = []
+    if any(r.startswith("NIS2-23") for r in ids) or any(r.startswith("GDPR-33") for r in ids):
+        used.append("NIS2-23-3")
+        notes.append(t["i_provisions_note"].format(sig=ref_label("NIS2-23-3", table), gdpr=ref_label("GDPR-33-1", table)))
+    if "GDPR-33-1" in ids:
+        used.append("GDPR-33-5")
+        notes.append(t["i_provisions_gdpr_doc"].format(ref=ref_label("GDPR-33-5", table)))
+    used += [r for _, refs in METHOD_REFS for r in refs] + list(PRIVACY_REFS)
+    seen, ordered = set(), []
+    for r in used:
+        if r not in seen and r in table["refs"]:
+            seen.add(r)
+            ordered.append(r)
+    order = list(table["refs"])
+    ordered.sort(key=lambda r: (list(table["docs"]).index(table["refs"][r]["doc"]), order.index(r)))
+    return {"jurisdiction": juris,
+            "method": method,
+            "provisions": [(label, title + (f" — {note}" if note else "")) for label, title, note, _ in provisions],
+            "provision_notes": notes,
+            "privacy_refs": t["privacy_refs"].format(refs="; ".join(ref_label(r, table) for r in PRIVACY_REFS)),
+            "references": reference_rows(ordered, table),
+            "references_note": t["refs_note"].format(date=table.get("verified", "?"))}
 
 
 def render_report_text(model, path):
@@ -1890,14 +1957,20 @@ def render_report_text(model, path):
     rows(t["k_rule"], model["alert"])
     rows(t["s_system"], model["system"])
     rows(t["s_tool"], model["tool"])
+    rows(t["m_method"], model["method"])
     out += [t["m_commands"], model["commands"], t["m_impact_text"], ""]
     out += [t["s_acq"]] + ["\t".join(str(r[k]) for k in ("utc", "file", "bytes", "sha256", "command")) for r in model["acquisition"]] + [""]
     out += [t["s_facts"], t["f_logline"], model["logline"]] + [f"{a}\n{b}" for a, b in model["facts"]] + [""]
     out += [t["s_interp"], model["interpretation"]] + [f"- {a}" for a in model["alternatives"]] + [f"- {x}" for x in model["limits"]] + [""]
+    if model["provisions"]:
+        rows(t["i_provisions"], model["provisions"])
+        out += model["provision_notes"] + [""]
     out += [t["s_timeline"]] + [f"  {a}  {b}" for a, b in model["timeline"]] + [""]
     out += [t["s_custody"]] + ["  " + " | ".join(r) for r in model["custody"]] + [model["disposition"], ""]
     out += [t["s_integrity"], model["integrity"], "", t["s_sign"], t["declaration"], "",
-            t["s_disclaimer"], t["disclaimer"], t["mitre_notice"], "", "(Install python3-reportlab for the PDF version.)"]
+            t["s_disclaimer"], t["disclaimer"], t["mitre_notice"], "", t["privacy"], model["privacy_refs"], "",
+            t["s_refs"], model["references_note"]] + [f"  {a}" + (f"\n    {b.replace(chr(10), chr(10) + '    ')}" if b else "") for a, b in model["references"]] + [
+            "", "(Install python3-reportlab for the PDF version.)"]
     _write_private(path, "\n".join(out) + "\n")
     return path
 
@@ -2065,6 +2138,7 @@ def render_report_pdf(model, pdf_path):
     story += section(t["s_request"], kv(model["request"]))
     story += section(t["s_system"], kv(model["system"]))
     story += section(t["s_tool"], kv(model["tool"]),
+                     labelled(t["m_method"], table(t["m_method_cols"], model["method"], [210, W - 210])),
                      labelled(t["m_commands"], code(model["commands"])),
                      KeepTogether([h2(t["m_impact"]), para(t["m_impact_text"], st_body)]),
                      KeepTogether([h2(t["m_deviations"]), para(t["m_deviations_none"], st_body)]))
@@ -2083,6 +2157,8 @@ def render_report_pdf(model, pdf_path):
     if model["recommended"]:
         interp += [h2(t["i_recommended"])] + bullets(model["recommended"])
     interp += [h2(t["i_limits"])] + bullets(model["limits"])
+    if model["provisions"]:
+        interp += [h2(t["i_provisions"]), kv(model["provisions"])] + [para(n, st_note) for n in model["provision_notes"]]
     story += section(t["s_interp"], *interp)
     story += section(t["s_timeline"], table(["UTC", t["evt"]], model["timeline"], [120, W - 120], mono=(0,)))
     disp = Table([[para(k, st_tdb), para(v, st_mono)] for k, v in model["disposition_rows"]] + [[para(t["c_final"], st_tdb), Spacer(1, 30)]],
@@ -2091,7 +2167,7 @@ def render_report_pdf(model, pdf_path):
     story += section(t["s_custody"], table(t["c_cols"], model["custody"], [112, 90, 60, 60, 82, W - 404], mono=(0,), blank_rows=4),
                      labelled(t["c_disposition"], disp))
     story += section(t["s_integrity"], code(model["integrity"]))
-    story += section(t["s_gloss"], kv(t["gloss"]), Spacer(1, 6), para(t["privacy"], st_body),
+    story += section(t["s_gloss"], kv(t["gloss"]), Spacer(1, 6), para(t["privacy"], st_body), para(model["privacy_refs"], st_note),
                      KeepTogether([h2(t["s_disclaimer"]), para(t["disclaimer"], st_body), para(t["mitre_notice"], st_note)]))
     who = [t["sig_examiner"], t["sig_reviewer"], t["sig_authoriser"]]
     col = (W - 80) / 3
@@ -2099,9 +2175,11 @@ def render_report_pdf(model, pdf_path):
     filled = {0: model["examiner"], 1: model["role"]}
     for i, lbl in enumerate(t["sig_rows"]):
         sig_data.append([para(lbl, st_tdb), para(filled.get(i, ""), st_td), "", ""])
-    sig = Table(sig_data, colWidths=[80, col, col, col], rowHeights=[None, 22, 22, 40, 22])
+    sig = Table(sig_data, colWidths=[80, col, col, col], rowHeights=[None, 22, None, 40, 22])
     sig.setStyle(TableStyle([("BACKGROUND", (1, 0), (-1, 0), ink), ("BACKGROUND", (0, 1), (0, -1), lbl_bg)] + grid))
     story += section(t["s_sign"], KeepTogether([para(t["declaration"], st_body), Spacer(1, 4), sig]))
+    story += section(t["s_refs"], para(model["references_note"], st_note), Spacer(1, 4),
+                     table(t["refs_cols"], model["references"], [W * 0.52, W * 0.48]))
 
     os.makedirs(os.path.dirname(pdf_path), mode=0o700, exist_ok=True)
     doc = SimpleDocTemplate(pdf_path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=46, bottomMargin=58,
@@ -2248,6 +2326,7 @@ UI = {
         "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
         "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
         "l_note": "Teaching notes: not part of the evidence.",
+        "l_provisions": "RELATED PROVISIONS (what this detection supports; not a statement of compliance):",
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
         "close": "Exit", "block": "Block {ip} (UFW)", "caution": "Review before running.",
         "s1": "STEP 1 (Who is logged in):", "s2": "STEP 2 (Recent logins):",
@@ -2952,6 +3031,66 @@ def write_activity_layer(cfg, path, hours=24, activity=None, now=None, data=None
     return True, t["layer"].format(path=path)
 
 
+_REF_CACHE = {}
+
+
+def load_references(paths=None):
+    """The verified reference table (rules/references.json): documents, editions, provisions and titles."""
+    for p in paths or REFERENCE_PATHS:
+        if p in _REF_CACHE:
+            return _REF_CACHE[p]
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                _REF_CACHE[p] = json.load(f)
+                return _REF_CACHE[p]
+        except (OSError, ValueError):
+            continue
+    return {"docs": {}, "refs": {}}
+
+
+def jurisdiction(cfg):
+    j = str((cfg or {}).get("jurisdiction", "EU")).upper()
+    return j if j in JURISDICTIONS else "EU"
+
+
+def ref_label(rid, table=None):
+    table = table or load_references()
+    ref = table["refs"].get(rid)
+    if not ref:
+        return rid
+    return f"{table['docs'][ref['doc']]['short']} {ref['provision']}".replace(" —", "")
+
+
+def related_provisions(ids, juris="EU", table=None):
+    """[(label, title, note, rid)] for reference ids; with a national jurisdiction, each EU provision is followed by the
+    national provision that transposes or implements it (e.g. PT: RJC Art. 42(1) after NIS2 Art. 23(4)(a))."""
+    table = table or load_references()
+    out, seen = [], set()
+    for rid in ids or []:
+        for r in [rid] + (table["refs"].get(rid, {}).get("national", {}).get(juris, []) if juris != "EU" else []):
+            if r in seen or r not in table["refs"]:
+                continue
+            seen.add(r)
+            ref = table["refs"][r]
+            out.append((ref_label(r, table), ref["title"], ref.get("note", ""), r))
+    return out
+
+
+def reference_rows(ids, table=None):
+    """Annex rows: (provision, document and edition, source URL) for every id, grouped by document."""
+    table = table or load_references()
+    rows, last = [], None
+    for r in ids:
+        ref = table["refs"].get(r)
+        if not ref:
+            continue
+        doc = table["docs"][ref["doc"]]
+        same = ref["doc"] == last
+        rows.append((f"{ref_label(r, table)} — {ref['title']}", "" if same else f"{doc['name']} — {doc['edition']}\n{doc['url']}"))
+        last = ref["doc"]
+    return rows
+
+
 def load_learn(paths=None):
     """Teaching cards per rule (rules/learn/linux.json): what, why, attacker, investigation steps, lab, references."""
     for p in paths or LEARN_PATHS:
@@ -2963,7 +3102,7 @@ def load_learn(paths=None):
     return {}
 
 
-def explain_rule(rid, lang="EN", learn=None, rules=None):
+def explain_rule(rid, lang="EN", learn=None, rules=None, juris="EU"):
     """Plain-text teaching card for one rule, in the console's step format. Never part of the evidence."""
     lang = "EN"
     t = UI[lang]
@@ -2986,6 +3125,9 @@ def explain_rule(rid, lang="EN", learn=None, rules=None):
         if lab.get("cleanup"):
             out += ["  " + t["l_undo"], "  $ " + lab["cleanup"]]
         out.append("")
+    provisions = related_provisions(rule.get("refs"), juris)
+    if provisions:
+        out += [t["l_provisions"]] + [f"  {label} — {title}" + (f" ({note})" if note else "") for label, title, note, _ in provisions] + [""]
     if card.get("refs"):
         out += [t["l_refs"]] + ["  " + r for r in card["refs"]] + [""]
     out.append(t["l_note"] + " " + "MIT License | Educational & lab use only (no warranties).")
@@ -3599,7 +3741,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         sel = det.selection()
         if sel:
             r = state["rows"][sel[0]]
-            show(explain_rule(r.get("rule_id", ""), lang))
+            show(explain_rule(r.get("rule_id", ""), lang, juris=jurisdiction(cfg)))
 
     def open_triage(_e=None):
         sel = det.selection()
@@ -3612,7 +3754,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         except OSError:
             queued = None
         if not queued:
-            show(t["notq"] + "\n\n" + explain_rule(r.get("rule_id", ""), lang))
+            show(t["notq"] + "\n\n" + explain_rule(r.get("rule_id", ""), lang, juris=jurisdiction(cfg)))
             return
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "--triage-digest", digest])
 
@@ -3781,13 +3923,13 @@ def launch_triage_gui(alert_data, cfg=None):
     src = ", ".join(iocs["ips"]) or f"{host} (local)"
     tgt = ", ".join(iocs["users"]) or "-"
     actor = ", ".join(iocs["actors"]) or "-"
-    card(tabs[0], (f"INCIDENT TRIAGE (NIST SP 800-61)\nRule: {alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}\n"
+    card(tabs[0], (f"INCIDENT TRIAGE (NIST SP 800-61r3)\nRule: {alert_data.get('id', 'manual')} — {alert_data.get('title', 'Security event')}\n"
                    f"Detected: {alert_data.get('timestamp', utc_stamp())} | Host: {host} | Analyst: {analyst}\n"
                    f"Score: {cvss_v}/10 [{sev}] (rule-assigned, CVSS scale) | SLA: {alert_data.get('sla', 'n/a')}\n"
                    f"MITRE ATT&CK: {alert_data.get('tactic', 'n/a')} | {alert_data.get('mitre', 'n/a')}\n"
                    f"Weakness: {alert_data.get('cwe') or alert_data.get('cve', 'n/a')}\n"
                    f"Source: {src} | Acting user: {actor} -> Target account: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
-                   f"Compliance reference: {alert_data.get('compliance', 'n/a')}"
+                   f"Related provisions: {alert_data.get('compliance', 'n/a')}"
                    + (f"\nKnown false positives: {known_false_positives(alert_data)}" if known_false_positives(alert_data) else "")
                    + (f"\nAnalyst note: {alert_data['note']}" if alert_data.get("note") else "")), mono=True)
     code_step(tabs[0], t["s1"], "who -a")
@@ -3801,7 +3943,7 @@ def launch_triage_gui(alert_data, cfg=None):
     tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", 8), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
 
     case_var = f'CASE="$HOME/Desktop/evidence/{case_hint}"'
-    card(tabs[1], f"RFC 3227 — {t['vol_obj']}")
+    card(tabs[1], f"RFC 3227 Section 2.1 — {t['vol_obj']}")
     code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
                                 'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
                                 'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
@@ -3815,7 +3957,7 @@ def launch_triage_gui(alert_data, cfg=None):
                                 '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/ACQUISITION.sha256)   # copies match\n'
                                 'strings "$CASE/02_WORKING_COPY/ram_memory.<PID>" | grep -E "https?://|([0-9]{1,3}\\.){3}[0-9]{1,3}"')
 
-    card(tabs[2], f"ISO/IEC 27037 — {t['cus_obj']}")
+    card(tabs[2], f"ISO/IEC 27037:2012 6.1 — {t['cus_obj']}")
     code_step(tabs[2], t["c1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"')
     code_step(tabs[2], t["c2"], '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* > CHAIN-OF-CUSTODY.sha256)\ndate -u > "$CASE/SEALED-AT-UTC.txt"')
     code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
@@ -3838,6 +3980,11 @@ def launch_triage_gui(alert_data, cfg=None):
             lab = lcard["lab"]
             code_step(tabs[3], t["l_lab"] + "  (" + t["l_expect"].format(rid=lab["expect"]) + ")",
                       lab["cmd"] + (f"\n# {t['l_undo']}\n{lab['cleanup']}" if lab.get("cleanup") else ""))
+        rule_refs = alert_data.get("refs") or next((r.get("refs") for r in load_sigma_rules("linux")
+                                                    if r.get("id") == alert_data.get("id")), [])
+        provisions = related_provisions(rule_refs, jurisdiction(cfg))
+        if provisions:
+            card(tabs[3], t["l_provisions"] + "\n" + "\n".join(f"• {label} — {title}" for label, title, _, _ in provisions))
         card(tabs[3], t["l_refs"] + ": " + "  ".join(lcard.get("refs", [])) + f"\n{t['l_note']}")
     else:
         card(tabs[3], t["l_none"])
@@ -3990,7 +4137,7 @@ DEMO_ALERT = {
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N", "tactic": "TA0006 Credential Access",
     "mitre": "T1110.001 Password Guessing", "title": "SSH brute force (demo)", "logsource": "/var/log/auth.log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.8.5 | NIST CSF 2.0 DE.CM-09", "refs": ["NIS2-21-2-i", "ISO27001-A.8.5", "CSF-DE.CM-09"],
     "details": "5 events within 60s (group: 185.220.101.42). Last: Failed password for invalid user admin from 185.220.101.42 port 54122 ssh2",
 }
 
@@ -4095,7 +4242,7 @@ def main(argv=None):
             return 0 if ok else 1
         return 0
     if a.explain:
-        print(explain_rule(a.explain.strip()))
+        print(explain_rule(a.explain.strip(), juris=jurisdiction(cfg)))
         return 0
     if a.scan:
         code, text = run_scan(cfg, a.scan)

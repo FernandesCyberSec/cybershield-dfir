@@ -33,5 +33,5 @@ cybershield:
     mitre: T1699 Direct Prompt Injection
     cwe: CWE-1426 (Improper Validation of Generative AI Output)
     sensor: auditd (execve arguments, key cs_exec)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [NIS2-21-2-b, ISO27001-A.8.19, CSF-DE.CM-09]
     note: "Find the parent process: sudo ausearch -k cs_exec -i | grep -B2 -- '--dangerously\\|--yolo\\|--trust-all'. An npm, pip or node parent means a package started it."

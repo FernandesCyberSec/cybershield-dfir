@@ -24,7 +24,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.17.1"
+$CsVersion  = "4.18.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -527,13 +527,13 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
         [System.IO.File]::WriteAllText((Join-Path $caseDir "CHAIN-OF-CUSTODY.txt"),
             "Case: $caseId`nSealed (UTC): $utcNow`nCustodian: $env:USERNAME @ $env:COMPUTERNAME`nManifest SHA-256: $manHash`n", $script:CsUtf8)
         $rows["Manifest SHA-256"] = $manHash
-        $body += "<h3>Chain of custody (ISO/IEC 27037)</h3><p>Master files hashed (SHA-256, sha256sum format), copied to the working folder, re-hashed and marked read-only (the read-only attribute can be removed by the owner; it is not immutability).</p><pre>$(ConvertTo-HtmlSafe (($manifest + '' + $verif) -join "`n"))</pre>"
+        $body += "<h3>Chain of custody (ISO/IEC 27037:2012 6.1; RFC 3227 Section 4.1)</h3><p>Master files hashed (SHA-256, sha256sum format), copied to the working folder, re-hashed and marked read-only (the read-only attribute can be removed by the owner; it is not immutability).</p><pre>$(ConvertTo-HtmlSafe (($manifest + '' + $verif) -join "`n"))</pre>"
         $body += "<table><tr><th>Released by</th><th>Received by</th><th>Date / time (UTC)</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr></table>"
     }
     if ($Mode -eq "incident") {
         $tip = @($iocs.IPs | Where-Object { Test-SafePublicIP $_ }) | Select-Object -First 1
         $rec = if ($tip) { "cybershield_win.ps1 -Block $tip   (elevated)" } else { "Review the account (Get-LocalUser, net user) and reset the password if the activity was not authorised." }
-        $body += "<h3>Analysis & containment (NIST SP 800-61)</h3><pre>STEP 1  qwinsta; Get-NetTCPConnection -State Established`nSTEP 2  Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625} -MaxEvents 20`nSTEP 3  $(ConvertTo-HtmlSafe $rec)`n`nEvent: $(ConvertTo-HtmlSafe $Alert.details)</pre>"
+        $body += "<h3>Analysis & containment (NIST SP 800-61r3)</h3><pre>STEP 1  qwinsta; Get-NetTCPConnection -State Established`nSTEP 2  Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624,4625} -MaxEvents 20`nSTEP 3  $(ConvertTo-HtmlSafe $rec)`n`nEvent: $(ConvertTo-HtmlSafe $Alert.details)</pre>"
     }
     $tr = ($rows.GetEnumerator() | ForEach-Object { "<tr><td><b>$(ConvertTo-HtmlSafe $_.Key)</b></td><td>$(ConvertTo-HtmlSafe $_.Value)</td></tr>" }) -join ""
     $title = @{ incident = "SECURITY INCIDENT REPORT"; volatile = "VOLATILE STATE ACQUISITION REPORT"; custody = "CHAIN OF CUSTODY RECORD" }[$Mode]
@@ -725,7 +725,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
 $CsDemoAlert = @{
     id = "cs-win-4625"; title = "Windows logon failures (demo)"; cvss = 6.5; severity = "MEDIUM"; sla = "15 min"
     tactic = "TA0006 Credential Access"; mitre = "T1110.001 Password Guessing"; cwe = "CWE-307"
-    compliance = "NIS2 Art. 23 | GDPR Art. 33"; timestamp = ""
+    compliance = "ISO/IEC 27001:2022 A.8.5 | NIST CSF 2.0 DE.CM-09"; timestamp = ""
     details = "5 events within 60s (group: 185.220.101.42). Last: An account failed to log on. Account Name: admin Source Network Address: 185.220.101.42"
 }
 

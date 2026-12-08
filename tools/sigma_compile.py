@@ -49,11 +49,11 @@ GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName
             "ses": "session",                                          # auditd login session
             "PATH": "path", "profile": "profile"}                      # OpenSnitch program, AppArmor profile
 DISTINCT = {"exe": "exe"}                                     # value_count correlations: distinct auditd executables
-METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown",
+METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "references", "group_by", "suppress_sec", "note", "skip_during_shutdown",
             "path_exclude"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "note", "skip_during_shutdown", "path_exclude", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
+             "sensor", "compliance", "refs", "note", "skip_during_shutdown", "path_exclude", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
 
 
 class CompileError(Exception):
@@ -239,6 +239,7 @@ def compile_rules(sigma_dir=SIGMA_DIR):
             base["falsepositives"] = [str(f) for f in doc["falsepositives"]]
         base.update({k: meta[k] for k in METADATA if k in meta})
         base["tags"] = sorted(set(base.get("tags", [])) | set(doc.get("tags", [])))
+    attach_references(rules)
     out = []
     for rid in sorted(rules):
         r = rules[rid]
@@ -246,6 +247,39 @@ def compile_rules(sigma_dir=SIGMA_DIR):
             raise CompileError(f"{rid}: missing cybershield.cvss (on the rule or its correlation)")
         out.append({k: r[k] for k in KEY_ORDER if k in r and r[k] not in (None, [], "")})
     return out
+
+
+REFERENCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rules", "references.json")
+
+
+def ref_label(rid, table):
+    """'NIS2 Art. 23(4)(a)', 'ISO/IEC 27001:2022 A.8.15', 'NIST CSF 2.0 DE.CM-09' from the reference table."""
+    ref = table["refs"][rid]
+    return f"{table['docs'][ref['doc']]['short']} {ref['provision']}".replace(" —", "")
+
+
+def compliance_line(ids, table):
+    """One line, provisions of the same document grouped: 'NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.5.18, A.8.2'."""
+    groups = {}
+    for i in ids:
+        ref = table["refs"][i]
+        groups.setdefault(table["docs"][ref["doc"]]["short"], []).append(ref["provision"])
+    return " | ".join(f"{doc} {', '.join(p)}" for doc, p in groups.items())
+
+
+def attach_references(rules, path=REFERENCES):
+    """cybershield.references (ids of rules/references.json) -> 'refs' and the printed 'compliance' line."""
+    with open(path, encoding="utf-8") as f:
+        table = json.load(f)
+    for r in rules.values():
+        ids = r.pop("references", None)
+        if not ids:
+            raise CompileError(f"{r['id']}: missing cybershield.references (ids from rules/references.json)")
+        unknown = [i for i in ids if i not in table["refs"]]
+        if unknown:
+            raise CompileError(f"{r['id']}: unknown reference id(s) {unknown}")
+        r["refs"] = list(ids)
+        r["compliance"] = compliance_line(ids, table)
 
 
 def render(rules):

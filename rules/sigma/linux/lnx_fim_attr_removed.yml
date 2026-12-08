@@ -32,5 +32,5 @@ cybershield:
     mitre: "T1222.002 File and Directory Permissions Modification: Linux and Mac Permissions"
     cwe: CWE-732 (Incorrect Permission Assignment for Critical Resource)
     sensor: CyberShield file integrity monitor (file attributes)
-    compliance: ISO/IEC 27001 A.8.9 (Configuration management) | NIS2 Art. 21
+    references: [NIS2-21-2-b, ISO27001-A.8.9, CSF-DE.CM-09]
     note: "Check who did it: sudo ausearch -x chattr -i --start today. Put it back with sudo chattr +i PATH if it was not you."

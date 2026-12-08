@@ -30,5 +30,5 @@ cybershield:
     mitre: "T1222.002 File and Directory Permissions Modification: Linux and Mac Permissions"
     cwe: CWE-732 (Incorrect Permission Assignment for Critical Resource)
     sensor: CyberShield file integrity monitor (file attributes)
-    compliance: ISO/IEC 27001 A.8.9 (Configuration management)
+    references: [ISO27001-A.8.9, ISO27001-A.8.7, CSF-DE.CM-09]
     note: "A file in /tmp or ~/.ssh that cannot be deleted even by root is a classic persistence trick. Check it with: lsattr PATH; sudo ausearch -x chattr -i"

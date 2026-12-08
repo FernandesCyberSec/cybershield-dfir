@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.18.0] - 2026-12-08
+### Added
+- **Verified reference table** `rules/references.json`: 74 provisions (NIS2, GDPR, ISO/IEC 27001:2022 Annex A, NIST CSF 2.0, NIST SP 800-61r3, ISO/IEC 27037:2012, 27041:2015, 27042:2015, RFC 3227, SWGDE, ACPO, and the Portuguese Decree-Law No. 125/2025 and Law No. 58/2019), each with document, edition, provision, title and source, checked on 2026-12-08 against the official texts or the standards' published tables of contents.
+- Rules cite provision ids (`cybershield.references`); the compiler builds the printed line (e.g. `NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09`) and rejects unknown ids.
+- `--explain` lists the related provisions with their titles; reports map each method step to its provisions (C), list the provisions related to the detection and when notification duties apply (F), and end with **L. References**.
+- `--jurisdiction EU|PT` (installer, kept across reinstalls): PT adds the Portuguese provisions after the EU ones (RJC Art. 27(1), 40(1), 42(1), 42(3), 44(1); Law 58/2019 Art. 3).
+
+### Changed
+- Citations are pinpoint and dated: `NIST SP 800-61` is now `NIST SP 800-61r3` (Rev. 2 was superseded in April 2025), ISO standards carry their edition, SWGDE documents their version (18-Q-002-1.0, 18-Q-001-2.1).
+- Rule mappings reviewed: GDPR Art. 33(1) is cited only where a detection can indicate unauthorised access to data (e.g. root-UID account, decoy credentials read, IDS priority 1), no longer on routine sudo or account events; NIS2 Art. 23(4)(a) only on likely-incident detections, Art. 21(2) points on the others.
+
 ## [4.17.1] - 2026-12-08
 ### Fixed
 - `cs-lin-019` still fired twice on every boot (seen on two real boots with v4.17.0), both from the `dmesg` rotation:

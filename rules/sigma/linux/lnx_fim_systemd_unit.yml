@@ -37,5 +37,5 @@ cybershield:
     mitre: 'T1543.002 Create or Modify System Process: Systemd Service'
     cwe: CWE-284 (Improper Access Control)
     sensor: CyberShield FIM (systemd)
-    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    references: [NIS2-21-2-b, ISO27001-A.8.9, ISO27001-A.8.16, CSF-DE.CM-09]
     note: "Check ExecStart= of the unit: a binary outside /usr or a shell one-liner is persistence."

@@ -30,5 +30,5 @@ cybershield:
     mitre: T1595 Active Scanning
     cwe: CWE-284 (Improper Access Control)
     sensor: Suricata IDS/IPS
-    compliance: ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [NIS2-21-2-b, ISO27001-A.8.16, CSF-DE.CM-01]
     note: Read the Classification field before acting; Priority 2 is a signature class, not a confirmed attack.

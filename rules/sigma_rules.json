@@ -21,7 +21,12 @@
     "mitre": "T1548.003 Sudo and Sudo Caching",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (PAM/sudo)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Routine administration and desktop maintenance tasks (e.g. mint-refresh-cache)"
     ],
@@ -59,7 +64,12 @@
     "mitre": "T1078.003 Valid Accounts: Local Accounts",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (PAM/su)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Administrators switching user on purpose"
     ],
@@ -93,7 +103,12 @@
     "mitre": "T1110.001 Password Guessing",
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Linux auth log (PAM/sshd)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.8.5 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.8.5",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Misconfigured automation retrying with a wrong password"
     ],
@@ -122,7 +137,13 @@
     "mitre": "T1190 Exploit Public-Facing Application",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Suricata IDS/IPS",
-    "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | ISO/IEC 27001:2022 A.5.25 | NIST CSF 2.0 DE.CM-01",
+    "refs": [
+      "NIS2-23-4-a",
+      "GDPR-33-1",
+      "ISO27001-A.5.25",
+      "CSF-DE.CM-01"
+    ],
     "falsepositives": [
       "Noisy or informational signatures (tune with suppress lists in Suricata)"
     ],
@@ -153,7 +174,12 @@
     "mitre": "T1136.001 Create Account: Local Account",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Linux auth log (shadow-utils useradd)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.5.18 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.5.18",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Administrators creating accounts; package installation creating service accounts"
     ],
@@ -188,7 +214,14 @@
     "mitre": "T1136.001 Create Account: Local Account",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (shadow-utils useradd)",
-    "compliance": "NIS2 Art. 23 (24h Early Warning) | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "compliance": "NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | ISO/IEC 27001:2022 A.5.18, A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "GDPR-33-1",
+      "ISO27001-A.5.18",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Very unlikely; there is almost never a reason to create a second account in group 0"
     ],
@@ -237,7 +270,12 @@
     "mitre": "T1548.003 Sudo and Sudo Caching",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Linux auth log (sudo)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.2",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Administrators editing sudoers on purpose (prefer visudo and change management)"
     ],
@@ -289,7 +327,12 @@
     "mitre": "T1078.003 Valid Accounts: Local Accounts",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Linux auth log (shadow-utils chsh/usermod)",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.5.18 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.5.18",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Rare administrative fixes to service accounts"
     ],
@@ -317,7 +360,12 @@
     "mitre": "T1595 Active Scanning",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Suricata IDS/IPS",
-    "compliance": "ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-01",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-01"
+    ],
     "note": "Read the Classification field before acting; Priority 2 is a signature class, not a confirmed attack.",
     "falsepositives": [
       "Port scans by the network's own monitoring tools",
@@ -347,7 +395,11 @@
     "mitre": "-",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Suricata IDS/IPS",
-    "compliance": "ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-01",
+    "refs": [
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-01"
+    ],
     "note": "Read the Classification field before acting; Priority 3 is a signature class, not a confirmed attack.",
     "falsepositives": [
       "Packet loss, Wi-Fi or VPN drops (excessive retransmissions)",
@@ -379,7 +431,12 @@
     "mitre": "T1110.001 Password Guessing",
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Linux auth log (PAM)",
-    "compliance": "ISO/IEC 27001 A.8.5 (Secure authentication) | A.8.15 (Logging)",
+    "compliance": "ISO/IEC 27001:2022 A.8.5, A.8.15 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.5",
+      "ISO27001-A.8.15",
+      "CSF-DE.CM-09"
+    ],
     "note": "Shown so the owner sees every attempt on this machine. Check who was at the keyboard; a failure on an account nobody uses is not a typo.",
     "falsepositives": [
       "The user mistyping their own password (one failure on its own is usually a typo)",
@@ -421,7 +478,13 @@
     "mitre": "T1110.001 Password Guessing",
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Linux auth log (PAM)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.5.24 | A.8.5",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.5, A.5.25 | NIST CSF 2.0 DE.AE-03",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.5",
+      "ISO27001-A.5.25",
+      "CSF-DE.AE-03"
+    ],
     "note": "Lock the session, confirm who was at the machine and change the password if the attempts were not yours.",
     "falsepositives": [
       "The owner forgetting a recently changed password"
@@ -462,7 +525,13 @@
     "mitre": "T1098.004 Account Manipulation: SSH Authorized Keys",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "CyberShield FIM (authorized_keys)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.5.18, A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.5.18",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "Compare the new key with the ones the account owner uses; an unknown key is a backdoor: remove it and rotate credentials.",
     "falsepositives": [
       "The user adding their own key (ssh-copy-id)",
@@ -503,7 +572,13 @@
     "mitre": "T1053.003 Scheduled Task/Job: Cron",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "CyberShield FIM (cron)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.9, A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.9",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "Read the new entry: a download-and-execute command or a script in /tmp is persistence.",
     "falsepositives": [
       "A user editing their own crontab (crontab -e)",
@@ -545,7 +620,13 @@
     "mitre": "T1543.002 Create or Modify System Process: Systemd Service",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "CyberShield FIM (systemd)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.9, A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.9",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "Check ExecStart= of the unit: a binary outside /usr or a shell one-liner is persistence.",
     "falsepositives": [
       "An administrator enabling a service (systemctl enable)",
@@ -583,7 +664,12 @@
     "mitre": "T1574.006 Hijack Execution Flow: Dynamic Linker Hijacking",
     "cwe": "CWE-427 (Uncontrolled Search Path Element)",
     "sensor": "CyberShield FIM (ld.so.preload)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.7 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.7",
+      "CSF-DE.CM-09"
+    ],
     "note": "Treat as a rootkit until proven otherwise: acquire volatile state before touching the system.",
     "falsepositives": [
       "{'Rare': 'some debugging or security products'}"
@@ -632,7 +718,13 @@
     "mitre": "T1098 Account Manipulation",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "auditd (key cs_identity)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.5.18, A.8.15 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.5.18",
+      "ISO27001-A.8.15",
+      "CSF-DE.CM-09"
+    ],
     "note": "Diff the file with its backup (/etc/passwd-, /etc/shadow-) to see exactly what changed.",
     "falsepositives": [
       "An administrator using vipw/vigr or an editor on purpose"
@@ -670,7 +762,12 @@
     "mitre": "T1685.004 Disable or Modify Tools: Disable or Modify Linux Audit System Log",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "auditd (SERVICE_STOP / DAEMON_END)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.15",
+      "CSF-PR.PS-04"
+    ],
     "note": "Check that the service is running again and look for gaps in the logs around this time.",
     "skip_during_shutdown": true,
     "falsepositives": [
@@ -719,7 +816,12 @@
     "mitre": "T1685.006 Disable or Modify Tools: Clear Linux or Mac System Logs",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "auditd (key cs_logwipe)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.15",
+      "CSF-PR.PS-04"
+    ],
     "note": "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log.",
     "path_exclude": [
       "^/var/log/dmesg(\\.[0-9]+)?(\\.gz|\\.new)?$"
@@ -762,7 +864,12 @@
     "mitre": "T1070.003 Indicator Removal: Clear Command History",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "CyberShield FIM (shell history)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.15",
+      "CSF-DE.CM-09"
+    ],
     "note": "Look at what else happened in that session (auth.log, last, process list) around that time.",
     "falsepositives": [
       "The user clearing their own history on purpose",
@@ -799,7 +906,12 @@
     "mitre": "T1685.004 Disable or Modify Tools: Disable or Modify Linux Audit System Log",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "auditd (CONFIG_CHANGE)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.15",
+      "CSF-PR.PS-04"
+    ],
     "note": "Reload CyberShield's rules (sudo augenrules --load) and find who removed them (auid).",
     "falsepositives": [
       "An administrator reloading the audit rules (augenrules --load)"
@@ -831,7 +943,12 @@
     "mitre": "-",
     "cwe": "CWE-1188 (Initialization of a Resource with an Insecure Default)",
     "sensor": "CyberShield health monitor (timedatectl)",
-    "compliance": "ISO/IEC 27001 A.8.17 (Clock synchronization) | NIS2 Art. 21",
+    "compliance": "ISO/IEC 27001:2022 A.8.17 | ISO/IEC 27037:2012 5.3.2 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "ISO27001-A.8.17",
+      "ISO27037-5.3.2",
+      "CSF-PR.PS-04"
+    ],
     "note": "Check with: timedatectl status. Reports made while the clock is unsynchronised say so in the time annex.",
     "falsepositives": [
       "No network, or an NTP server blocked by the firewall",
@@ -860,7 +977,12 @@
     "mitre": "-",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "CyberShield health monitor (CLOCK_REALTIME vs CLOCK_BOOTTIME)",
-    "compliance": "ISO/IEC 27001 A.8.17 (Clock synchronization) | ISO/IEC 27037",
+    "compliance": "ISO/IEC 27001:2022 A.8.17 | ISO/IEC 27037:2012 5.3.2 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "ISO27001-A.8.17",
+      "ISO27037-5.3.2",
+      "CSF-PR.PS-04"
+    ],
     "note": "The line gives the size of the jump; check journalctl -u systemd-timesyncd and who ran date/timedatectl.",
     "falsepositives": [
       "First NTP synchronisation after boot when the hardware clock was wrong",
@@ -895,7 +1017,13 @@
     "mitre": "T1552.001 Unsecured Credentials: Credentials In Files",
     "cwe": "CWE-522 (Insufficiently Protected Credentials)",
     "sensor": "auditd (read watch on decoy files, key cs_honeytoken)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "GDPR-33-1",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "The decoys are listed in /etc/cybershield/honeytokens.list. The comm= and exe= fields say which program read it; check what else it did with: sudo ausearch -k cs_honeytoken -i",
     "falsepositives": [
       "The owner opening the decoy file out of curiosity",
@@ -963,7 +1091,11 @@
     "mitre": "T1082 System Information Discovery",
     "cwe": "CWE-200 (Exposure of Sensitive Information to an Unauthorized Actor)",
     "sensor": "auditd (execve of login sessions, key cs_exec)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "The alert lists the programs. See every command of that session with: sudo ausearch -k cs_exec --session N -i",
     "falsepositives": [
       "System information tools that run many programs (neofetch, inxi, hardinfo)",
@@ -999,7 +1131,12 @@
     "mitre": "T1699 Direct Prompt Injection",
     "cwe": "CWE-1426 (Improper Validation of Generative AI Output)",
     "sensor": "auditd (execve arguments, key cs_exec)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.19 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.19",
+      "CSF-DE.CM-09"
+    ],
     "note": "Find the parent process: sudo ausearch -k cs_exec -i | grep -B2 -- '--dangerously\\|--yolo\\|--trust-all'. An npm, pip or node parent means a package started it.",
     "falsepositives": [
       "The owner running an AI agent in unattended mode on purpose"
@@ -1052,7 +1189,12 @@
     "mitre": "T1102 Web Service",
     "cwe": "CWE-912 (Hidden Functionality)",
     "sensor": "OpenSnitch connection events (syslog, rfc5424)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-01",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-01"
+    ],
     "note": "PATH, CMDLINE and PROCTREE in the event say which program connected and who started it. An unknown program in /tmp, ~/Downloads or ~/.cache calling an AI API is the pattern of LLM-enabled malware.",
     "falsepositives": [
       "{'AI tools you use on purpose (Claude Code, aider, an IDE plugin)': 'add their PATH to the filter'}"
@@ -1099,7 +1241,11 @@
     "mitre": "T1071.001 Application Layer Protocol: Web Protocols",
     "cwe": "CWE-506 (Embedded Malicious Code)",
     "sensor": "OpenSnitch connection events (syslog, rfc5424)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-01",
+    "refs": [
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-01"
+    ],
     "note": "Look at DSTHOST and PROCTREE: a program you did not start, retrying many destinations, deserves a forensic report.",
     "falsepositives": [
       "A blocked application that retries (update checkers, telemetry)"
@@ -1134,7 +1280,11 @@
     "mitre": "-",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "auditd (AppArmor AVC records)",
-    "compliance": "ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "operation=, name= and requested_mask= say what was refused. See them all with: sudo ausearch -m AVC -i --start today",
     "falsepositives": [
       "Profiles that are a little too strict after an application update"
@@ -1164,7 +1314,12 @@
     "mitre": "T1611 Escape to Host",
     "cwe": "CWE-693 (Protection Mechanism Failure)",
     "sensor": "auditd (SECCOMP records, Firejail and other sandboxes)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
     "note": "syscall= is the forbidden call (look it up with: ausyscall NUMBER), comm= and exe= the program. If it repeats for a browser, something in a web page may be trying to escape the sandbox.",
     "falsepositives": [
       "A program update that starts using a system call the sandbox profile forbids"
@@ -1196,7 +1351,12 @@
     "mitre": "T1222.002 File and Directory Permissions Modification: Linux and Mac Permissions",
     "cwe": "CWE-732 (Incorrect Permission Assignment for Critical Resource)",
     "sensor": "CyberShield file integrity monitor (file attributes)",
-    "compliance": "ISO/IEC 27001 A.8.9 (Configuration management) | NIS2 Art. 21",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.9 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.9",
+      "CSF-DE.CM-09"
+    ],
     "note": "Check who did it: sudo ausearch -x chattr -i --start today. Put it back with sudo chattr +i PATH if it was not you.",
     "falsepositives": [
       "The administrator removing the attribute on purpose",
@@ -1229,7 +1389,12 @@
     "mitre": "T1222.002 File and Directory Permissions Modification: Linux and Mac Permissions",
     "cwe": "CWE-732 (Incorrect Permission Assignment for Critical Resource)",
     "sensor": "CyberShield file integrity monitor (file attributes)",
-    "compliance": "ISO/IEC 27001 A.8.9 (Configuration management)",
+    "compliance": "ISO/IEC 27001:2022 A.8.9, A.8.7 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.9",
+      "ISO27001-A.8.7",
+      "CSF-DE.CM-09"
+    ],
     "note": "A file in /tmp or ~/.ssh that cannot be deleted even by root is a classic persistence trick. Check it with: lsattr PATH; sudo ausearch -x chattr -i",
     "falsepositives": [
       "The administrator protecting a file on purpose"
@@ -1262,7 +1427,12 @@
     "mitre": "T1105 Ingress Tool Transfer",
     "cwe": "CWE-798 (Use of Hard-coded Credentials)",
     "sensor": "CyberShield file integrity monitor (Downloads, content scan)",
-    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.7 (Protection against malware)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.7 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.7",
+      "CSF-DE.CM-09"
+    ],
     "note": "The alert names the provider and whether the file is executable, never the key. Do not run the file; make a forensic report and check its hash on VirusTotal.",
     "falsepositives": [
       "Your own scripts or example code from an AI SDK",
@@ -1302,7 +1472,13 @@
     "mitre": "T1546.016 Event Triggered Execution: Installer Packages",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "CyberShield FIM (apt)",
-    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16 | A.8.19",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.19, A.8.9 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.19",
+      "ISO27001-A.8.9",
+      "CSF-DE.CM-09"
+    ],
     "note": "Read the file: every Invoke line is a command root will run on the next update. The line also shows mode= and readable=: APT needs these files world-readable (644).",
     "falsepositives": [
       "The administrator adding a hook on purpose (e.g. removing chattr +i from /boot during updates)",
@@ -1346,7 +1522,13 @@
     "mitre": "T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
     "cwe": "CWE-494 (Download of Code Without Integrity Check)",
     "sensor": "CyberShield FIM (apt)",
-    "compliance": "NIS2 Art. 21(2)(d) | ISO/IEC 27001 A.8.19 | A.5.21",
+    "compliance": "NIS2 Art. 21(2)(d) | ISO/IEC 27001:2022 A.5.21, A.8.19 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-d",
+      "ISO27001-A.5.21",
+      "ISO27001-A.8.19",
+      "CSF-DE.CM-09"
+    ],
     "note": "Confirm the URL is the vendor's and compare the key fingerprint with the one on the vendor's site (gpg --show-keys FILE). readable=no on the line means the Update Manager will fail: sudo chmod 644 FILE.",
     "falsepositives": [
       "Adding a vendor's repository by hand (GitHub CLI, Docker, VS Code, Wazuh...): check that the URL and the key fingerprint are the vendor's",
@@ -1372,7 +1554,12 @@
     "mitre": "T1685.005 Disable or Modify Tools: Clear Windows Event Logs",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "Windows Security event log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.15",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.15",
+      "CSF-PR.PS-04"
+    ],
     "falsepositives": [
       "Planned log maintenance (rare; should be change-managed)"
     ],
@@ -1401,7 +1588,11 @@
     "mitre": "T1110.001 Password Guessing",
     "cwe": "CWE-307 (Improper Restriction of Excessive Authentication Attempts)",
     "sensor": "Windows Security event log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "ISO/IEC 27001:2022 A.8.5 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.5",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Services or scheduled tasks with an expired password"
     ],
@@ -1467,7 +1658,12 @@
     "mitre": "T1078 Valid Accounts",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Windows Security event log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Administrators logging on interactively"
     ],
@@ -1490,7 +1686,12 @@
     "mitre": "T1136.001 Create Account: Local Account",
     "cwe": "CWE-284 (Improper Access Control)",
     "sensor": "Windows Security event log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
+    "compliance": "NIS2 Art. 21(2)(i) | ISO/IEC 27001:2022 A.5.18 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-i",
+      "ISO27001-A.5.18",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Legitimate account provisioning by administrators"
     ],
@@ -1527,7 +1728,13 @@
     "mitre": "T1098.007 Account Manipulation: Additional Local or Domain Groups",
     "cwe": "CWE-269 (Improper Privilege Management)",
     "sensor": "Windows Security event log",
-    "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.18",
+    "compliance": "NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | ISO/IEC 27001:2022 A.8.2 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-23-4-a",
+      "GDPR-33-1",
+      "ISO27001-A.8.2",
+      "CSF-DE.CM-09"
+    ],
     "falsepositives": [
       "Planned administrator onboarding"
     ],

@@ -30,5 +30,5 @@ cybershield:
     mitre: T1110.001 Password Guessing
     cwe: CWE-307 (Improper Restriction of Excessive Authentication Attempts)
     sensor: Linux auth log (PAM)
-    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.5.24 | A.8.5
+    references: [NIS2-21-2-b, ISO27001-A.8.5, ISO27001-A.5.25, CSF-DE.AE-03]
     note: Lock the session, confirm who was at the machine and change the password if the attempts were not yours.

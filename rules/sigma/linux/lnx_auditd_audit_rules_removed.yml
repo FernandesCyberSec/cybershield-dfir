@@ -33,5 +33,5 @@ cybershield:
     mitre: 'T1685.004 Disable or Modify Tools: Disable or Modify Linux Audit System Log'
     cwe: CWE-778 (Insufficient Logging)
     sensor: auditd (CONFIG_CHANGE)
-    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    references: [NIS2-23-4-a, ISO27001-A.8.15, CSF-PR.PS-04]
     note: "Reload CyberShield's rules (sudo augenrules --load) and find who removed them (auid)."

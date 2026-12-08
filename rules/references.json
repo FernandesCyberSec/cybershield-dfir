@@ -1,0 +1,521 @@
+{
+ "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance.",
+ "verified": "2026-12-08",
+ "docs": {
+  "NIS2": {
+   "name": "Directive (EU) 2022/2555 (NIS2)",
+   "edition": "OJ L 333, 27.12.2022",
+   "url": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/eng",
+   "kind": "law",
+   "short": "NIS2"
+  },
+  "GDPR": {
+   "name": "Regulation (EU) 2016/679 (GDPR)",
+   "edition": "OJ L 119, 4.5.2016",
+   "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng",
+   "kind": "law",
+   "short": "GDPR"
+  },
+  "RJC": {
+   "name": "Cybersecurity Legal Regime (RJC), annexed to Decree-Law No. 125/2025 of 4 December (Portugal), transposing NIS2",
+   "edition": "Diário da República No. 234/2025, Series I; in force since 3 April 2026",
+   "url": "https://diariodarepublica.pt/dr/detalhe/decreto-lei/125-2025-962603401",
+   "kind": "law",
+   "jurisdiction": "PT",
+   "short": "RJC (DL 125/2025)"
+  },
+  "L58": {
+   "name": "Law No. 58/2019 of 8 August (Portugal), implementing the GDPR",
+   "edition": "Diário da República, Series I",
+   "url": "https://diariodarepublica.pt/dr/detalhe/lei/58-2019-123815982",
+   "kind": "law",
+   "jurisdiction": "PT",
+   "short": "Law 58/2019"
+  },
+  "ISO27001": {
+   "name": "ISO/IEC 27001:2022, Annex A",
+   "edition": "3rd edition, 2022-10",
+   "url": "https://www.iso.org/standard/27001",
+   "kind": "standard",
+   "short": "ISO/IEC 27001:2022"
+  },
+  "CSF": {
+   "name": "NIST Cybersecurity Framework (CSF) 2.0",
+   "edition": "NIST CSWP 29, February 2024",
+   "url": "https://doi.org/10.6028/NIST.CSWP.29",
+   "kind": "framework",
+   "short": "NIST CSF 2.0"
+  },
+  "SP80061": {
+   "name": "NIST SP 800-61r3, Incident Response Recommendations and Considerations for Cybersecurity Risk Management: A CSF 2.0 Community Profile",
+   "edition": "Revision 3, April 2025 (supersedes Rev. 2, 2012)",
+   "url": "https://doi.org/10.6028/NIST.SP.800-61r3",
+   "kind": "guidance",
+   "short": "NIST SP 800-61r3"
+  },
+  "ISO27037": {
+   "name": "ISO/IEC 27037:2012, Guidelines for identification, collection, acquisition and preservation of digital evidence",
+   "edition": "1st edition, 2012-10 (confirmed 2018)",
+   "url": "https://www.iso.org/standard/44381.html",
+   "kind": "standard",
+   "short": "ISO/IEC 27037:2012"
+  },
+  "ISO27042": {
+   "name": "ISO/IEC 27042:2015, Guidelines for the analysis and interpretation of digital evidence",
+   "edition": "1st edition, 2015-06 (confirmed 2021)",
+   "url": "https://www.iso.org/standard/44406.html",
+   "kind": "standard",
+   "short": "ISO/IEC 27042:2015"
+  },
+  "ISO27041": {
+   "name": "ISO/IEC 27041:2015, Guidance on assuring suitability and adequacy of incident investigative method",
+   "edition": "1st edition, 2015-06",
+   "url": "https://www.iso.org/standard/44405.html",
+   "kind": "standard",
+   "short": "ISO/IEC 27041:2015"
+  },
+  "RFC3227": {
+   "name": "RFC 3227 / BCP 55, Guidelines for Evidence Collection and Archiving",
+   "edition": "February 2002",
+   "url": "https://www.rfc-editor.org/rfc/rfc3227",
+   "kind": "guidance",
+   "short": "RFC 3227"
+  },
+  "SWGDE2": {
+   "name": "SWGDE 18-Q-002-1.0, Requirements for Report Writing in Digital and Multimedia Forensics",
+   "edition": "Version 1.0, 2018-11-20",
+   "url": "https://www.swgde.org/18-q-002/",
+   "kind": "guidance",
+   "short": "SWGDE 18-Q-002-1.0"
+  },
+  "SWGDE1": {
+   "name": "SWGDE 18-Q-001-2.1, Minimum Requirements for Testing Tools Used in Digital and Multimedia Forensics",
+   "edition": "Version 2.1, 2024-03-07",
+   "url": "https://www.swgde.org/wp-content/uploads/2024/04/2024-03-07-SWGDE-Minimum-Requirements-for-Testing-Tools-Used-in-Digital-and-Multimedia-Forensics-18-Q-001-2.1.pdf",
+   "kind": "guidance",
+   "short": "SWGDE 18-Q-001-2.1"
+  },
+  "ACPO": {
+   "name": "ACPO Good Practice Guide for Digital Evidence",
+   "edition": "Version 5, March 2012",
+   "url": "https://training-on-eppo.era.int/EPPO/kiosk/pdf/ACPO_Good_Practice_Guide.pdf",
+   "kind": "guidance",
+   "short": "ACPO GPG v5"
+  }
+ },
+ "refs": {
+  "NIS2-21-2-b": {
+   "doc": "NIS2",
+   "provision": "Art. 21(2)(b)",
+   "title": "Cybersecurity risk-management measures: incident handling",
+   "national": {
+    "PT": [
+     "RJC-27-1-a"
+    ]
+   }
+  },
+  "NIS2-21-2-d": {
+   "doc": "NIS2",
+   "provision": "Art. 21(2)(d)",
+   "title": "Cybersecurity risk-management measures: supply chain security",
+   "national": {
+    "PT": [
+     "RJC-27-1-c"
+    ]
+   }
+  },
+  "NIS2-21-2-i": {
+   "doc": "NIS2",
+   "provision": "Art. 21(2)(i)",
+   "title": "Cybersecurity risk-management measures: human resources security, access control policies and asset management",
+   "national": {
+    "PT": [
+     "RJC-27-1-h"
+    ]
+   }
+  },
+  "NIS2-23-1": {
+   "doc": "NIS2",
+   "provision": "Art. 23(1)",
+   "title": "Notify the CSIRT or competent authority, without undue delay, of any significant incident",
+   "national": {
+    "PT": [
+     "RJC-40-1"
+    ]
+   }
+  },
+  "NIS2-23-3": {
+   "doc": "NIS2",
+   "provision": "Art. 23(3)",
+   "title": "When an incident is significant: severe operational disruption or financial loss, or considerable damage to other persons"
+  },
+  "NIS2-23-4-a": {
+   "doc": "NIS2",
+   "provision": "Art. 23(4)(a)",
+   "title": "Early warning within 24 hours of becoming aware of a significant incident",
+   "national": {
+    "PT": [
+     "RJC-42-1"
+    ]
+   }
+  },
+  "NIS2-23-4-b": {
+   "doc": "NIS2",
+   "provision": "Art. 23(4)(b)",
+   "title": "Incident notification within 72 hours: initial assessment, severity, impact and indicators of compromise",
+   "national": {
+    "PT": [
+     "RJC-42-3"
+    ]
+   }
+  },
+  "NIS2-23-4-d": {
+   "doc": "NIS2",
+   "provision": "Art. 23(4)(d)",
+   "title": "Final report no later than one month after the incident notification",
+   "national": {
+    "PT": [
+     "RJC-44-1"
+    ]
+   }
+  },
+  "GDPR-4-12": {
+   "doc": "GDPR",
+   "provision": "Art. 4(12)",
+   "title": "Definition of a personal data breach"
+  },
+  "GDPR-5-1-f": {
+   "doc": "GDPR",
+   "provision": "Art. 5(1)(f)",
+   "title": "Principle of integrity and confidentiality of personal data"
+  },
+  "GDPR-32-1-b": {
+   "doc": "GDPR",
+   "provision": "Art. 32(1)(b)",
+   "title": "Ability to ensure the ongoing confidentiality, integrity, availability and resilience of processing systems and services"
+  },
+  "GDPR-33-1": {
+   "doc": "GDPR",
+   "provision": "Art. 33(1)",
+   "title": "Notify the supervisory authority without undue delay and, where feasible, within 72 hours of becoming aware of a personal data breach",
+   "national": {
+    "PT": [
+     "L58-3"
+    ]
+   }
+  },
+  "GDPR-33-5": {
+   "doc": "GDPR",
+   "provision": "Art. 33(5)",
+   "title": "Document every personal data breach: its facts, effects and the remedial action taken"
+  },
+  "GDPR-34-1": {
+   "doc": "GDPR",
+   "provision": "Art. 34(1)",
+   "title": "Communicate to the data subjects, without undue delay, a breach likely to result in a high risk to them"
+  },
+  "RJC-27-1-a": {
+   "doc": "RJC",
+   "provision": "Art. 27(1)(a)",
+   "title": "Cybersecurity measures: incident handling",
+   "note": "Applies 24 months after publication of the regulations referred to in Art. 10(2) of Decree-Law No. 125/2025."
+  },
+  "RJC-27-1-c": {
+   "doc": "RJC",
+   "provision": "Art. 27(1)(c)",
+   "title": "Cybersecurity measures: supply chain security",
+   "note": "Applies 24 months after publication of the regulations referred to in Art. 10(2) of Decree-Law No. 125/2025."
+  },
+  "RJC-27-1-h": {
+   "doc": "RJC",
+   "provision": "Art. 27(1)(h)",
+   "title": "Cybersecurity measures: human resources security, access control and asset management",
+   "note": "Applies 24 months after publication of the regulations referred to in Art. 10(2) of Decree-Law No. 125/2025."
+  },
+  "RJC-40-1": {
+   "doc": "RJC",
+   "provision": "Art. 40(1)",
+   "title": "Notify any significant incident to the competent cybersecurity authority"
+  },
+  "RJC-42-1": {
+   "doc": "RJC",
+   "provision": "Art. 42(1)",
+   "title": "Initial notification without undue delay and within 24 hours of concluding that there is, or may be, a significant incident"
+  },
+  "RJC-42-3": {
+   "doc": "RJC",
+   "provision": "Art. 42(3)",
+   "title": "Where necessary, update of the initial notification within 72 hours, with an initial assessment including severity and impact"
+  },
+  "RJC-44-1": {
+   "doc": "RJC",
+   "provision": "Art. 44(1)",
+   "title": "Final report within 30 working days of notifying the end of the significant impact"
+  },
+  "L58-3": {
+   "doc": "L58",
+   "provision": "Art. 3",
+   "title": "The CNPD (Comissão Nacional de Proteção de Dados) is the national supervisory authority for the GDPR"
+  },
+  "ISO27001-A.5.18": {
+   "doc": "ISO27001",
+   "provision": "A.5.18",
+   "title": "Access rights"
+  },
+  "ISO27001-A.5.21": {
+   "doc": "ISO27001",
+   "provision": "A.5.21",
+   "title": "Managing information security in the ICT supply chain"
+  },
+  "ISO27001-A.5.24": {
+   "doc": "ISO27001",
+   "provision": "A.5.24",
+   "title": "Information security incident management planning and preparation"
+  },
+  "ISO27001-A.5.25": {
+   "doc": "ISO27001",
+   "provision": "A.5.25",
+   "title": "Assessment and decision on information security events"
+  },
+  "ISO27001-A.5.26": {
+   "doc": "ISO27001",
+   "provision": "A.5.26",
+   "title": "Response to information security incidents"
+  },
+  "ISO27001-A.5.28": {
+   "doc": "ISO27001",
+   "provision": "A.5.28",
+   "title": "Collection of evidence"
+  },
+  "ISO27001-A.8.2": {
+   "doc": "ISO27001",
+   "provision": "A.8.2",
+   "title": "Privileged access rights"
+  },
+  "ISO27001-A.8.5": {
+   "doc": "ISO27001",
+   "provision": "A.8.5",
+   "title": "Secure authentication"
+  },
+  "ISO27001-A.8.7": {
+   "doc": "ISO27001",
+   "provision": "A.8.7",
+   "title": "Protection against malware"
+  },
+  "ISO27001-A.8.9": {
+   "doc": "ISO27001",
+   "provision": "A.8.9",
+   "title": "Configuration management"
+  },
+  "ISO27001-A.8.15": {
+   "doc": "ISO27001",
+   "provision": "A.8.15",
+   "title": "Logging"
+  },
+  "ISO27001-A.8.16": {
+   "doc": "ISO27001",
+   "provision": "A.8.16",
+   "title": "Monitoring activities"
+  },
+  "ISO27001-A.8.17": {
+   "doc": "ISO27001",
+   "provision": "A.8.17",
+   "title": "Clock synchronization"
+  },
+  "ISO27001-A.8.19": {
+   "doc": "ISO27001",
+   "provision": "A.8.19",
+   "title": "Installation of software on operational systems"
+  },
+  "CSF-DE.CM-01": {
+   "doc": "CSF",
+   "provision": "DE.CM-01",
+   "title": "Networks and network services are monitored to find potentially adverse events"
+  },
+  "CSF-DE.CM-09": {
+   "doc": "CSF",
+   "provision": "DE.CM-09",
+   "title": "Computing hardware and software, runtime environments, and their data are monitored to find potentially adverse events"
+  },
+  "CSF-DE.AE-02": {
+   "doc": "CSF",
+   "provision": "DE.AE-02",
+   "title": "Potentially adverse events are analyzed to better understand associated activities"
+  },
+  "CSF-DE.AE-03": {
+   "doc": "CSF",
+   "provision": "DE.AE-03",
+   "title": "Information is correlated from multiple sources"
+  },
+  "CSF-PR.PS-04": {
+   "doc": "CSF",
+   "provision": "PR.PS-04",
+   "title": "Log records are generated and made available for continuous monitoring"
+  },
+  "CSF-RS.MA-02": {
+   "doc": "CSF",
+   "provision": "RS.MA-02",
+   "title": "Incident reports are triaged and validated"
+  },
+  "CSF-RS.AN-03": {
+   "doc": "CSF",
+   "provision": "RS.AN-03",
+   "title": "Analysis is performed to determine what has taken place during an incident and the root cause of the incident"
+  },
+  "CSF-RS.AN-06": {
+   "doc": "CSF",
+   "provision": "RS.AN-06",
+   "title": "Actions performed during an investigation are recorded, and the records' integrity and provenance are preserved"
+  },
+  "CSF-RS.AN-07": {
+   "doc": "CSF",
+   "provision": "RS.AN-07",
+   "title": "Incident data and metadata are collected, and their integrity and provenance are preserved"
+  },
+  "CSF-RS.CO-02": {
+   "doc": "CSF",
+   "provision": "RS.CO-02",
+   "title": "Internal and external stakeholders are notified of incidents"
+  },
+  "SP80061": {
+   "doc": "SP80061",
+   "provision": "—",
+   "title": "Incident response as part of cybersecurity risk management (CSF 2.0 Community Profile)"
+  },
+  "ISO27037-5.3.2": {
+   "doc": "ISO27037",
+   "provision": "5.3.2",
+   "title": "Auditability"
+  },
+  "ISO27037-5.3.3": {
+   "doc": "ISO27037",
+   "provision": "5.3.3",
+   "title": "Repeatability"
+  },
+  "ISO27037-5.3.4": {
+   "doc": "ISO27037",
+   "provision": "5.3.4",
+   "title": "Reproducibility"
+  },
+  "ISO27037-5.3.5": {
+   "doc": "ISO27037",
+   "provision": "5.3.5",
+   "title": "Justifiability"
+  },
+  "ISO27037-5.4.2": {
+   "doc": "ISO27037",
+   "provision": "5.4.2",
+   "title": "Identification"
+  },
+  "ISO27037-5.4.3": {
+   "doc": "ISO27037",
+   "provision": "5.4.3",
+   "title": "Collection"
+  },
+  "ISO27037-5.4.4": {
+   "doc": "ISO27037",
+   "provision": "5.4.4",
+   "title": "Acquisition"
+  },
+  "ISO27037-5.4.5": {
+   "doc": "ISO27037",
+   "provision": "5.4.5",
+   "title": "Preservation"
+  },
+  "ISO27037-6.1": {
+   "doc": "ISO27037",
+   "provision": "6.1",
+   "title": "Chain of custody"
+  },
+  "ISO27037-6.6": {
+   "doc": "ISO27037",
+   "provision": "6.6",
+   "title": "Documentation"
+  },
+  "ISO27037-6.8": {
+   "doc": "ISO27037",
+   "provision": "6.8",
+   "title": "Prioritizing collection and acquisition"
+  },
+  "ISO27037-6.9": {
+   "doc": "ISO27037",
+   "provision": "6.9",
+   "title": "Preservation of potential digital evidence"
+  },
+  "ISO27042-5.2": {
+   "doc": "ISO27042",
+   "provision": "5.2",
+   "title": "Continuity"
+  },
+  "ISO27042-5.3": {
+   "doc": "ISO27042",
+   "provision": "5.3",
+   "title": "Repeatability and reproducibility"
+  },
+  "ISO27042-6.4": {
+   "doc": "ISO27042",
+   "provision": "6.4",
+   "title": "Record keeping"
+  },
+  "ISO27042-7.2": {
+   "doc": "ISO27042",
+   "provision": "7.2",
+   "title": "Live analysis"
+  },
+  "ISO27042-8.3": {
+   "doc": "ISO27042",
+   "provision": "8.3",
+   "title": "Factors affecting interpretation"
+  },
+  "ISO27042-9.2": {
+   "doc": "ISO27042",
+   "provision": "9.2",
+   "title": "Suggested report content"
+  },
+  "ISO27041": {
+   "doc": "ISO27041",
+   "provision": "—",
+   "title": "Assuring that the investigative methods and tools are suitable and adequate (validation)"
+  },
+  "RFC3227-2.1": {
+   "doc": "RFC3227",
+   "provision": "Section 2.1",
+   "title": "Order of Volatility"
+  },
+  "RFC3227-2.3": {
+   "doc": "RFC3227",
+   "provision": "Section 2.3",
+   "title": "Privacy Considerations"
+  },
+  "RFC3227-2.4": {
+   "doc": "RFC3227",
+   "provision": "Section 2.4",
+   "title": "Legal Considerations"
+  },
+  "RFC3227-3.2": {
+   "doc": "RFC3227",
+   "provision": "Section 3.2",
+   "title": "Collection Steps"
+  },
+  "RFC3227-4.1": {
+   "doc": "RFC3227",
+   "provision": "Section 4.1",
+   "title": "Chain of Custody"
+  },
+  "SWGDE-18-Q-002": {
+   "doc": "SWGDE2",
+   "provision": "—",
+   "title": "Minimum content of a digital forensic examination report"
+  },
+  "SWGDE-18-Q-001": {
+   "doc": "SWGDE1",
+   "provision": "—",
+   "title": "Minimum testing (validation) of the tools used in digital forensics"
+  },
+  "ACPO-P3": {
+   "doc": "ACPO",
+   "provision": "Principle 3",
+   "title": "An audit trail of all processes applied to digital evidence is created and preserved; an independent third party can repeat them and achieve the same result"
+  }
+ }
+}

@@ -27,7 +27,7 @@ cybershield:
     mitre: '-'
     cwe: CWE-284 (Improper Access Control)
     sensor: auditd (AppArmor AVC records)
-    compliance: ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [ISO27001-A.8.16, CSF-DE.CM-09]
     group_by: profile
     suppress_sec: 600
     note: "operation=, name= and requested_mask= say what was refused. See them all with: sudo ausearch -m AVC -i --start today"

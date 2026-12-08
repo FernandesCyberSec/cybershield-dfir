@@ -34,5 +34,5 @@ cybershield:
     mitre: 'T1070.003 Indicator Removal: Clear Command History'
     cwe: CWE-778 (Insufficient Logging)
     sensor: CyberShield FIM (shell history)
-    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    references: [NIS2-21-2-b, ISO27001-A.8.15, CSF-DE.CM-09]
     note: "Look at what else happened in that session (auth.log, last, process list) around that time."

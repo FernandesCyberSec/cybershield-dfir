@@ -36,6 +36,6 @@ cybershield:
     mitre: 'T1078.003 Valid Accounts: Local Accounts'
     cwe: CWE-269 (Improper Privilege Management)
     sensor: Linux auth log (PAM/su)
-    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24
+    references: [NIS2-21-2-i, ISO27001-A.8.2, CSF-DE.CM-09]
     group_by: actor
     suppress_sec: 10

@@ -111,6 +111,7 @@ level: medium
 cybershield:
     id: cs-test
     cvss: 5.0
+    references: [ISO27001-A.8.16]
 """
 
 
@@ -132,3 +133,14 @@ def test_compiler_escapes_and_unknown_logsource(tmp_path):
     bad = BASE.replace("service: auth", "service: syslog") + "detection:\n    a: ['x']\n    condition: a\n"
     with pytest.raises(sc.CompileError, match="unsupported logsource"):
         sc.compile_rules(write_rule(tmp_path, bad))
+
+
+def test_compiler_requires_known_references(tmp_path):
+    good = sc.compile_rules(write_rule(tmp_path, BASE + "detection:\n    a: ['x']\n    condition: a\n"))
+    assert good[0]["refs"] == ["ISO27001-A.8.16"] and good[0]["compliance"] == "ISO/IEC 27001:2022 A.8.16"
+    bad = BASE.replace("[ISO27001-A.8.16]", "[NIS2-99]") + "detection:\n    a: ['x']\n    condition: a\n"
+    with pytest.raises(sc.CompileError, match="unknown reference"):
+        sc.compile_rules(write_rule(tmp_path, bad))
+    none = BASE.replace("    references: [ISO27001-A.8.16]\n", "") + "detection:\n    a: ['x']\n    condition: a\n"
+    with pytest.raises(sc.CompileError, match="missing cybershield.references"):
+        sc.compile_rules(write_rule(tmp_path, none))

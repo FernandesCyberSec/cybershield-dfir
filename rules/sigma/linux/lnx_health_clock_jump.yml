@@ -29,5 +29,5 @@ cybershield:
     mitre: '-'
     cwe: CWE-778 (Insufficient Logging)
     sensor: CyberShield health monitor (CLOCK_REALTIME vs CLOCK_BOOTTIME)
-    compliance: ISO/IEC 27001 A.8.17 (Clock synchronization) | ISO/IEC 27037
+    references: [ISO27001-A.8.17, ISO27037-5.3.2, CSF-PR.PS-04]
     note: "The line gives the size of the jump; check journalctl -u systemd-timesyncd and who ran date/timedatectl."

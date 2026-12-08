@@ -47,4 +47,4 @@ cybershield:
     mitre: T1548.003 Sudo and Sudo Caching
     cwe: CWE-269 (Improper Privilege Management)
     sensor: Linux auth log (sudo)
-    compliance: NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.8.2
+    references: [NIS2-23-4-a, ISO27001-A.8.2, CSF-DE.CM-09]

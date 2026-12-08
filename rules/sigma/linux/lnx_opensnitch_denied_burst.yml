@@ -29,6 +29,6 @@ cybershield:
     mitre: "T1071.001 Application Layer Protocol: Web Protocols"
     cwe: CWE-506 (Embedded Malicious Code)
     sensor: OpenSnitch connection events (syslog, rfc5424)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [ISO27001-A.8.16, CSF-DE.CM-01]
     suppress_sec: 600
     note: "Look at DSTHOST and PROCTREE: a program you did not start, retrying many destinations, deserves a forensic report."

@@ -41,5 +41,5 @@ cybershield:
     mitre: 'T1195.002 Supply Chain Compromise: Compromise Software Supply Chain'
     cwe: CWE-494 (Download of Code Without Integrity Check)
     sensor: CyberShield FIM (apt)
-    compliance: NIS2 Art. 21(2)(d) | ISO/IEC 27001 A.8.19 | A.5.21
+    references: [NIS2-21-2-d, ISO27001-A.5.21, ISO27001-A.8.19, CSF-DE.CM-09]
     note: "Confirm the URL is the vendor's and compare the key fingerprint with the one on the vendor's site (gpg --show-keys FILE). readable=no on the line means the Update Manager will fail: sudo chmod 644 FILE."

@@ -37,5 +37,5 @@ cybershield:
     mitre: 'T1098.004 Account Manipulation: SSH Authorized Keys'
     cwe: CWE-284 (Improper Access Control)
     sensor: CyberShield FIM (authorized_keys)
-    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16
+    references: [NIS2-23-4-a, ISO27001-A.5.18, ISO27001-A.8.16, CSF-DE.CM-09]
     note: "Compare the new key with the ones the account owner uses; an unknown key is a backdoor: remove it and rotate credentials."

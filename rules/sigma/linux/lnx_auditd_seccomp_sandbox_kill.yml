@@ -31,7 +31,7 @@ cybershield:
     mitre: T1611 Escape to Host
     cwe: CWE-693 (Protection Mechanism Failure)
     sensor: auditd (SECCOMP records, Firejail and other sandboxes)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [NIS2-21-2-b, ISO27001-A.8.16, CSF-DE.CM-09]
     group_by: exe
     suppress_sec: 300
     note: "syscall= is the forbidden call (look it up with: ausyscall NUMBER), comm= and exe= the program. If it repeats for a browser, something in a web page may be trying to escape the sandbox."

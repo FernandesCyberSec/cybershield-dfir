@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.17 — Linux installer
+# CyberShield DFIR v4.18 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -7,6 +7,7 @@
 #                                                    [--no-notify] [--auto-open 7.5|off] [--no-honeytokens]
 #                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
 #                                                    --requester "Name" --retention "..."
+#                   legal references (kept across reinstalls): --jurisdiction EU|PT  (PT adds Decree-Law 125/2025 and Law 58/2019)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +28,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exec sudo bash "$0" "$@"
 fi
 
-REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET=""
+REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET="" JURIS=""
 ASSUME_YES=0 NOTIFY="" HONEY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -45,6 +46,7 @@ while [ $# -gt 0 ]; do
         --examiner-role) REP_ROLE="${2:-}"; shift ;;
         --requester) REP_REQ="${2:-}"; shift ;;
         --retention) REP_RET="${2:-}"; shift ;;
+        --jurisdiction) JURIS="${2:-}"; shift ;;
         -h|--help)  sed -n '2,9p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -69,7 +71,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.17 — Installer (Linux)"
+echo "  CyberShield DFIR v4.18 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -142,6 +144,7 @@ install -o root -g root -m 0755 "$ENGINE_SRC" "$LIB_DIR/cybershield_linux.py"
 install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
 [ -f "$REPO_ROOT/rules/learn/linux.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/linux.json" "$ETC_DIR/learn.json"
+[ -f "$REPO_ROOT/rules/references.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/references.json" "$ETC_DIR/references.json"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
 #!/bin/sh
@@ -175,7 +178,7 @@ for q in cybershield-alerts.jsonl cybershield-siem.jsonl cybershield-triage.json
 done
 
 MIN_CVSS="$MIN_CVSS" NET_DIR="$NET_DIR" VAULT_LOG="$VAULT_LOG" AUTO_OPEN_JSON="$AUTO_OPEN_JSON" \
-REP_ORG="$REP_ORG" REP_LEGAL="$REP_LEGAL" REP_ROLE="$REP_ROLE" REP_REQ="$REP_REQ" REP_RET="$REP_RET" \
+REP_ORG="$REP_ORG" REP_LEGAL="$REP_LEGAL" REP_ROLE="$REP_ROLE" REP_REQ="$REP_REQ" REP_RET="$REP_RET" JURIS="$JURIS" \
     python3 - "$ETC_DIR/config.json" <<'EOF_PY'
 import json, os, sys
 old = {}
@@ -193,6 +196,12 @@ for key, env in (("report_org", "REP_ORG"), ("report_legal_basis", "REP_LEGAL"),
     value = os.environ.get(env, "") or (old.get(key, "") if isinstance(old, dict) else "")
     if value:
         cfg[key] = value
+# Jurisdiction of the legal references (EU, or PT to add the Portuguese provisions): kept unless given again.
+juris = (os.environ.get("JURIS", "") or (old.get("jurisdiction", "") if isinstance(old, dict) else "") or "EU").upper()
+if juris not in ("EU", "PT"):
+    print(f"[WARN] Unknown jurisdiction {juris!r}: using EU (EU and PT are supported).")
+    juris = "EU"
+cfg["jurisdiction"] = juris
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2, ensure_ascii=False)
 EOF_PY
@@ -354,7 +363,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.17 detection daemon (educational)
+Description=CyberShield DFIR v4.18 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -404,7 +413,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.17 installed.
+[OK] CyberShield DFIR v4.18 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

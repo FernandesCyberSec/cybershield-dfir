@@ -29,5 +29,5 @@ cybershield:
     mitre: '-'
     cwe: CWE-1188 (Initialization of a Resource with an Insecure Default)
     sensor: CyberShield health monitor (timedatectl)
-    compliance: ISO/IEC 27001 A.8.17 (Clock synchronization) | NIS2 Art. 21
+    references: [ISO27001-A.8.17, ISO27037-5.3.2, CSF-PR.PS-04]
     note: "Check with: timedatectl status. Reports made while the clock is unsynchronised say so in the time annex."

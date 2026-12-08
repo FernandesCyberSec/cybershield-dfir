@@ -37,5 +37,5 @@ cybershield:
     mitre: "T1552.001 Unsecured Credentials: Credentials In Files"
     cwe: CWE-522 (Insufficiently Protected Credentials)
     sensor: auditd (read watch on decoy files, key cs_honeytoken)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    references: [NIS2-23-4-a, GDPR-33-1, ISO27001-A.8.16, CSF-DE.CM-09]
     note: "The decoys are listed in /etc/cybershield/honeytokens.list. The comm= and exe= fields say which program read it; check what else it did with: sudo ausearch -k cs_honeytoken -i"

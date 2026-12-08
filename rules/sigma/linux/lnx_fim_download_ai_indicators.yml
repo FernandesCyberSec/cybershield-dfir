@@ -33,5 +33,5 @@ cybershield:
     mitre: T1105 Ingress Tool Transfer
     cwe: CWE-798 (Use of Hard-coded Credentials)
     sensor: CyberShield file integrity monitor (Downloads, content scan)
-    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.7 (Protection against malware)
+    references: [NIS2-21-2-b, ISO27001-A.8.7, CSF-DE.CM-09]
     note: "The alert names the provider and whether the file is executable, never the key. Do not run the file; make a forensic report and check its hash on VirusTotal."
