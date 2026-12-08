@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.18.0"
+__version__ = "4.19.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -169,7 +169,7 @@ def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None, que
         cvss_f = float(cvss)
     except (TypeError, ValueError):
         cvss_f = 0.0
-    sev_s, mit_s, tit_s = sanitize_field(severity, 24), sanitize_field(mitre, 48), sanitize_field(title, 180)
+    sev_s, mit_s, tit_s = sanitize_field(severity, 24), sanitize_field(mitre, 48), sanitize_field(title, 600)   # long enough for report records (name, digest, TSA, note)
 
     fd = os.open(p["log"], os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o640)
     with os.fdopen(fd, "a+", encoding="utf-8") as f:
@@ -1483,7 +1483,7 @@ REPORT_TEXT = {
         "standards": "ISO/IEC 27037:2012 | ISO/IEC 27042:2015 | RFC 3227 | NIST SP 800-61r3 | SWGDE 18-Q-002-1.0",
         "generated": "GENERATED (UTC)", "page": "Page {p} of {n}",
         "s_summary": "Executive summary", "s_request": "A. Request, scope and legal basis", "s_system": "B. System examined",
-        "s_tool": "C. Tool and method", "s_acq": "D. Acquisition log", "s_facts": "E. Observed facts",
+        "s_tool": "C. Tool and method", "s_acq": "D. Exhibits and acquisition log", "s_facts": "E. Observed facts",
         "s_interp": "F. Interpretation, alternatives and limitations", "s_timeline": "G. Timeline (UTC)",
         "s_custody": "H. Chain of custody and disposition of evidence", "s_integrity": "I. Report integrity",
         "s_gloss": "J. Glossary and data protection", "s_sign": "K. Declaration and signatures",
@@ -1524,7 +1524,9 @@ REPORT_TEXT = {
                          "it cannot be acquired again identically; integrity from the moment of acquisition is proven by the "
                          "SHA-256 recorded for each file (section D). No disk image or full memory image was taken.",
         "m_deviations": "Deviations from procedure", "m_deviations_none": "None recorded.",
-        "acq_cols": ["Collected (UTC)", "File", "Bytes", "SHA-256", "Command"],
+        "acq_cols": ["Exhibit", "Collected (UTC)", "File and description", "Bytes", "Digest", "Command"],
+        "acq_hash_note": "SHA-256 is the reference digest. {extra} listed only to compare with tools that still use "
+                         "{them}; {they} broken for collision resistance and must not be relied on alone.",
         "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}",
         "f_logline": "Log line that raised the alert (verbatim)", "f_iocs": "Indicators extracted from the log line",
         "ioc_cols": ["Type", "Observable", "Note"], "ioc_ip": "IP address", "ioc_actor": "Acting user (origin)",
@@ -1546,18 +1548,28 @@ REPORT_TEXT = {
         "rec_block": "Contain the source address: sudo cybershield --block {ip}",
         "rec_account": "Review the account; if the activity was not authorised, change the password (passwd) and review sudoers.",
         "t_alert": "Alert raised by {rule} (time as written in the log)", "t_start": "Acquisition started",
-        "t_file": "Acquired {file}", "t_end": "Acquisition finished", "t_seal": "Originals locked; custody manifest written",
+        "t_file": "Acquired {exhibit} {file}", "t_end": "Acquisition finished", "t_seal": "Originals locked; custody manifest written",
         "t_report": "Report generated", "t_vault": "Report SHA-256 sealed in the audit vault after export (see section I)",
         "c_cols": ["Date / time (UTC)", "Action", "From", "To", "Purpose", "Integrity check"],
-        "c_collect": "Collected and hashed", "c_seal": "Locked, copied, re-hashed", "c_live": "Live acquisition",
+        "c_collect": "Collected and hashed ({exhibits})", "c_seal": "Locked, copied, re-hashed", "c_live": "Live acquisition",
         "c_preserve": "Preservation", "c_hash_ok": "SHA-256 recorded", "c_copies": "{ok}/{n} copies match",
         "c_disposition": "Disposition of evidence",
         "c_disposition_text": "Originals: {master}\nWorking copies: {working}\nReport: {report}\nRetention: {retention}\n"
                               "Final disposition (retained / returned / destroyed), date and by whom: ______________________________",
         "integrity_text": "This report's SHA-256 is in the .sha256 file next to it and sealed in the audit vault "
-                          "(a report cannot hold its own hash). In the report's folder:",
+                          "(a report cannot hold its own hash). Next to it may also be: .tsr, an RFC 3161 timestamp from an "
+                          "independent authority; .p7s, the examiner's digital signature; .json and .case.jsonld, the same "
+                          "data for tools (CASE/UCO). In the report's folder:",
         "integrity_mismatch": "Any MISMATCH: the report changed after export; rely on the sealed original.",
-        "gloss": [("CVSS", "Common Vulnerability Scoring System; v3.1 bands: Low 0.1-3.9, Medium 4.0-6.9, High 7.0-8.9, Critical 9.0-10."),
+        "gloss": [("Exhibit", "An item of evidence with its own identifier (EX-01, EX-02...), used in every section."),
+                  ("RFC 3161 timestamp", "A token signed by an independent time-stamping authority proving that a file with "
+                   "this SHA-256 existed at that time; only the digest is sent to the authority."),
+                  ("CMS signature (.p7s)", "Detached digital signature (RFC 5652) binding the report's exact bytes to the "
+                   "examiner's certificate."),
+                  ("Peer review", "A second examiner checks the report; the review is recorded in the vault, and any "
+                   "change is issued as a supplementary report, never by editing the original."),
+                  ("CASE/UCO", "Open JSON-LD format to exchange digital-forensic data between tools (.case.jsonld)."),
+                  ("CVSS", "Common Vulnerability Scoring System; v3.1 bands: Low 0.1-3.9, Medium 4.0-6.9, High 7.0-8.9, Critical 9.0-10."),
                   ("HMAC-SHA256", "Keyed hash that chains the audit vault entries; changing or deleting one breaks the chain."),
                   ("IoC", "Indicator of compromise: an observable such as an IP address or account name."),
                   ("MITRE ATT&CK®", "Public knowledge base of adversary tactics and techniques (version 20); registered trademark of The MITRE Corporation."),
@@ -1576,6 +1588,12 @@ REPORT_TEXT = {
         "sig_examiner": "Examiner", "sig_reviewer": "Peer reviewer", "sig_authoriser": "Authorised by",
         "sig_name": "Name", "sig_role": "Role", "sig_signature": "Signature", "sig_date": "Date (UTC)",
         "version_original": "1 (original)",
+        "version_supplement": "{n} (supplementary to {original})",
+        "s_supplement": "Supplementary report",
+        "k_supplements": "Supplements", "k_reason": "Reason", "k_reviews": "Peer reviews recorded in the vault",
+        "reviews_none": "None recorded.", "k_original_status": "Original report",
+        "original_unchanged": "Unchanged: its file, digest, seal and timestamp remain valid. Read both together.",
+        "t_supplement": "Supplementary report issued (adds to {original})",
         "disclaimer_short": "Educational tool · MIT License · provided as is, without warranty · the author accepts no liability",
         "k_nature": "Nature of the tool",
         "disclaimer": "Produced by CyberShield DFIR, an open-source educational tool distributed under the MIT License, provided "
@@ -1635,6 +1653,10 @@ def report_integrity_steps(report_path, lang="EN"):
     return (f"{t['integrity_text']}\n"
             f"R='{name}'\n"
             'sha256sum -c "$R.sha256" && sudo cybershield --verify-report "$R" && sudo cybershield --verify\n'
+            '# if "$R.tsr" exists (TSA CA certificate from the authority, e.g. freetsa.org/files/cacert.pem):\n'
+            'openssl ts -verify -data "$R" -in "$R.tsr" -CAfile <TSA-CA-certificate>\n'
+            '# if "$R.p7s" exists:\n'
+            'openssl cms -verify -binary -inform DER -in "$R.p7s" -content "$R" -CAfile <signer-CA-certificate> -out /dev/null\n'
             f"{t['integrity_mismatch']}")
 
 
@@ -1723,29 +1745,62 @@ def tool_profile():
             "python": f"Python {sys.version.split()[0]} / ReportLab {rl}"}
 
 
+EXTRA_HASHES = ("md5", "sha1")      # optional, only to compare with other tools; SHA-256 is the reference digest
+EXHIBIT_DESCRIPTIONS = {
+    "incident_sessions_who.txt": "Users logged in at acquisition time (who)",
+    "incident_recent_logins_last.txt": "Last five logins from wtmp (last -n 5)",
+    "volatile_network_sockets.txt": "Network sockets with owning processes (ss -tunap)",
+    "volatile_processes.txt": "Running processes with full command lines (ps auxww)",
+    "volatile_sessions.txt": "Login sessions, boot time and run level (who -a)",
+}
+
+
+def file_digest(path, algo):
+    h = hashlib.new(algo)
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def extra_hashes(cfg):
+    """MD5/SHA-1 asked in the configuration ('extra_hashes'), in a fixed order; unknown names are ignored."""
+    want = {str(x).lower().replace("-", "") for x in (cfg or {}).get("extra_hashes") or []}
+    return tuple(a for a in EXTRA_HASHES if a in want)
+
+
 class Acquisition:
-    """Takes each live artefact, hashes it at once and records when, how and by whom (ACQUISITION.log + .sha256)."""
+    """Takes each live artefact, hashes it at once and records when, how and by whom (ACQUISITION.log + .sha256).
 
-    def __init__(self, master, collector):
-        self.master, self.collector, self.rows = master, collector, []
+    Each artefact is an exhibit with a stable identifier (EX-01, EX-02, ...) used in every section of the report."""
 
-    def take(self, filename, cmd):
+    def __init__(self, master, collector, extra=()):
+        self.master, self.collector, self.rows, self.extra = master, collector, [], tuple(extra)
+
+    def take(self, filename, cmd, description=None):
         content = run_safe(cmd)
         path = os.path.join(self.master, filename)
         _write_private(path, content)
-        row = {"utc": iso_utc(), "file": filename, "bytes": os.path.getsize(path), "sha256": sha256_file(path),
+        row = {"exhibit": f"EX-{len(self.rows) + 1:02d}", "utc": iso_utc(), "file": filename,
+               "description": description or EXHIBIT_DESCRIPTIONS.get(filename, filename),
+               "bytes": os.path.getsize(path), "sha256": sha256_file(path),
                "command": shlex.join(cmd), "collector": self.collector}
+        for algo in self.extra:
+            row[algo] = file_digest(path, algo)
         self.rows.append(row)
         log = os.path.join(self.master, "ACQUISITION.log")
         new = not os.path.exists(log)
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             if new:
-                f.write("# CyberShield DFIR acquisition log | utc\tfile\tbytes\tsha256\tcommand\tcollected_by\n")
-            f.write("\t".join(str(row[k]) for k in ("utc", "file", "bytes", "sha256", "command", "collector")) + "\n")
-        fd = os.open(os.path.join(self.master, "ACQUISITION.sha256"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
-            f.write(f"{row['sha256']}  {filename}\n")
+                f.write("# CyberShield DFIR acquisition log | exhibit\tutc\tfile\tbytes\tsha256\tcommand\tcollected_by"
+                        + "".join(f"\t{a}" for a in self.extra) + "\n")
+            f.write("\t".join(str(row[k]) for k in ("exhibit", "utc", "file", "bytes", "sha256", "command", "collector")
+                              + self.extra) + "\n")
+        for algo in ("sha256",) + self.extra:
+            fd = os.open(os.path.join(self.master, f"ACQUISITION.{algo}"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as f:
+                f.write(f"{row[algo]}  {filename}\n")
         return content
 
 
@@ -1768,9 +1823,28 @@ def capture_volatile(master, acq=None):
     return {fn: acq.take(fn, cmd) for fn, cmd in VOLATILE_COMMANDS}
 
 
-def _excerpt(t, filename, content, n=12):
+def _excerpt(t, filename, content, n=12, exhibit=""):
     lines = content.strip("\n").splitlines()
-    return t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines)), "\n".join(lines[:n]) or t["empty"]
+    head = t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines))
+    return (f"{exhibit} {head}" if exhibit else head), "\n".join(lines[:n]) or t["empty"]
+
+
+def exhibit_span(rows):
+    ids = [r["exhibit"] for r in rows]
+    return "—" if not ids else ids[0] if len(ids) == 1 else f"{ids[0]} to {ids[-1]}"
+
+
+def hash_note(t, extra):
+    if not extra:
+        return ""
+    names = [{"md5": "MD5", "sha1": "SHA-1"}[a] for a in extra]
+    plural = len(names) > 1
+    return t["acq_hash_note"].format(extra=" and ".join(names) + (" are" if plural else " is"),
+                                     them="them" if plural else "it", they="both are" if plural else "it is")
+
+
+def _exhibit_of(acq, filename):
+    return next((r["exhibit"] for r in acq.rows if r["file"] == filename), "")
 
 
 def build_report_model(action, alert_data, cfg, ev):
@@ -1790,17 +1864,18 @@ def build_report_model(action, alert_data, cfg, ev):
     iocs = extract_iocs(details)
     block_ip = next((ip for ip in iocs["ips"] if blockable_ip(ip)), None)
     system = system_profile()
-    acq = Acquisition(ev["master"], f"{examiner}@{host}")
+    acq = Acquisition(ev["master"], f"{examiner}@{host}", extra_hashes(cfg))
 
     t_start = iso_utc()
     facts, extra_custody, lock_note, ok_n = [], [], "", (0, 0)
     if kind == "incident":
         who = acq.take("incident_sessions_who.txt", ["who"])
         last = acq.take("incident_recent_logins_last.txt", ["last", "-n", "5"])
-        facts += [_excerpt(t, "incident_sessions_who.txt", who), _excerpt(t, "incident_recent_logins_last.txt", last)]
+        facts += [_excerpt(t, "incident_sessions_who.txt", who, exhibit=_exhibit_of(acq, "incident_sessions_who.txt")),
+                  _excerpt(t, "incident_recent_logins_last.txt", last, exhibit=_exhibit_of(acq, "incident_recent_logins_last.txt"))]
     else:
         captured = capture_volatile(ev["master"], acq)
-        facts += [_excerpt(t, fn, captured[fn]) for fn, _ in VOLATILE_COMMANDS]
+        facts += [_excerpt(t, fn, captured[fn], exhibit=_exhibit_of(acq, fn)) for fn, _ in VOLATILE_COMMANDS]
     t_end = iso_utc()
 
     if kind == "custody":
@@ -1850,7 +1925,7 @@ def build_report_model(action, alert_data, cfg, ev):
     if alert_data.get("timestamp"):
         timeline.append((str(alert_data["timestamp"]), t["t_alert"].format(rule=rid)))
     timeline.append((t_start, t["t_start"]))
-    timeline += [(r["utc"], t["t_file"].format(file=r["file"])) for r in acq.rows]
+    timeline += [(r["utc"], t["t_file"].format(exhibit=r["exhibit"], file=r["file"])) for r in acq.rows]
     timeline.append((t_end, t["t_end"]))
     if kind == "custody":
         timeline.append((extra_custody[0][0], t["t_seal"]))
@@ -1862,6 +1937,7 @@ def build_report_model(action, alert_data, cfg, ev):
     return {
         "lang": lang, "kind": kind, "tlp": cfg.get("tlp", "TLP:AMBER"),
         "title": t[f"title_{kind}"], "report_id": report_id, "version": t["version_original"], "generated": t_report,
+        "t_start": t_start, "t_end": t_end, "supplement": [],
         "case_id": ev["case_id"], "org": cfg.get("report_org") or t["def_org"],
         "summary": t[f"sum_{kind}"].format(**fmt), "conclusion": t[f"conclusion_{kind}"],
         "key_fact": details or "—",
@@ -1894,7 +1970,9 @@ def build_report_model(action, alert_data, cfg, ev):
         "alternatives": [str(f) for f in (alert_data.get("falsepositives") or [])],
         "note": str(alert_data.get("note", "")), "recommended": recommended, "limits": t["limits"],
         "timeline": timeline,
-        "custody": [(t_end, t["c_collect"], examiner, "—", t["c_live"], t["c_hash_ok"])] + extra_custody,
+        "custody": [(t_end, t["c_collect"].format(exhibits=exhibit_span(acq.rows)), examiner, "—", t["c_live"], t["c_hash_ok"])]
+                   + extra_custody,
+        "hash_note": hash_note(t, acq.extra),
         "disposition": t["c_disposition_text"].format(master=ev["master"], working=ev["working"], report=report_path,
                                                       retention=cfg.get("report_retention") or t["def_retention"]),
         "disposition_rows": [(t["c_originals"], ev["master"]), (t["c_working"], ev["working"]), (t["c_report"], report_path),
@@ -1951,6 +2029,8 @@ def render_report_text(model, path):
     t = model["t"]
     out = [model["title"], f"{model['tlp']} | {model['report_id']} | {model['version']}", "", t["s_summary"], model["summary"],
            f"{t['k_conclusion']}: {model['conclusion']}", ""]
+    if model.get("supplement"):
+        out += [t["s_supplement"]] + [f"  {k}: {v}" for k, v in model["supplement"]] + [""]
     def rows(title, items):
         out.extend([title] + [f"  {k}: {v}" for k, v in items] + [""])
     rows(t["s_request"], model["request"])
@@ -1959,7 +2039,9 @@ def render_report_text(model, path):
     rows(t["s_tool"], model["tool"])
     rows(t["m_method"], model["method"])
     out += [t["m_commands"], model["commands"], t["m_impact_text"], ""]
-    out += [t["s_acq"]] + ["\t".join(str(r[k]) for k in ("utc", "file", "bytes", "sha256", "command")) for r in model["acquisition"]] + [""]
+    out += [t["s_acq"]] + ["\t".join(str(r.get(k, "")) for k in ("exhibit", "utc", "file", "description", "bytes", "sha256", "md5", "sha1",
+                                                                "command") if k in r) for r in model["acquisition"]]
+    out += ([model["hash_note"]] if model["hash_note"] else []) + [""]
     out += [t["s_facts"], t["f_logline"], model["logline"]] + [f"{a}\n{b}" for a, b in model["facts"]] + [""]
     out += [t["s_interp"], model["interpretation"]] + [f"- {a}" for a in model["alternatives"]] + [f"- {x}" for x in model["limits"]] + [""]
     if model["provisions"]:
@@ -2000,7 +2082,7 @@ def render_report_pdf(model, pdf_path):
     rule_c, zebra, code_bg, lbl_bg = colors.HexColor("#cbd5e1"), colors.HexColor("#f8fafc"), colors.HexColor("#f1f5f9"), colors.HexColor("#eef2f7")
     head_left = f"{model['title']}"
     head_right = f"{t['k_case']}: {model['case_id']}"
-    foot_left = f"{model['tlp']}  ·  {model['report_id']}  ·  v{model['version']}"
+    foot_left = f"{model['tlp']}  ·  {model['report_id']}  ·  v{str(model['version']).split(' ')[0]}"   # full version: document control
 
     class NumberedCanvas(rl_canvas.Canvas):
         def __init__(self, *a, **k):
@@ -2128,6 +2210,8 @@ def render_report_pdf(model, pdf_path):
                          (t["k_rule"], al[t["k_rule"]]), (t["k_score"], al[t["k_score"]]), (t["k_mitre"], al[t["k_mitre"]]),
                          (t["k_window"], model["window"]), (t["k_clock"], model["clock"]),
                          (t["k_examiner"], f"{req[t['k_examiner']]}  ·  {model['role']}"), (t["k_vault"], model["vault"])]))
+    if model.get("supplement"):
+        story += [KeepTogether([h2(t["s_supplement"]), kv(model["supplement"])])]
     story += [labelled(t["k_finding"], code(model["key_fact"])),
               KeepTogether([h2(t["k_conclusion"]), para(model["conclusion"], st_body)]),
               labelled(t["s_integrity_short"], code(model["integrity"])),
@@ -2142,9 +2226,13 @@ def render_report_pdf(model, pdf_path):
                      labelled(t["m_commands"], code(model["commands"])),
                      KeepTogether([h2(t["m_impact"]), para(t["m_impact_text"], st_body)]),
                      KeepTogether([h2(t["m_deviations"]), para(t["m_deviations_none"], st_body)]))
-    acq_rows = [(r["utc"], r["file"], f"{r['bytes']:,}", r["sha256"], r["command"])
+    def digests(r):
+        return "\n".join([("SHA-256: " if ("md5" in r or "sha1" in r) else "") + r["sha256"]] + [f"{n}: {r[a]}" for a, n in (("md5", "MD5"), ("sha1", "SHA-1")) if a in r])
+    acq_rows = [(r.get("exhibit", ""), r["utc"].replace("T", "\n", 1), f"{r['file']}\n{r.get('description', '')}", f"{r['bytes']:,}", digests(r), r["command"])
                 for r in model["acquisition"]]
-    story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [112, 142, 40, 141, W - 435], mono=(0, 1, 2, 3, 4), right=(2,)),
+    acq_extra = [para(model["hash_note"], st_note)] if model.get("hash_note") else []
+    story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [38, 70, 138, 40, 151, W - 437], mono=(1, 4, 5), right=(3,)),
+                     *acq_extra,
                      Spacer(1, 4), para(model["acq_note"], st_note))
     facts = [labelled(t["f_logline"], code(model["logline"])),
              labelled(t["f_iocs"], table(t["ioc_cols"][:2], model["iocs"], [LBL, W - LBL], mono=(1,)))]
@@ -2198,9 +2286,9 @@ def execute_forensic_action(action, alert_data, cfg=None, base_dir=None):
     old_umask = os.umask(0o077)
     try:
         path = _execute_forensic_action(action, alert_data, cfg, base_dir or evidence_base(cfg))
-        write_report_digest(path)
-        if os.geteuid() == 0:
-            seal_report(path, cfg)
+        LAST_REPORT_NOTES[:] = finish_report(_LAST_MODEL.pop(path), path, cfg)
+        for note in LAST_REPORT_NOTES:
+            print(note, file=sys.stderr)
         return path
     finally:
         os.umask(old_umask)
@@ -2259,7 +2347,7 @@ def verify_report(path, cfg):
             seals = [m.groups() for m in REPORT_SEAL_RE.finditer(f.read())]
     except OSError as e:
         lines.append(f"Vault: not readable ({e.strerror}); run with sudo to compare with the sealed digest.")
-        return code, "\n".join(lines)
+        return _verify_extras(path, cfg, code, lines)
     mine = [d for n, d in seals if n == name.replace(" ", "_")]
     if not mine:
         lines.append("Vault: this report was never sealed (sudo cybershield --seal-report <file>).")
@@ -2268,7 +2356,445 @@ def verify_report(path, cfg):
     else:
         lines.append(f"Vault: MISMATCH, the report was modified after sealing (sealed {mine[-1][:16]}…).")
         code = 1
+    return _verify_extras(path, cfg, code, lines)
+
+
+def _verify_extras(path, cfg, code, lines):
+    """Timestamp, signature and recorded reviews, appended to verify_report's answer."""
+    for check in (verify_timestamp, verify_signature):
+        ok, extra = check(path, cfg)
+        lines += extra
+        if ok is False:
+            code = max(code, 1)
+    records = report_records(cfg, os.path.basename(path))
+    if records:
+        digest = sha256_file(path)
+        for d, by, outcome, note in records.get("reviewed", []):
+            same = "this file" if d == digest else "ANOTHER version of this file"
+            lines.append(f"Review: {outcome} by {by} ({same})" + (f": {note}" if note else ""))
     return code, "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- trusted timestamps, signatures, review (v4.19)
+
+TS_RECORD_RE = re.compile(r"Report timestamped: (\S+) SHA256:([0-9a-f]{64}) TSA:(\S+) TIME:(\S+)")
+REVIEW_RE = re.compile(r"Report reviewed: (\S+) SHA256:([0-9a-f]{64}) BY:(\S+) OUTCOME:(\S+)(?: NOTE:(.*?))?(?: \| PREV_HASH:|$)")
+REVIEW_OUTCOMES = ("agreed", "agreed-with-comments", "disagreed")
+
+
+def _openssl(args, data=None, timeout=60):
+    """Runs openssl; returns (returncode, stdout bytes, stderr text)."""
+    exe = shutil.which("openssl")
+    if not exe:
+        return 127, b"", "openssl is not installed (sudo apt install openssl)"
+    try:
+        r = subprocess.run([exe] + args, input=data, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 1, b"", str(e)
+    return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace")
+
+
+def tsa_query(path):
+    """RFC 3161 TimeStampReq (DER) for the file's SHA-256, asking the TSA to include its certificate."""
+    code, out, err = _openssl(["ts", "-query", "-data", path, "-sha256", "-cert"])
+    if code != 0 or not out:
+        raise RuntimeError(f"could not build the timestamp query: {err.strip() or code}")
+    return out
+
+
+def tsa_post(url, query, timeout=20):
+    """Sends a TimeStampReq to a TSA over HTTP(S) and returns the TimeStampResp (DER). Only the digest leaves the host."""
+    import urllib.request
+    req = urllib.request.Request(url, data=query, method="POST",
+                                 headers={"Content-Type": "application/timestamp-query",
+                                          "User-Agent": f"CyberShield-DFIR/{__version__}"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"TSA answered HTTP {resp.status}")
+        return resp.read()
+
+
+def tsa_reply_info(tsr_path):
+    """What a timestamp token says: status, hash algorithm, imprint (hex), time, serial, TSA and policy."""
+    code, out, err = _openssl(["ts", "-reply", "-in", tsr_path, "-text"])
+    if code != 0:
+        return {"error": err.strip() or f"openssl exit {code}"}
+    text = out.decode("utf-8", "replace")
+    info = {"status": "", "algorithm": "", "imprint": "", "time": "", "serial": "", "tsa": "", "policy": ""}
+    collecting = False
+    for line in text.splitlines():
+        s = line.strip()
+        if collecting:
+            m = re.match(r"^[0-9a-f]{4} - ((?:[0-9a-f]{2}[ -]){1,16})", s)
+            if m:
+                info["imprint"] += re.sub(r"[ -]", "", m.group(1))
+                continue
+            collecting = False
+        for key, label in (("status", "Status:"), ("algorithm", "Hash Algorithm:"), ("time", "Time stamp:"),
+                           ("serial", "Serial number:"), ("tsa", "TSA:"), ("policy", "Policy OID:")):
+            if s.startswith(label):
+                info[key] = s[len(label):].strip()
+        if s.startswith("Message data:"):
+            collecting = True
+    return info
+
+
+def timestamp_report(path, cfg, post=None, record=True):
+    """Gets an RFC 3161 timestamp for a report from the configured TSA ('tsa_url'), saves it as <report>.tsr and,
+    as root, records it in the vault. The token proves to a third party that these exact bytes existed at that time,
+    which the host's own clock cannot. Returns (ok, message)."""
+    url = str((cfg or {}).get("tsa_url") or "").strip()
+    if not url:
+        return False, ("No timestamp authority configured. Reinstall with --tsa URL (for example "
+                       "--tsa https://freetsa.org/tsr); only the report's SHA-256 is sent.")
+    if not os.path.isfile(path):
+        return False, f"Report not found: {path}"
+    digest, name = sha256_file(path), os.path.basename(path)
+    try:
+        reply = (post or tsa_post)(url, tsa_query(path))
+    except Exception as e:  # noqa: BLE001 - offline, DNS, TLS, HTTP: the report stays valid, the token can be asked later
+        return False, f"Timestamp not obtained from {url}: {e}. Later: cybershield --timestamp-report '{path}'"
+    tsr = path + ".tsr"
+    fd = os.open(tsr, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(reply)
+    info = tsa_reply_info(tsr)
+    if info.get("error") or not info["status"].startswith("Granted"):
+        return False, f"The TSA did not grant a timestamp ({info.get('error') or info['status'] or 'no status'}); {tsr} kept for inspection."
+    if info["imprint"].lower() != digest or "sha256" not in info["algorithm"].lower():
+        return False, f"[MISMATCH] The token from {url} does not cover this report's SHA-256; do not rely on {tsr}."
+    host = re.sub(r"^https?://", "", url).split("/")[0]
+    if record and os.geteuid() == 0:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report timestamped: {sanitize_field(name, 90).replace(' ', '_')} "
+                                  f"SHA256:{digest} TSA:{host} TIME:{info['time'].replace(' ', '_')}", queue=False)
+    return True, f"{name} timestamped by {host} at {info['time']} (RFC 3161 token: {os.path.basename(tsr)})."
+
+
+def verify_timestamp(path, cfg):
+    """(ok, lines) for <report>.tsr: the imprint must be this file's SHA-256; with 'tsa_ca_file' the signature and
+    chain are verified too (openssl ts -verify)."""
+    tsr = path + ".tsr"
+    if not os.path.isfile(tsr):
+        return None, ["Trusted timestamp: absent (cybershield --timestamp-report FILE, with a TSA configured)."]
+    info = tsa_reply_info(tsr)
+    if info.get("error"):
+        return False, [f"Trusted timestamp: unreadable ({info['error']})."]
+    ok = info["imprint"].lower() == sha256_file(path) and info["status"].startswith("Granted")
+    lines = [f"Trusted timestamp: {'OK, covers this file' if ok else 'MISMATCH, does not cover this file'} | "
+             f"time {info['time']} | {info['tsa'] or 'TSA name not in token'} | serial {info['serial']}"]
+    ca = str((cfg or {}).get("tsa_ca_file") or "").strip()
+    if ok and ca:
+        args = ["ts", "-verify", "-data", path, "-in", tsr, "-CAfile", ca]
+        untrusted = str((cfg or {}).get("tsa_cert_file") or "").strip()
+        if untrusted:
+            args += ["-untrusted", untrusted]
+        code, out, err = _openssl(args)
+        good = code == 0 and b"Verification: OK" in out
+        ok = ok and good
+        lines.append(f"Timestamp signature and chain ({os.path.basename(ca)}): {'OK' if good else 'FAILED: ' + err.strip()[:200]}")
+    elif ok:
+        lines.append("Timestamp signature: not checked (set tsa_ca_file to the TSA's CA certificate); manual check: "
+                     f"openssl ts -verify -data '{path}' -in '{tsr}' -CAfile cacert.pem")
+    return ok, lines
+
+
+def sign_report(path, cert, key, cfg=None):
+    """Detached CMS/PKCS#7 signature (RFC 5652) of a report with the examiner's certificate: <report>.p7s.
+    The key never leaves this host; openssl asks for its passphrase if it has one."""
+    for p, what in ((path, "Report"), (cert, "Certificate"), (key, "Private key")):
+        if not p or not os.path.isfile(p):
+            return False, f"{what} not found: {p}"
+    out = path + ".p7s"
+    code, _, err = _openssl(["cms", "-sign", "-binary", "-md", "sha256", "-in", path, "-signer", cert, "-inkey", key,
+                             "-outform", "DER", "-out", out], timeout=300)
+    if code != 0:
+        return False, f"Signing failed: {err.strip()[:300]}"
+    os.chmod(out, 0o600)
+    subject = certificate_subject(cert)
+    if os.geteuid() == 0 and cfg is not None:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report signed: {sanitize_field(os.path.basename(path), 90).replace(' ', '_')} "
+                                  f"SHA256:{sha256_file(path)} SIGNER:{sanitize_field(subject, 120).replace(' ', '_')}", queue=False)
+    return True, f"{os.path.basename(path)} signed by {subject} ({os.path.basename(out)}, detached CMS, SHA-256)."
+
+
+def certificate_subject(cert, der=False):
+    args = ["x509", "-noout", "-subject", "-nameopt", "oneline", "-in", cert] + (["-inform", "DER"] if der else [])
+    code, out, _ = _openssl(args)
+    return out.decode("utf-8", "replace").strip().removeprefix("subject=").strip() if code == 0 else "unknown signer"
+
+
+def verify_signature(path, cfg):
+    """(ok, lines) for <report>.p7s: the signature must match the file; with 'sign_ca_file' the signer's chain too."""
+    p7s = path + ".p7s"
+    if not os.path.isfile(p7s):
+        return None, ["Digital signature: absent (cybershield --sign-report FILE --cert CERT --key KEY)."]
+    ca = str((cfg or {}).get("sign_ca_file") or "").strip()
+    args = ["cms", "-verify", "-binary", "-inform", "DER", "-in", p7s, "-content", path, "-out", os.devnull]
+    args += ["-CAfile", ca] if ca else ["-noverify"]
+    code, _, err = _openssl(args)
+    code2, certs, _ = _openssl(["pkcs7", "-inform", "DER", "-in", p7s, "-print_certs", "-noout"])
+    signer = next((l.strip().removeprefix("subject=").strip() for l in certs.decode("utf-8", "replace").splitlines()
+                   if l.strip().startswith("subject=")), "unknown signer") if code2 == 0 else "unknown signer"
+    ok = code == 0
+    lines = [f"Digital signature: {'OK, matches this file' if ok else 'INVALID: ' + err.strip()[:200]} | signer {signer}"]
+    if ok and not ca:
+        lines.append("Signer certificate: not checked against a CA (set sign_ca_file); compare the signer with the examiner.")
+    return ok, lines
+
+
+def review_report(path, cfg, outcome, note="", reviewer=None):
+    """Root: records a peer review of a report in the vault (who, which exact file, outcome, note). Returns (ok, msg)."""
+    if outcome not in REVIEW_OUTCOMES:
+        return False, f"Outcome must be one of: {', '.join(REVIEW_OUTCOMES)}"
+    if os.geteuid() != 0:
+        return False, f"Recording a review needs root: sudo cybershield --review-report '{path}' --outcome {outcome}"
+    if not os.path.isfile(path):
+        return False, f"Report not found: {path}"
+    reviewer = reviewer or _acting_user()
+    model = load_report_model(path)
+    examiner = (model or {}).get("examiner", "")
+    note = sanitize_field(note, 300)                     # no "|" or newlines: they would forge vault fields
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report reviewed: {sanitize_field(os.path.basename(path), 90).replace(' ', '_')} "
+                              f"SHA256:{sha256_file(path)} BY:{sanitize_field(reviewer, 64).replace(' ', '_')} OUTCOME:{outcome}"
+                              + (f" NOTE:{note}" if note else ""), queue=False)
+    warn = (" Note: the reviewer is the examiner, so this is a self-check, not an independent peer review."
+            if examiner and reviewer == examiner else "")
+    return True, f"Review of {os.path.basename(path)} recorded ({outcome}, by {reviewer}).{warn}"
+
+
+def report_records(cfg, name=None):
+    """Seals, timestamps, signatures and reviews recorded in the vault, per report file name."""
+    out = {}
+    try:
+        with open(vault_paths(cfg)["log"], "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                for kind, rx in (("sealed", REPORT_SEAL_RE), ("timestamped", TS_RECORD_RE), ("reviewed", REVIEW_RE)):
+                    m = rx.search(line)
+                    if m:
+                        out.setdefault(m.group(1), {}).setdefault(kind, []).append(m.groups()[1:])
+                m = re.search(r"Report signed: (\S+) SHA256:([0-9a-f]{64}) SIGNER:(\S+)", line)
+                if m:
+                    out.setdefault(m.group(1), {}).setdefault("signed", []).append(m.groups()[1:])
+    except OSError:
+        return None
+    return out.get(name.replace(" ", "_"), {}) if name else out
+
+
+def save_report_model(model, path):
+    """Machine-readable copy of what the report states (<report>.json): the base for a supplementary report."""
+    data = {k: v for k, v in model.items() if k != "t"}
+    _write_private(path + ".json", json.dumps(data, indent=1, ensure_ascii=False, default=str) + "\n")
+
+
+def load_report_model(path):
+    try:
+        with open(path + ".json", "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+REPORTS_DIR = "SOC-Reports"
+LEGACY_REPORTS_DIRS = ("Relatorios-SOC",)          # folder name used up to v4.18; still listed
+
+
+def report_dirs(cfg):
+    base = evidence_base(cfg)
+    return [os.path.join(base, d) for d in (REPORTS_DIR,) + LEGACY_REPORTS_DIRS if os.path.isdir(os.path.join(base, d))]
+
+
+def case_export(model, report_path):
+    """CASE/UCO (JSON-LD) description of the acquisition: who, with which tool, when, which exhibits with which digests,
+    and the report itself. CASE (Cyber-investigation Analysis Standard Expression) is the open exchange format of
+    digital-forensic data, built on the Unified Cyber Ontology."""
+    import uuid
+    kb = lambda kind: f"kb:{kind}-{uuid.uuid4()}"                                  # noqa: E731
+    dt = lambda v: {"@type": "xsd:dateTime", "@value": v}                         # noqa: E731
+
+    def hashes(row):
+        return [{"@id": kb("hash"), "@type": "uco-types:Hash",
+                 "uco-types:hashMethod": {"@type": "uco-vocabulary:HashNameVocab", "@value": name},
+                 "uco-types:hashValue": {"@type": "xsd:hexBinary", "@value": row[key]}}
+                for key, name in (("sha256", "SHA256"), ("sha1", "SHA1"), ("md5", "MD5")) if row.get(key)]
+
+    def file_obj(name, size, row):
+        return {"@id": kb("file"), "@type": "uco-observable:File",
+                "uco-core:hasFacet": [{"@id": kb("file-facet"), "@type": "uco-observable:FileFacet",
+                                       "uco-observable:fileName": name, "uco-observable:sizeInBytes": size},
+                                      {"@id": kb("content-data-facet"), "@type": "uco-observable:ContentDataFacet",
+                                       "uco-observable:hash": hashes(row)}]}
+    person = {"@id": kb("person"), "@type": "uco-identity:Person", "uco-core:name": model.get("examiner", "")}
+    tool = {"@id": kb("tool"), "@type": "uco-tool:ConfiguredTool", "uco-core:name": "CyberShield DFIR",
+            "uco-tool:toolType": "Acquisition", "uco-tool:version": __version__}
+    graph, provenance = [person, tool], []
+    for row in model.get("acquisition", []):
+        f = file_obj(row["file"], row["bytes"], row)
+        prov = {"@id": kb("provenance-record"), "@type": "case-investigation:ProvenanceRecord",
+                "case-investigation:exhibitNumber": row.get("exhibit", ""), "uco-core:description": row.get("description", ""),
+                "uco-core:object": [{"@id": f["@id"]}]}
+        graph += [f, prov]
+        provenance.append({"@id": prov["@id"]})
+    action = {"@id": kb("investigative-action"), "@type": "case-investigation:InvestigativeAction",
+              "uco-core:name": f"live acquisition ({model.get('kind', '')})",
+              "uco-action:startTime": dt(model.get("t_start", "")), "uco-action:endTime": dt(model.get("t_end", "")),
+              "uco-action:performer": {"@id": person["@id"]}, "uco-action:instrument": {"@id": tool["@id"]},
+              "uco-action:result": provenance}
+    rep = file_obj(os.path.basename(report_path), os.path.getsize(report_path), {"sha256": sha256_file(report_path)})
+    rep_prov = {"@id": kb("provenance-record"), "@type": "case-investigation:ProvenanceRecord",
+                "uco-core:description": f"Report {model.get('report_id', '')} ({model.get('version', '')})",
+                "uco-core:object": [{"@id": rep["@id"]}]}
+    inv = {"@id": kb("investigation"), "@type": "case-investigation:Investigation", "uco-core:name": model.get("case_id", ""),
+           "uco-core:description": model.get("title", ""),
+           "uco-core:object": [{"@id": action["@id"]}, {"@id": rep_prov["@id"]}] + provenance}
+    graph += [action, rep, rep_prov, inv]
+    return {"@context": {"kb": "http://example.org/kb/",
+                         "case-investigation": "https://ontology.caseontology.org/case/investigation/",
+                         "uco-action": "https://ontology.unifiedcyberontology.org/uco/action/",
+                         "uco-core": "https://ontology.unifiedcyberontology.org/uco/core/",
+                         "uco-identity": "https://ontology.unifiedcyberontology.org/uco/identity/",
+                         "uco-observable": "https://ontology.unifiedcyberontology.org/uco/observable/",
+                         "uco-tool": "https://ontology.unifiedcyberontology.org/uco/tool/",
+                         "uco-types": "https://ontology.unifiedcyberontology.org/uco/types/",
+                         "uco-vocabulary": "https://ontology.unifiedcyberontology.org/uco/vocabulary/",
+                         "xsd": "http://www.w3.org/2001/XMLSchema#"},
+            "@graph": graph}
+
+
+def finish_report(model, path, cfg):
+    """After the PDF exists: sidecar digest, model copy, CASE/UCO export, vault seal (root) and trusted timestamp
+    (if a TSA is configured). Returns the list of messages for the user."""
+    write_report_digest(path)
+    save_report_model(model, path)
+    _write_private(path + ".case.jsonld", json.dumps(case_export(model, path), indent=1, ensure_ascii=False) + "\n")
+    notes = []
+    if os.geteuid() == 0:
+        notes.append(seal_report(path, cfg)[1])
+    if str(cfg.get("tsa_url") or "").strip():
+        notes.append(timestamp_report(path, cfg)[1])
+    return notes
+
+
+def supplementary_report(path, cfg, reason):
+    """A new report (…-S1, -S2…) that adds to an existing one without changing it: it names the original and its
+    SHA-256, gives the reason, and lists the reviews recorded in the vault. Returns (ok, message)."""
+    reason = sanitize_field(reason, 600).strip()
+    if not reason:
+        return False, "Give the reason for the supplementary report: --reason 'text'"
+    model = load_report_model(path)
+    if not model:
+        return False, f"No data file for this report ({os.path.basename(path)}.json); only reports from v4.19 on can be supplemented."
+    base, n = os.path.splitext(path)[0], 1
+    root = re.sub(r"-S\d+$", "", base)
+    ext = ".pdf" if _has_reportlab() else ".txt"          # without python3-reportlab the report is plain text
+    while any(os.path.exists(f"{root}-S{n}{e}") for e in (".pdf", ".txt")):
+        n += 1
+    new = f"{root}-S{n}{ext}"
+    t = REPORT_TEXT["EN"]
+    records = report_records(cfg, os.path.basename(path)) or {}
+    reviews = [f"{by}: {outcome}" + (f" — {note}" if note else "") for _, by, outcome, note in records.get("reviewed", [])]
+    model = dict(model, t=t)
+    model["report_id"] = os.path.splitext(os.path.basename(new))[0]
+    model["version"] = t["version_supplement"].format(n=n + 1, original=os.path.splitext(os.path.basename(path))[0])
+    model["generated"] = iso_utc()
+    model["supplement"] = [(t["k_supplements"], f"{os.path.basename(path)}\nSHA-256 {sha256_file(path)}"),
+                           (t["k_reason"], reason), (t["k_date"], model["generated"]),
+                           (t["k_reviews"], "\n".join(reviews) or t["reviews_none"]),
+                           (t["k_original_status"], t["original_unchanged"])]
+    model["doc_control"] = [(k, model["version"] if k == t["k_version"] else model["generated"] if k == t["k_date"] else
+                             model["report_id"] if k == t["k_report"] else v) for k, v in model["doc_control"]]
+    model["timeline"] = list(model["timeline"]) + [[model["generated"], t["t_supplement"].format(original=os.path.basename(path))]]
+    model["integrity"] = report_integrity_steps(new)
+    (render_report_pdf if _has_reportlab() else render_report_text)(model, new)
+    notes = finish_report(model, new, cfg)
+    return True, f"Supplementary report written: {new} (the original is unchanged).\n" + "\n".join(notes)
+
+
+def _has_reportlab():
+    import importlib.util
+    return importlib.util.find_spec("reportlab") is not None
+
+
+def reports_overview(cfg, limit=30):
+    """The reports in the evidence folder with what protects each one: sidecar, vault seal, RFC 3161 timestamp,
+    signature, reviews, supplements. Read-only."""
+    rows = []
+    for d in report_dirs(cfg):
+        for name in os.listdir(d):
+            if name.endswith((".pdf", ".txt")) and not name.endswith((".sha256",)):
+                rows.append(os.path.join(d, name))
+    rows.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    if not rows:
+        return f"No reports yet in {os.path.join(evidence_base(cfg), REPORTS_DIR)}."
+    records = report_records(cfg)
+    out = [f"Reports in {evidence_base(cfg)} (newest first). Legend: digest = matches its .sha256 | sealed = in the "
+           "audit vault | tsa = RFC 3161 token | signed = .p7s | reviews = recorded peer reviews",
+           ""]
+    for p in rows[:limit]:
+        name = os.path.basename(p)
+        digest = sha256_file(p)
+        side = p + ".sha256"
+        side_ok = os.path.isfile(side) and open(side, encoding="utf-8").read().split()[:1] == [digest]
+        rec = (records or {}).get(name.replace(" ", "_"), {})
+        sealed = any(d == digest for (d,) in rec.get("sealed", [])) if records is not None else None
+        tsa = os.path.isfile(p + ".tsr")
+        signed = os.path.isfile(p + ".p7s")
+        reviews = len(rec.get("reviewed", []))
+        flag = lambda v: "?" if v is None else ("yes" if v else "no")             # noqa: E731
+        out.append(f"  {name}\n    digest {flag(side_ok)} | sealed {flag(sealed)} | tsa {flag(tsa)} | signed {flag(signed)} | "
+                   f"reviews {reviews if records is not None else '?'}")
+    if records is None:
+        out += ["", "Vault not readable as this user: run with sudo to see seals and reviews."]
+    return "\n".join(out)
+
+
+REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check it yourself
+    ("Summary page", "Case, examined system, rule, score, collection window, clock, examiner, vault status, key fact and "
+     "conclusion, then how to verify the file.", ("SWGDE-18-Q-002",),
+     "Read it first: everything after it is the detail that supports it."),
+    ("A. Request, scope and legal basis", "Who asked, when, why, what was in scope and under which authority.",
+     ("ISO27037-5.3.5", "RFC3227-2.4"), "Without a lawful basis the rest is worthless: confirm it before collecting."),
+    ("B. System examined", "Host, OS, kernel, machine-id, hardware, serial, addresses, time zone, NTP and boot time.",
+     ("ISO27037-5.4.2",), "Compare the machine-id and serial with the device you think you examined."),
+    ("C. Tool and method", "Tool version with the SHA-256 of its engine and rules, the method mapped to its provisions, "
+     "the exact commands in order, the impact of live acquisition and deviations.",
+     ("ACPO-P3", "ISO27041", "RFC3227-2.1"), "Another examiner with the same tool version must be able to repeat it: "
+     "sha256sum $(which cybershield) and compare."),
+    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...) with its collection time, file, description, size, "
+     "digests and command; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder.",
+     ("ISO27037-5.4.3", "ISO27037-5.4.4", "CSF-RS.AN-07"),
+     "cd <evidence>/01_IMMUTABLE_MASTER && sha256sum -c ACQUISITION.sha256"),
+    ("E. Observed facts", "The log line verbatim and excerpts of each exhibit: facts only, no opinions.",
+     ("ISO27042-6.4",), "Each excerpt names its exhibit: open the full file and check it says the same."),
+    ("F. Interpretation, alternatives and limitations", "What the facts are consistent with, the explanations to rule "
+     "out, recommended actions not performed, limits, and the related legal and control provisions.",
+     ("ISO27042-8.3", "NIS2-23-3"), "An interpretation that lists no alternatives is weaker: look for them."),
+    ("G. Timeline (UTC)", "Alert, each acquisition, sealing, report and vault seal, in UTC with milliseconds.",
+     ("ISO27001-A.8.17",), "Check section B: if NTP was not synchronised, every time here inherits that error."),
+    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand.",
+     ("ISO27037-6.1", "RFC3227-4.1"), "Every transfer of the evidence must add a row, signed."),
+    ("I. Report integrity", "How to verify this file: .sha256, vault seal, RFC 3161 token (.tsr), signature (.p7s).",
+     ("CSF-RS.AN-06",), "cybershield --verify-report FILE (with sudo to compare with the vault)."),
+    ("J. Glossary and data protection", "Terms, and the personal data the report holds with its legal basis.",
+     ("GDPR-5-1-f", "RFC3227-2.3"), "Share the report only with those who need it (TLP)."),
+    ("K. Declaration and signatures", "The examiner's declaration and the examiner, peer reviewer and authoriser.",
+     ("SWGDE-18-Q-002",), "A review is recorded with --review-report; a correction is a supplementary report (--supplement)."),
+    ("L. References", "Every provision the report cites, with document, edition and source.", (),
+     "Open the source and check the provision says what the report says."),
+    ("Files next to the report", ".sha256 digest, .tsr timestamp, .p7s signature, .json data and .case.jsonld (CASE/UCO).",
+     ("ISO27001-A.5.28",), "cybershield --reports lists what protects each report."),
+)
+
+
+def report_guide_text(juris="EU"):
+    """Teaching guide to the forensic report: each section, why it is there and how to check it. Not evidence."""
+    out = ["HOW TO READ AND CHECK A CYBERSHIELD FORENSIC REPORT", ""]
+    for name, what, refs, check in REPORT_GUIDE:
+        out += [name.upper(), "  " + what]
+        if refs:
+            out.append("  Why: " + "; ".join(f"{label} ({title})" for label, title, _, _ in related_provisions(refs, juris)))
+        out += ["  Check: " + check, ""]
+    out.append("Teaching notes: not part of the evidence. MIT License | Educational & lab use only (no warranties).")
+    return "\n".join(out)
 
 
 REPORT_PREFIX = {"incident": "SECURITY-INCIDENT", "volatile": "VOLATILE-STATE", "custody": "CHAIN-OF-CUSTODY"}
@@ -2281,7 +2807,7 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     ts_id = utc_stamp("%Y%m%d-%H%M%S-%fZ")
     rule = re.sub(r"[^A-Za-z0-9-]", "", str(alert_data.get("id", "manual")))[:24] or "manual"
     case_id = f"CASE-{rule}-{ts_id}"
-    out_dir, ev_dir = os.path.join(base_ev, "Relatorios-SOC"), os.path.join(base_ev, case_id)
+    out_dir, ev_dir = os.path.join(base_ev, REPORTS_DIR), os.path.join(base_ev, case_id)
     master, working = os.path.join(ev_dir, "01_IMMUTABLE_MASTER"), os.path.join(ev_dir, "02_WORKING_COPY")
     for d in (out_dir, master, working):
         os.makedirs(d, mode=0o700, exist_ok=True)
@@ -2291,7 +2817,13 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     if kind == "custody":
         record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
         _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
-    return render_report_pdf(model, ev["report_path"])
+    path = render_report_pdf(model, ev["report_path"])
+    _LAST_MODEL[path] = model
+    return path
+
+
+_LAST_MODEL = {}
+LAST_REPORT_NOTES = []          # messages of the last export (timestamp, seal), shown by the console
 
 
 # --------------------------------------------------------------------------- triage console (GUI)
@@ -2319,9 +2851,9 @@ def inspection_commands(alert_data):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.15 — SOC & Forensics Triage Console",
+        "title": f"CyberShield DFIR v{__version__} — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
-        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn"],
+        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports"],
         "l_what": "WHAT IT IS", "l_why": "WHY IT MATTERS", "l_attacker": "THE ATTACKER'S SIDE",
         "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
         "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
@@ -3555,7 +4087,7 @@ DASH_TEXT = {
            "notq": "This detection is below the queue threshold, so it has no triage record; showing its teaching card.",
            "none": "No detections in this period.", "updated": "Updated {t}",
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
-           "result": "Scan result", "close": "Close", "saved": "Saved"},
+           "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -3816,6 +4348,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
     buttons = [button(actions, t["doctor"], lambda: run_privileged("doctor")),
                button(actions, t["full"], lambda: run_privileged("full")),
                button(actions, t["quick"], lambda: run_privileged("quick"), True),
+               button(actions, t["reports"], lambda: result_window(t["reports"], reports_overview(cfg) + "\n\n" + "-" * 78
+                                                                     + "\n\n" + report_guide_text(jurisdiction(cfg)))),
                button(actions, t["refresh"], lambda: (draw_lights(), refresh()))]
     for b in buttons:
         b.pack(side="right", padx=(6, 0))
@@ -3914,7 +4448,7 @@ def launch_triage_gui(alert_data, cfg=None):
     sty.map("TNotebook.Tab", background=[("selected", BG_MAIN)], foreground=[("selected", FG_TEXT)])
     nb = ttk.Notebook(root)
     nb.pack(fill="both", expand=True, padx=14, pady=(8, 2))
-    tabs = [tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6) for _ in range(4)]
+    tabs = [tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6) for _ in range(len(t["tabs"]))]
     for frame, label in zip(tabs, t["tabs"]):
         nb.add(frame, text=label)
 
@@ -3986,8 +4520,19 @@ def launch_triage_gui(alert_data, cfg=None):
         if provisions:
             card(tabs[3], t["l_provisions"] + "\n" + "\n".join(f"• {label} — {title}" for label, title, _, _ in provisions))
         card(tabs[3], t["l_refs"] + ": " + "  ".join(lcard.get("refs", [])) + f"\n{t['l_note']}")
+
     else:
         card(tabs[3], t["l_none"])
+
+    # 5. Reports: what protects each report and how to read and check one (teaching, not evidence)
+    rep_box = tk.Text(tabs[4], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,
+                      insertbackground=FG_TEXT)
+    rep_scroll = tk.Scrollbar(tabs[4], command=rep_box.yview)
+    rep_box.configure(yscrollcommand=rep_scroll.set)
+    rep_scroll.pack(side="right", fill="y")
+    rep_box.pack(fill="both", expand=True)
+    rep_box.insert("1.0", reports_overview(cfg) + "\n\n" + "-" * 78 + "\n\n" + report_guide_text(jurisdiction(cfg)))
+    rep_box.configure(state="disabled")
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     f_info.pack(fill="x")
@@ -4114,8 +4659,9 @@ def launch_triage_gui(alert_data, cfg=None):
             subprocess.Popen(["xdg-open", p_out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         digest = sha256_file(p_out)
         ok, msg = request_seal(p_out, cfg)
+        extra = "\n".join(n for n in LAST_REPORT_NOTES if "sealed in the audit vault" not in n)
         (messagebox.showinfo if ok else messagebox.showwarning)(
-            "CyberShield DFIR", f"{t['done']}\n{p_out}\n\nSHA-256: {digest}\n{msg}")
+            "CyberShield DFIR", f"{t['done']}\n{p_out}\n\nSHA-256: {digest}\n{msg}" + (f"\n{extra}" if extra else ""))
 
     act_btn = tk.Button(btn_bar, text=t["buttons"][0], bg=ACCENT, fg="#ffffff", relief="flat", padx=16, pady=6, font=("Sans", 9, "bold"), command=export_active_tab)
     act_btn.pack(side="right")
@@ -4160,7 +4706,13 @@ def main(argv=None):
     g.add_argument("--record-acceptance", metavar="WHO", help=argparse.SUPPRESS)  # used by the installer
     g.add_argument("--opensnitch-logging", action="store_true", help="make OpenSnitch log its connection events to syslog (root)")
     g.add_argument("--set-auto-open", metavar="SCORE", help="open the console by itself for alerts >= SCORE (0-10) or 'off' (root)")
-    g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
+    g.add_argument("--verify-report", metavar="FILE", help="check a report: .sha256, vault seal, RFC 3161 token, signature, reviews")
+    g.add_argument("--timestamp-report", metavar="FILE", help="get an RFC 3161 timestamp for a report from the configured TSA")
+    g.add_argument("--sign-report", metavar="FILE", help="sign a report (detached CMS, .p7s) with --cert and --key")
+    g.add_argument("--review-report", metavar="FILE", help="record a peer review of a report in the vault (root), with --outcome")
+    g.add_argument("--supplement", metavar="FILE", help="issue a supplementary report for FILE (the original is never changed), with --reason")
+    g.add_argument("--reports", action="store_true", help="list the reports and what protects each one (seal, timestamp, signature, reviews)")
+    g.add_argument("--report-guide", action="store_true", help="explain each section of a forensic report and how to check it")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
     g.add_argument("--top", type=int, metavar="N", help="the N most severe detections (see --hours)")
     g.add_argument("--actors", action="store_true", help="ATT&CK groups/campaigns with similar behaviour (hypotheses, see --hours)")
@@ -4172,9 +4724,13 @@ def main(argv=None):
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
-    ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen")
+    ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold")
     ap.add_argument("--hours", type=float, default=24, help="with --top / --actors: how many hours back (default 24)")
+    ap.add_argument("--cert", metavar="PEM", help="with --sign-report: the examiner's certificate")
+    ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
+    ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
+    ap.add_argument("--reason", default="", help="with --supplement: why the supplementary report is issued")
     ap.add_argument("--activity", metavar="ACT-ID", help="with --actors: only this activity (ids are shown by --actors)")
     ap.add_argument("--layer", metavar="FILE", help="with --actors: also write the activity's ATT&CK Navigator layer (JSON)")
     a = ap.parse_args(argv)
@@ -4262,6 +4818,24 @@ def main(argv=None):
         code, msg = verify_report(os.path.abspath(a.verify_report), cfg)
         print(msg)
         return code
+    if a.timestamp_report or a.sign_report or a.review_report or a.supplement:
+        if a.timestamp_report:
+            ok, msg = timestamp_report(os.path.abspath(a.timestamp_report), cfg)
+        elif a.sign_report:
+            ok, msg = sign_report(os.path.abspath(a.sign_report), a.cert, a.key, cfg)
+        elif a.review_report:
+            ok, msg = (review_report(os.path.abspath(a.review_report), cfg, a.outcome, a.note) if a.outcome
+                       else (False, f"Give the outcome: --outcome {'|'.join(REVIEW_OUTCOMES)}"))
+        else:
+            ok, msg = supplementary_report(os.path.abspath(a.supplement), cfg, a.reason)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.reports:
+        print(reports_overview(cfg))
+        return 0
+    if a.report_guide:
+        print(report_guide_text())
+        return 0
     if a.block:
         ok, msg = block_ip_safely(a.block, cfg)
         print(msg)

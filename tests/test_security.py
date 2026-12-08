@@ -559,7 +559,11 @@ def test_forensic_report_states_what_a_court_report_needs(action, lang, cfg, tmp
     assert log[0].startswith("# CyberShield DFIR acquisition log") and len(log) == 1 + len(m["acquisition"])
     times = [a for a, _ in m["timeline"] if ISO_MS.match(a)]
     assert times == sorted(times)
-    assert m["custody"][0][1] == t["c_collect"] and ev["master"] in m["disposition"]
+    assert m["custody"][0][1] == t["c_collect"].format(exhibits=cs.exhibit_span(m["acquisition"])) and ev["master"] in m["disposition"]
+    ids = [r["exhibit"] for r in m["acquisition"]]
+    assert ids == [f"EX-{i:02d}" for i in range(1, len(ids) + 1)]               # exhibits numbered in acquisition order
+    assert all(r["description"] for r in m["acquisition"])
+    assert all(any(i in title for title, _ in m["facts"]) for i in ids)          # each exhibit's excerpt is labelled
     assert m["limits"] and m["interpretation"] and "sha256sum -c" in m["integrity"]
     if action == "custody":
         assert m["custody"][1][5] == t["c_copies"].format(ok=5, n=5)

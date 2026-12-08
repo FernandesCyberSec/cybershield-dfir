@@ -4,6 +4,23 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.19.0] - 2026-12-08
+### Added
+- **Exhibit numbers**: every acquired file is an exhibit (EX-01, EX-02…) with a description, cited in sections D, E and G, in `ACQUISITION.log` and in the CASE/UCO export.
+- **Optional MD5 and SHA-1** (`--extra-hashes md5,sha1` at install) next to SHA-256, in the report and in `ACQUISITION.md5` / `ACQUISITION.sha1`, with a note that they are only for comparison with other tools.
+- **RFC 3161 trusted timestamps** (`--tsa URL` at install, `--timestamp-report FILE`): only the report's SHA-256 is sent; the `.tsr` token is checked (status Granted, same digest) before it is kept, and the timestamp is recorded in the audit vault. Offline export still works and says how to timestamp later.
+- **Detached CMS signatures** (`--sign-report FILE --cert C --key K`) in `.p7s`, recorded in the vault.
+- **Peer review records** (`sudo cybershield --review-report FILE --outcome agreed|agreed-with-comments|disagreed --note …`) bound to the exact SHA-256 of the file; a self-review is flagged.
+- **Supplementary reports** (`sudo cybershield --supplement FILE --reason …`): `-S1`, `-S2`… name the original, its digest, the reason and the reviews; the original is never changed.
+- **CASE/UCO JSON-LD export** (`.case.jsonld`) and the report data (`.json`) next to every report.
+- `--verify-report` now also checks the timestamp token, the signature and lists the reviews.
+- `--reports` (every report and what protects it) and `--report-guide` (each section, why it is there, the provision it follows and how to check it); both also in the new console tab **5. Reports** and the dashboard's **Reports** window.
+
+### Changed
+- Reports are written to `SOC-Reports/`; reports in the earlier `Relatorios-SOC/` folder are still listed and verified.
+- Section D is now "Exhibits and acquisition log"; the triage console's title shows the running version.
+- Vault entries can hold up to 600 characters of text (was 180), so long report names, TSA details and review notes are kept whole.
+
 ## [4.18.0] - 2026-12-08
 ### Added
 - **Verified reference table** `rules/references.json`: 74 provisions (NIS2, GDPR, ISO/IEC 27001:2022 Annex A, NIST CSF 2.0, NIST SP 800-61r3, ISO/IEC 27037:2012, 27041:2015, 27042:2015, RFC 3227, SWGDE, ACPO, and the Portuguese Decree-Law No. 125/2025 and Law No. 58/2019), each with document, edition, provision, title and source, checked on 2026-12-08 against the official texts or the standards' published tables of contents.

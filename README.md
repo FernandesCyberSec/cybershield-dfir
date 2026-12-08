@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.18.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.18.0.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.18.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.18.0.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.19.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.19.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.19.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.19.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.18.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.19.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -313,12 +313,13 @@ Every report (incident, volatile state, chain of custody) is written for a case 
 | A | Request, scope and legal basis | who asked, when, why, what was in scope, under which authority (consent, policy, warrant) |
 | B | System examined | host, OS, kernel, machine-id, hardware and serial, IP and MAC addresses, time zone, **NTP sync**, last boot |
 | C | Tool and method | CyberShield version and **SHA-256 of the engine and rules**, the exact commands in RFC 3227 order, the impact of live acquisition, deviations |
-| D | Acquisition log | for **each file**: collected at (UTC, ms), bytes, SHA-256, command, collector — also in `ACQUISITION.log` in the evidence folder |
+| D | Exhibits and acquisition log | for **each exhibit** (EX-01, EX-02…): collected at (UTC, ms), file and description, bytes, SHA-256 (plus MD5/SHA-1 if enabled), command — also in `ACQUISITION.log` and `ACQUISITION.sha256` in the evidence folder |
 | E | Observed facts | the log line verbatim (never cut), indicators, excerpts of each evidence file |
 | F | Interpretation | "consistent with", alternative explanations (the rule's known false positives), recommended actions *not performed*, limitations |
 | G | Timeline (UTC) | alert → acquisition (per file) → sealing → report → vault seal |
 | H | Custody and disposition | who held the evidence, when and why, rows to fill in by hand, retention and final disposition |
-| I–K | Integrity, glossary, data protection, declaration and signatures | how to verify the report, GDPR note, examiner / reviewer / authoriser |
+| I–K | Integrity, glossary, data protection, declaration and signatures | how to verify the report (digest, vault seal, RFC 3161 token, signature), GDPR note, examiner / reviewer / authoriser |
+| L | References | every provision cited, with document, edition and source |
 
 All program text and reports are in international English (since v4.17; an old `lang` setting is ignored). Set the report fields once at install (they are kept across reinstalls):
 
@@ -327,6 +328,36 @@ sudo bash linux/install-linux.sh --yes --org "Org name" --legal-basis "Owner's c
      --examiner-role "Incident responder" --requester "Name" --retention "2 years"
 ```
 Without them the report says what is true for a personal lab (owner's consent, examination of one's own system). For a real case, the legal basis must be confirmed by a lawyer; a report documents a process, it does not make evidence admissible on its own. The Windows reports keep the earlier format for now.
+
+### Protecting and reviewing a report (v4.19)
+
+Reports are kept in `<evidence>/SOC-Reports/` (older reports in `Relatorios-SOC/` are still listed). Next to each report:
+
+| File | What it is | Made by |
+| :--- | :--- | :--- |
+| `.sha256` | the report's digest; also sealed in the audit vault when exported as root | always |
+| `.json` | the data the report states, used to write a supplementary report | always |
+| `.case.jsonld` | the same exhibits, hashes and actions in [CASE/UCO](https://caseontology.org/) JSON-LD, for forensic tools that import it | always |
+| `.tsr` | an **RFC 3161 timestamp token**: an independent authority signs that this exact file existed at that time | `--tsa URL` at install, or `--timestamp-report` |
+| `.p7s` | a detached **CMS signature** with the examiner's certificate | `--sign-report` |
+
+```bash
+sudo bash linux/install-linux.sh --yes --tsa https://freetsa.org/tsr --extra-hashes md5,sha1   # opt-in; kept across reinstalls
+cybershield --reports                                   # every report and what protects it
+cybershield --report-guide                              # what each section is for and how to check it (also tab 5 of the console)
+cybershield --timestamp-report REPORT.pdf               # ask the TSA again later (e.g. it was offline at export)
+cybershield --sign-report REPORT.pdf --cert examiner.crt --key examiner.key
+sudo cybershield --review-report REPORT.pdf --outcome agreed-with-comments --note "Timeline checked against auth.log"
+sudo cybershield --supplement REPORT.pdf --reason "Adds the sudo log requested by the peer reviewer"
+sudo cybershield --verify-report REPORT.pdf             # digest, vault seal, timestamp, signature and reviews
+```
+
+- **Exhibits.** Every acquired file has a number (EX-01…) used in sections D, E, G and in `ACQUISITION.log`, so a reader can cite "EX-02, line 14".
+- **MD5 / SHA-1** are off by default. They exist only to compare with tools and case files that still use them; SHA-256 stays the reference digest, and the report says so.
+- **Timestamps.** The request sends only the report's SHA-256 to the authority, never the report. FreeTSA is a free public service with no guarantee; an organisation should use its own or a qualified trust service provider (eIDAS). Verify with the authority's CA certificate (`--tsa-ca FILE`, or as shown in section I).
+- **Signatures.** `--sign-report` uses any X.509 certificate and key (openssl). A qualified signature with the Portuguese Citizen Card is a PAdES signature made inside the PDF with the official Autenticação.gov application; it does not need this option.
+- **Peer review** is recorded in the audit vault with the exact SHA-256 of the file reviewed, the reviewer and the outcome (`agreed`, `agreed-with-comments`, `disagreed`). A review by the examiner is flagged as a self-check.
+- **Corrections** never edit a report: `--supplement` writes `REPORT-S1.pdf`, which names the original and its digest, the reason and the reviews recorded, and leaves the original valid.
 
 ---
 
