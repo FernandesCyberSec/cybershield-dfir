@@ -1,0 +1,53 @@
+title: System Discovery Program Executed (auditd)
+id: 6a2f9d14-7c3b-4e5a-8b90-1f2e3d4c5b6a
+name: cs_lnx_discovery_exec
+status: experimental
+description: "A program that reports on the user, system or network was run in a login session. One alone is normal; many different ones in a few seconds are not (see the rapid discovery correlation)."
+references:
+    - https://attack.mitre.org/techniques/T1082/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.discovery
+    - attack.t1082
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SYSCALL'
+    selection_key:
+        - 'key="cs_exec"'
+    selection_exe:
+        - 'exe="/usr/bin/whoami"'
+        - 'exe="/usr/bin/id"'
+        - 'exe="/usr/bin/uname"'
+        - 'exe="/usr/bin/hostname"'
+        - 'exe="/usr/bin/hostnamectl"'
+        - 'exe="/usr/bin/ip"'
+        - 'exe="/usr/sbin/ip"'
+        - 'exe="/usr/sbin/ifconfig"'
+        - 'exe="/usr/bin/ss"'
+        - 'exe="/usr/bin/netstat"'
+        - 'exe="/usr/bin/ps"'
+        - 'exe="/usr/bin/getent"'
+        - 'exe="/usr/bin/lscpu"'
+        - 'exe="/usr/bin/lsblk"'
+        - 'exe="/usr/bin/lsusb"'
+        - 'exe="/usr/bin/lspci"'
+        - 'exe="/usr/bin/last"'
+        - 'exe="/usr/bin/w"'
+        - 'exe="/usr/bin/who"'
+        - 'exe="/usr/bin/groups"'
+        - 'exe="/usr/sbin/arp"'
+        - 'exe="/usr/sbin/route"'
+        - 'exe="/usr/bin/crontab"'
+        - 'exe="/usr/bin/printenv"'
+        - 'exe="/usr/bin/env"'
+        - 'exe="/usr/bin/find"'
+    condition: selection_type and selection_key and selection_exe
+falsepositives:
+    - Every single run is normal; only the correlation alerts
+level: informational
+cybershield:
+    id: cs-lin-025

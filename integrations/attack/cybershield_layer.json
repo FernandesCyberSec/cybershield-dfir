@@ -160,6 +160,25 @@
       ]
     },
     {
+      "techniqueID": "T1082",
+      "tactic": "discovery",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "System Information Discovery | rules: cs-lin-025 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-025"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1098",
       "tactic": "persistence",
       "score": 2,
@@ -407,6 +426,25 @@
       ]
     },
     {
+      "techniqueID": "T1552.001",
+      "tactic": "credential-access",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Unsecured Credentials: Credentials In Files | rules: cs-lin-024 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-024"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1574.006",
       "tactic": "execution",
       "score": 2,
@@ -521,6 +559,25 @@
       ]
     },
     {
+      "techniqueID": "T1699",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Direct Prompt Injection | rules: cs-lin-026 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-026"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1053",
       "tactic": "execution",
       "enabled": true,
@@ -583,6 +640,12 @@
     {
       "techniqueID": "T1548",
       "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1552",
+      "tactic": "credential-access",
       "enabled": true,
       "showSubtechniques": true
     },

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.12 — Uninstaller (Linux)
+# CyberShield DFIR v4.13 — Uninstaller (Linux)
 # License: MIT | Educational & lab use only
 # Keeps the audit vault (log + HMAC key) unless you explicitly choose to delete it.
 set -euo pipefail
@@ -11,7 +11,7 @@ fi
 VAULT_DIR=/var/lib/cybershield-vault
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.12 — Uninstaller (Linux)"
+echo "  CyberShield DFIR v4.13 — Uninstaller (Linux)"
 echo "=================================================================="
 read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 [ "${ACK^^}" = "YES" ] || exit 1
@@ -19,6 +19,17 @@ read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 systemctl disable --now cybershield-dfir.service 2>/dev/null || true
 rm -f /etc/systemd/system/cybershield-dfir.service
 systemctl daemon-reload
+if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we planted, only if still untouched
+    while read -r sum path; do
+        [ -n "$path" ] && [ -f "$path" ] || continue
+        if [ "$(sha256sum "$path" | cut -d' ' -f1)" = "$sum" ]; then
+            rm -f "$path"; rmdir --ignore-fail-on-non-empty "$(dirname "$path")" 2>/dev/null || true
+            echo "[OK] Decoy removed: $path"
+        else
+            echo "[INFO] $path was changed after it was planted: left in place."
+        fi
+    done < /etc/cybershield/honeytokens.list
+fi
 rm -rf /usr/local/lib/cybershield /etc/cybershield
 rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop
 pkill -f "cybershield_linux.py --notify" 2>/dev/null || true

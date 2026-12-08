@@ -13,3 +13,18 @@
 # by the Sigma rule cs-lin-019.
 -a always,exit -F arch=b64 -S unlink,unlinkat,rename,renameat,truncate,ftruncate -F dir=/var/log -F exe!=/usr/sbin/logrotate -k cs_logwipe
 -a always,exit -F arch=b64 -S openat -F dir=/var/log -F a2&0x200 -F exe!=/usr/sbin/logrotate -k cs_logwipe
+
+# Programs started in login sessions (cs-lin-025 rapid discovery, cs-lin-026 AI agent without confirmations).
+# This records the command line of every program run by a logged-in user; it stays in /var/log/audit (root only).
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=unset -k cs_exec
+
+# Persistence locations: a change here makes the daemon run the file integrity scan at once instead of within 60 s
+# (an automated intruder can add and remove a key between two scans). The installer adds the users' ~/.ssh.
+-w /etc/cron.d -p wa -k cs_persist
+-w /etc/crontab -p wa -k cs_persist
+-w /var/spool/cron -p wa -k cs_persist
+-w /etc/systemd/system -p wa -k cs_persist
+-w /etc/ld.so.preload -p wa -k cs_persist
+-w /root/.ssh -p wa -k cs_persist
+
+# Decoy credential files (cs-lin-024): the installer adds one read watch per decoy, key cs_honeytoken.

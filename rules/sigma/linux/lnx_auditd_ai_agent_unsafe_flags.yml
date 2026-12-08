@@ -1,0 +1,37 @@
+title: AI Coding Agent Run With Its Confirmations Disabled
+id: 1b9e5d37-4f2a-4c8e-a7d6-9e0c3b2a1f48
+status: experimental
+description: "An AI command-line agent (Claude Code, Gemini CLI, Amazon Q) was started with the option that lets it run tools without asking. Malicious npm packages (s1ngularity, 2025) did exactly this to make the developer's own agent search the disk for credentials. Legitimate if you started it; investigate if you did not."
+references:
+    - https://attack.mitre.org/techniques/T1699/
+    - https://socket.dev/blog/nx-packages-compromised
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.execution
+    - attack.t1699
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=EXECVE'
+    selection_flag:
+        - '"--dangerously-skip-permissions"'
+        - '"--yolo"'
+        - '"--trust-all-tools"'
+    condition: selection_type and selection_flag
+falsepositives:
+    - The owner running an AI agent in unattended mode on purpose
+level: medium
+cybershield:
+    id: cs-lin-026
+    cvss: 6.6
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:N
+    tactic: TA0002 Execution
+    mitre: T1699 Direct Prompt Injection
+    cwe: CWE-1426 (Improper Validation of Generative AI Output)
+    sensor: auditd (execve arguments, key cs_exec)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    note: "Find the parent process: sudo ausearch -k cs_exec -i | grep -B2 -- '--dangerously\\|--yolo\\|--trust-all'. An npm, pip or node parent means a package started it."

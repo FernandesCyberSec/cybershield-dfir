@@ -95,7 +95,7 @@
     "sensor": "Linux auth log (PAM/sshd)",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
     "falsepositives": [
-      "Users mistyping their password"
+      "Misconfigured automation retrying with a wrong password"
     ],
     "sigma_id": "981823f1-5584-4993-8025-f7eb06970110",
     "sigma_correlation_id": "986e6c9a-a98a-4066-803d-9d8e59ec1634",
@@ -853,6 +853,148 @@
     "sigma_id": "9b3d7e24-1a6c-4f85-b2d0-7c8e5f4a3d61"
   },
   {
+    "id": "cs-lin-024",
+    "title": "Decoy Credential File Read (Honeytoken)",
+    "platform": "linux",
+    "logsource": "/var/log/audit/audit.log",
+    "keyword_groups": [
+      [
+        "type=SYSCALL"
+      ],
+      [
+        "key=\"cs_honeytoken\""
+      ]
+    ],
+    "keywords_exclude": [
+      "exe=\"/usr/bin/duplicity\"",
+      "exe=\"/usr/bin/restic\"",
+      "exe=\"/usr/bin/borg\"",
+      "exe=\"/usr/bin/timeshift\""
+    ],
+    "cvss": 8.4,
+    "severity": "HIGH",
+    "sla": "1 h (High)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:N",
+    "tactic": "TA0006 Credential Access",
+    "mitre": "T1552.001 Unsecured Credentials: Credentials In Files",
+    "cwe": "CWE-522 (Insufficiently Protected Credentials)",
+    "sensor": "auditd (read watch on decoy files, key cs_honeytoken)",
+    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "note": "The decoys are listed in /etc/cybershield/honeytokens.list. The comm= and exe= fields say which program read it; check what else it did with: sudo ausearch -k cs_honeytoken -i",
+    "falsepositives": [
+      "The owner opening the decoy file out of curiosity",
+      "Backup or search tools that read whole home folders (add them to the filter)"
+    ],
+    "sigma_id": "3c7e1f0a-5b2d-4e8c-9a61-0d4f7b2e9c35",
+    "tags": [
+      "attack.credential-access",
+      "attack.t1552.001"
+    ]
+  },
+  {
+    "id": "cs-lin-025",
+    "title": "Rapid Automated Discovery in One Session",
+    "platform": "linux",
+    "logsource": "/var/log/audit/audit.log",
+    "keyword_groups": [
+      [
+        "type=SYSCALL"
+      ],
+      [
+        "key=\"cs_exec\""
+      ],
+      [
+        "exe=\"/usr/bin/whoami\"",
+        "exe=\"/usr/bin/id\"",
+        "exe=\"/usr/bin/uname\"",
+        "exe=\"/usr/bin/hostname\"",
+        "exe=\"/usr/bin/hostnamectl\"",
+        "exe=\"/usr/bin/ip\"",
+        "exe=\"/usr/sbin/ip\"",
+        "exe=\"/usr/sbin/ifconfig\"",
+        "exe=\"/usr/bin/ss\"",
+        "exe=\"/usr/bin/netstat\"",
+        "exe=\"/usr/bin/ps\"",
+        "exe=\"/usr/bin/getent\"",
+        "exe=\"/usr/bin/lscpu\"",
+        "exe=\"/usr/bin/lsblk\"",
+        "exe=\"/usr/bin/lsusb\"",
+        "exe=\"/usr/bin/lspci\"",
+        "exe=\"/usr/bin/last\"",
+        "exe=\"/usr/bin/w\"",
+        "exe=\"/usr/bin/who\"",
+        "exe=\"/usr/bin/groups\"",
+        "exe=\"/usr/sbin/arp\"",
+        "exe=\"/usr/sbin/route\"",
+        "exe=\"/usr/bin/crontab\"",
+        "exe=\"/usr/bin/printenv\"",
+        "exe=\"/usr/bin/env\"",
+        "exe=\"/usr/bin/find\""
+      ]
+    ],
+    "threshold": {
+      "count": 6,
+      "window_sec": 20,
+      "distinct": "exe",
+      "group_by": "session",
+      "group_by_field": "ses"
+    },
+    "cvss": 5.5,
+    "severity": "MEDIUM",
+    "sla": "8 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+    "tactic": "TA0007 Discovery",
+    "mitre": "T1082 System Information Discovery",
+    "cwe": "CWE-200 (Exposure of Sensitive Information to an Unauthorized Actor)",
+    "sensor": "auditd (execve of login sessions, key cs_exec)",
+    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "note": "The alert lists the programs. See every command of that session with: sudo ausearch -k cs_exec --session N -i",
+    "falsepositives": [
+      "System information tools that run many programs (neofetch, inxi, hardinfo)",
+      "The owner's own scripts"
+    ],
+    "sigma_id": "6a2f9d14-7c3b-4e5a-8b90-1f2e3d4c5b6a",
+    "sigma_correlation_id": "8d4b2c71-0e9f-4a3d-b6c5-2f1e0a9d8c7b",
+    "tags": [
+      "attack.discovery",
+      "attack.t1082"
+    ]
+  },
+  {
+    "id": "cs-lin-026",
+    "title": "AI Coding Agent Run With Its Confirmations Disabled",
+    "platform": "linux",
+    "logsource": "/var/log/audit/audit.log",
+    "keyword_groups": [
+      [
+        "type=EXECVE"
+      ],
+      [
+        "\"--dangerously-skip-permissions\"",
+        "\"--yolo\"",
+        "\"--trust-all-tools\""
+      ]
+    ],
+    "cvss": 6.6,
+    "severity": "MEDIUM",
+    "sla": "8 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:N",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1699 Direct Prompt Injection",
+    "cwe": "CWE-1426 (Improper Validation of Generative AI Output)",
+    "sensor": "auditd (execve arguments, key cs_exec)",
+    "compliance": "NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)",
+    "note": "Find the parent process: sudo ausearch -k cs_exec -i | grep -B2 -- '--dangerously\\|--yolo\\|--trust-all'. An npm, pip or node parent means a package started it.",
+    "falsepositives": [
+      "The owner running an AI agent in unattended mode on purpose"
+    ],
+    "sigma_id": "1b9e5d37-4f2a-4c8e-a7d6-9e0c3b2a1f48",
+    "tags": [
+      "attack.execution",
+      "attack.t1699"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",
@@ -896,7 +1038,7 @@
     "sensor": "Windows Security event log",
     "compliance": "NIS2 Art. 23 | GDPR Art. 33 | ISO/IEC 27001 A.5.24",
     "falsepositives": [
-      "Users mistyping their password"
+      "Services or scheduled tasks with an expired password"
     ],
     "sigma_id": "6ab38b39-0454-4fb0-bd75-69d309293a42",
     "sigma_correlation_id": "cd343118-2b34-412f-9dd7-83960e23672d",

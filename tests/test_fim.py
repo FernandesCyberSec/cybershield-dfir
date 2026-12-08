@@ -98,7 +98,7 @@ def test_audit_rules_file_is_valid_and_matches_the_sigma_keys():
     text = open(os.path.join(os.path.dirname(__file__), "..", "linux", "audit", "cybershield.rules"), encoding="utf-8").read()
     rules = [l for l in text.splitlines() if l and not l.startswith("#")]
     assert all(l.startswith(("-w ", "-a always,exit")) for l in rules)
-    assert {"cs_identity", "cs_logwipe"} == {l.split("-k ")[1] for l in rules}
+    assert {"cs_identity", "cs_logwipe", "cs_exec", "cs_persist"} == {l.split("-k ")[1] for l in rules}
     compiled = json.dumps(json.load(open(RULES, encoding="utf-8")))
     assert 'key=\\"cs_identity\\"' in compiled and 'key=\\"cs_logwipe\\"' in compiled
 
@@ -117,7 +117,7 @@ def test_audit_rules_respect_kernel_limits():
     """Found on the author's machine (v4.12.0): two exe fields in one rule -> EINVAL, rule not loaded."""
     text = open(os.path.join(os.path.dirname(__file__), "..", "linux", "audit", "cybershield.rules"), encoding="utf-8").read()
     rules = [l for l in text.splitlines() if l.startswith("-a ")]
-    assert len(rules) == 2
+    assert len(rules) == 3
     for r in rules:
         fields = [f.split("=")[0].rstrip("!<>&") for f in r.split(" -F ")[1:]]
         assert fields.count("exe") <= 1 and "arch" in fields

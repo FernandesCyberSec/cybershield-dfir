@@ -42,7 +42,9 @@ LOGSOURCES = {
     ("windows", "security"): ("windows", None),
 }
 FIELD_OPS = {None: "equals", "contains": "contains", "startswith": "startswith", "endswith": "endswith"}
-GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName": "user", "User": "user", "user": "user"}
+GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName": "user", "User": "user", "user": "user",
+            "ses": "session"}                                          # auditd login session
+DISTINCT = {"exe": "exe"}                                     # value_count correlations: distinct auditd executables
 METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
@@ -189,18 +191,23 @@ def compile_rules(sigma_dir=SIGMA_DIR):
         if "correlation" not in doc:
             continue
         c = doc["correlation"]
-        if c.get("type") != "event_count" or len(c.get("rules", [])) != 1:
-            raise CompileError(f"{where}: only event_count correlations over one rule are supported")
+        if c.get("type") not in ("event_count", "value_count") or len(c.get("rules", [])) != 1:
+            raise CompileError(f"{where}: only event_count / value_count correlations over one rule are supported")
         base = by_ref.get(c["rules"][0])
         if base is None:
             raise CompileError(f"{where}: unknown base rule {c['rules'][0]!r}")
         cond = c.get("condition") or {}
-        if set(cond) != {"gte"}:
+        if set(cond) - {"field"} != {"gte"}:
             raise CompileError(f"{where}: only 'gte' correlation conditions are supported")
         group_fields = c.get("group-by") or []
         if len(group_fields) > 1:
             raise CompileError(f"{where}: at most one group-by field is supported")
         threshold = {"count": int(cond["gte"]), "window_sec": timespan_seconds(c.get("timespan"), where)}
+        if c["type"] == "value_count":
+            field = cond.get("field") or c.get("field")
+            if field not in DISTINCT:
+                raise CompileError(f"{where}: unsupported value_count field {field!r}")
+            threshold["distinct"] = DISTINCT[field]
         if group_fields:
             if group_fields[0] not in GROUP_BY:
                 raise CompileError(f"{where}: unsupported group-by field {group_fields[0]!r}")
@@ -223,6 +230,8 @@ def compile_rules(sigma_dir=SIGMA_DIR):
             continue
         base.update({"title": doc["title"], "threshold": threshold, "severity": str(doc.get("level", "medium")).upper(),
                      "sigma_correlation_id": doc["id"]})
+        if doc.get("falsepositives"):
+            base["falsepositives"] = [str(f) for f in doc["falsepositives"]]
         base.update({k: meta[k] for k in METADATA if k in meta})
         base["tags"] = sorted(set(base.get("tags", [])) | set(doc.get("tags", [])))
     out = []

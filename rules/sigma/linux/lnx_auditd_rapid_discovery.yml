@@ -1,0 +1,36 @@
+title: Rapid Automated Discovery in One Session
+id: 8d4b2c71-0e9f-4a3d-b6c5-2f1e0a9d8c7b
+status: experimental
+description: "Six or more different discovery programs (whoami, id, uname, ip, ps, ss...) run in the same login session within 20 seconds. People type a few of these; scripts and AI agents run a whole set at machine speed. AI-orchestrated intrusions start exactly like this."
+references:
+    - https://attack.mitre.org/techniques/T1082/
+    - https://attack.mitre.org/techniques/T1033/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.discovery
+    - attack.t1082
+correlation:
+    type: value_count
+    rules:
+        - cs_lnx_discovery_exec
+    group-by:
+        - ses
+    timespan: 20s
+    condition:
+        gte: 6
+        field: exe
+falsepositives:
+    - System information tools that run many programs (neofetch, inxi, hardinfo)
+    - The owner's own scripts
+level: medium
+cybershield:
+    cvss: 5.5
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N
+    tactic: TA0007 Discovery
+    mitre: T1082 System Information Discovery
+    cwe: CWE-200 (Exposure of Sensitive Information to an Unauthorized Actor)
+    sensor: auditd (execve of login sessions, key cs_exec)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    note: "The alert lists the programs. See every command of that session with: sudo ausearch -k cs_exec --session N -i"

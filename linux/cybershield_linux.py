@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.12 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.13 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -37,7 +37,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.12.2"
+__version__ = "4.13.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -403,6 +403,8 @@ def evaluate_sigma_line(line, rules, source=None):
         return None
     al = dict(best)
     al["details"] = sanitize_field(line, 240)
+    if best.get("threshold"):
+        al["_line"] = line[:4096]                   # full line for the correlator (session, executable); never stored
     return al
 
 
@@ -417,6 +419,7 @@ def evaluate_sigma_alerts(line, rules, source=None):
         if r.get("correlation_of") and rule_matches(r, line, source):
             esc = dict(r)
             esc["details"] = sanitize_field(line, 240)
+            esc["_line"] = line[:4096]
             out.append(esc)
     return out
 
@@ -431,6 +434,9 @@ class AlertCorrelator:
 
     @staticmethod
     def _group(alert, group_by):
+        if group_by == "session":                       # auditd login session (ses=N), unset sessions are not grouped
+            m = re.search(r"\bses=(\d+)", alert.get("_line") or alert.get("details", ""))
+            return m.group(1) if m and m.group(1) != "4294967295" else "-"
         iocs = extract_iocs(alert.get("details", ""))
         if group_by == "ip":
             return iocs["ips"][0] if iocs["ips"] else "-"
@@ -441,25 +447,37 @@ class AlertCorrelator:
         return "*"
 
     def submit(self, alert):
+        line = alert.pop("_line", None)
         thr = alert.get("threshold") or {}
         count = max(1, int(thr.get("count", 1) or 1))
         window = float(thr.get("window_sec", 60) or 60)
-        group = self._group(alert, thr.get("group_by") or alert.get("group_by"))
+        group = self._group(dict(alert, _line=line), thr.get("group_by") or alert.get("group_by"))
         key = (alert.get("id"), group)
         now = self.clock()
         if len(self.windows) > 5000:
-            self.windows = {k: q for k, q in self.windows.items() if q and now - q[-1] <= window}
+            self.windows = {k: q for k, q in self.windows.items() if q and now - q[-1][0] <= window}
         if count > 1:
             q = self.windows.setdefault(key, deque())
-            q.append(now)
-            while q and now - q[0] > window:
+            value = None
+            if thr.get("distinct") == "exe":            # value_count: distinct executables, not events
+                m = re.search(r'\bexe="([^"]+)"', line or alert.get("details", ""))
+                value = m.group(1) if m else "?"
+            q.append((now, value))
+            while q and now - q[0][0] > window:
                 q.popleft()
-            if len(q) < count:
+            seen = [v for _, v in q]
+            n = len(set(seen)) if thr.get("distinct") else len(seen)
+            if n < count:
                 return None
             q.clear()
             alert = dict(alert)
-            alert["occurrences"] = count
-            alert["details"] = sanitize_field(f"{count} events within {int(window)}s (group: {group}). Last: {alert.get('details', '')}", 240)
+            alert["occurrences"] = n
+            if thr.get("distinct"):
+                names = ", ".join(sorted({os.path.basename(v) for v in seen if v}))
+                alert["details"] = sanitize_field(f"{n} different programs within {int(window)}s in session {group}: {names}. "
+                                                  f"Last: {alert.get('details', '')}", 240)
+            else:
+                alert["details"] = sanitize_field(f"{count} events within {int(window)}s (group: {group}). Last: {alert.get('details', '')}", 240)
         suppress = float(alert.get("suppress_sec", 0) or 0)
         if suppress > 0:
             last = self.last_fire.get(key)
@@ -821,7 +839,10 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                     follower.add(p, from_end=True)
                 maintain_mirror(cfg, mirror_present_at_start)
                 last_reload = time.monotonic()
+            persist_change = False
             for source, line in follower.poll():
+                if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
+                    persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):
                     al = correlator.submit(al)
                     if al and al.get("skip_during_shutdown") and system_shutting_down():
@@ -829,6 +850,11 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                     if al:
                         al["source"] = source
                         process_alert(cfg, al)
+            if persist_change:
+                try:
+                    fim.scan(force=True)                 # its lines go to fim.log, read on the next poll (3 s)
+                except OSError as e:
+                    warn(f"file integrity monitoring: {e}")
         except Exception as e:  # noqa: BLE001 - keep the daemon alive, systemd restarts on fatal errors
             warn(f"loop error: {e}")
         time.sleep(poll_sec)
@@ -2005,7 +2031,7 @@ def inspection_commands(alert_data):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.12 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.13 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -2037,7 +2063,7 @@ UI = {
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
-        "title": "CyberShield DFIR v4.12 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.13 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -2562,9 +2588,17 @@ def doctor(cfg, runner=command_output, now=None):
     if shutil_which("auditctl"):
         if root:
             loaded = runner(["auditctl", "-l"])
-            ok = "cs_identity" in loaded and "cs_logwipe" in loaded
-            add("OK" if ok else "FAIL", "auditd rules", "cs_identity and cs_logwipe loaded" if ok
-                else "CyberShield audit rules not loaded: sudo augenrules --load")
+            want = ["cs_identity", "cs_logwipe", "cs_exec", "cs_persist"]
+            decoys = honeytokens()
+            if decoys:
+                want.append("cs_honeytoken")
+            missing = [k for k in want if k not in loaded]
+            add("FAIL" if missing else "OK", "auditd rules",
+                f"missing {', '.join(missing)}: sudo augenrules --load (or reinstall)" if missing
+                else f"{loaded.count('cs_')} CyberShield rules loaded ({', '.join(k[3:] for k in want)})")
+            add("OK" if decoys else "WARN", "Decoy credentials",
+                f"{len(decoys)} watched: " + ", ".join(decoys) if decoys
+                else "none planted (reinstall without --no-honeytokens to add them)")
         else:
             add("OK", "auditd rules", "auditd installed (run with sudo to check the loaded rules)")
 
@@ -2616,6 +2650,18 @@ def doctor(cfg, runner=command_output, now=None):
         add("OK" if os.path.isdir(net) else "WARN", "Remote mirror", f"{net} " + ("mounted" if os.path.isdir(net)
             else "not found (volume not mounted?): entries are caught up when it returns"))
     return res
+
+
+HONEYTOKEN_LIST = "/etc/cybershield/honeytokens.list"
+
+
+def honeytokens(path=None):
+    """Paths of the decoy credential files the installer planted (root-only list)."""
+    try:
+        with open(path or HONEYTOKEN_LIST, "r", encoding="utf-8") as f:
+            return [line.split("  ", 1)[1].strip() for line in f if "  " in line]
+    except OSError:
+        return []
 
 
 def shutil_which(name):

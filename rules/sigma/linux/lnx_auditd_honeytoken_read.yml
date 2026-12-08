@@ -1,0 +1,41 @@
+title: Decoy Credential File Read (Honeytoken)
+id: 3c7e1f0a-5b2d-4e8c-9a61-0d4f7b2e9c35
+status: experimental
+description: "A decoy credentials file planted by the installer was opened for reading. No legitimate program uses it, so a read means someone or something is searching the machine for credentials: typical of automated and AI-driven intrusions, which read every credential they can find."
+references:
+    - https://attack.mitre.org/techniques/T1552/001/
+    - https://www.okta.com/blog/threat-intelligence/the-s1ngularity-attack--when-attackers-prompt-your-ai-agents-to/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.credential-access
+    - attack.t1552.001
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SYSCALL'
+    selection_key:
+        - 'key="cs_honeytoken"'
+    filter_backup:
+        - 'exe="/usr/bin/duplicity"'
+        - 'exe="/usr/bin/restic"'
+        - 'exe="/usr/bin/borg"'
+        - 'exe="/usr/bin/timeshift"'
+    condition: selection_type and selection_key and not filter_backup
+falsepositives:
+    - The owner opening the decoy file out of curiosity
+    - Backup or search tools that read whole home folders (add them to the filter)
+level: high
+cybershield:
+    id: cs-lin-024
+    cvss: 8.4
+    sla: 1 h (High)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:N
+    tactic: TA0006 Credential Access
+    mitre: "T1552.001 Unsecured Credentials: Credentials In Files"
+    cwe: CWE-522 (Insufficiently Protected Credentials)
+    sensor: auditd (read watch on decoy files, key cs_honeytoken)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    note: "The decoys are listed in /etc/cybershield/honeytokens.list. The comm= and exe= fields say which program read it; check what else it did with: sudo ausearch -k cs_honeytoken -i"

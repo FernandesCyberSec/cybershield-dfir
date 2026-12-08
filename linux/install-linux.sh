@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.12 — Linux installer
+# CyberShield DFIR v4.13 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
 # Non-interactive:  sudo bash linux/install-linux.sh --yes --lang PT --profile PROD --net-dir /mnt/nas/cs --add-user alice \
-#                                                    [--no-notify] [--auto-open 7.5|off]
+#                                                    [--no-notify] [--auto-open 7.5|off] [--no-honeytokens]
 #                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
 #                                                    --requester "Name" --retention "..."
 set -euo pipefail
@@ -28,7 +28,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET=""
-ASSUME_YES=0 NOTIFY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+ASSUME_YES=0 NOTIFY="" HONEY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
@@ -37,6 +37,8 @@ while [ $# -gt 0 ]; do
         --net-dir)  NET_DIR="${2:-}"; NET_DIR_SET=1; shift ;;
         --add-user) ADD_USER="${2:-}"; ADD_USER_SET=1; shift ;;
         --no-notify) NOTIFY="n" ;;
+        --honeytokens) HONEY="y" ;;
+        --no-honeytokens) HONEY="n" ;;
         --auto-open) AUTO_OPEN="${2:-}"; shift ;;
         --org)       REP_ORG="${2:-}"; shift ;;
         --legal-basis) REP_LEGAL="${2:-}"; shift ;;
@@ -67,7 +69,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.12 — Installer (Linux)"
+echo "  CyberShield DFIR v4.13 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -134,6 +136,8 @@ elif valid_score "$AUTO_OPEN"; then
 else
     echo "[ERROR] The automatic-open score must be a number between 0 and 10, or 'off'." >&2; exit 1
 fi
+
+[ -n "$HONEY" ] || ask HONEY "Plant decoy credential files (honeytokens) that raise an alert when something reads them? [Y/n]: " "Y"
 
 # --- files -------------------------------------------------------------------
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
@@ -232,25 +236,78 @@ install -d -o root -g "$GROUP" -m 0750 /var/log/cybershield
 
 # auditd rules for cs-lin-017/018/019/021 (loaded before the daemon starts, so loading them raises no alert).
 AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"
+HONEY_LIST="$ETC_DIR/honeytokens.list"     # "sha256  path" of each decoy this installer planted (root only)
+# The running service would see this section (rule reload, decoy checks) as an attack: stop it until the restart below.
+systemctl stop cybershield-dfir.service 2>/dev/null || true
+
+plant_decoy() { # plant_decoy PATH OWNER: a fake AWS credentials file, only where no file exists
+    local path="$1" owner="$2" dir id secret
+    dir="$(dirname "$path")"
+    if [ -e "$path" ]; then
+        grep -q "  $path\$" "$HONEY_LIST.new" 2>/dev/null || echo "[INFO] $path already exists (not a decoy of ours): left alone."
+        return 0
+    fi
+    [ -d "$dir" ] || install -d -o "$owner" -g "$(id -gn "$owner")" -m 0700 "$dir"
+    id="AKIA$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-16)"
+    secret="$(head -c 900 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9/+' | cut -c1-40)"
+    printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path"
+    chown "$owner:$(id -gn "$owner")" "$path"
+    chmod 0600 "$path"
+    echo "$(sha256sum "$path" | cut -d' ' -f1)  $path" >> "$HONEY_LIST.new"
+}
+
 if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_RULES_SRC" ]; then
-    install -o root -g root -m 0640 "$AUDIT_RULES_SRC" /etc/audit/rules.d/cybershield.rules
+    RULES_TMP="$(mktemp)"
+    cat "$AUDIT_RULES_SRC" > "$RULES_TMP"
+    USER_HOME=""
+    [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && USER_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    if [ -n "$USER_HOME" ] && [ -d "$USER_HOME/.ssh" ]; then
+        echo "-w $USER_HOME/.ssh -p wa -k cs_persist" >> "$RULES_TMP"
+    fi
+    # Decoys: keep ours that are untouched, remove them if declined, plant new ones only where nothing exists.
+    : > "$HONEY_LIST.new"; chmod 0600 "$HONEY_LIST.new"
+    if [ -f "$HONEY_LIST" ]; then
+        while read -r sum path; do
+            [ -n "$path" ] && [ -f "$path" ] || continue
+            if [ "$(sha256sum "$path" | cut -d' ' -f1)" != "$sum" ]; then
+                echo "[INFO] $path changed since it was planted: no longer treated as a decoy, left alone."
+            elif [[ "${HONEY,,}" == "n" ]]; then
+                rm -f "$path"; rmdir --ignore-fail-on-non-empty "$(dirname "$path")" 2>/dev/null || true
+                echo "[OK] Decoy removed: $path"
+            else
+                echo "$sum  $path" >> "$HONEY_LIST.new"
+            fi
+        done < "$HONEY_LIST"
+    fi
+    if [[ "${HONEY,,}" != "n" ]]; then
+        plant_decoy /root/.aws/credentials root
+        [ -n "$USER_HOME" ] && plant_decoy "$USER_HOME/.aws/credentials" "$SUDO_USER"
+    fi
+    mv -f "$HONEY_LIST.new" "$HONEY_LIST"
+    while read -r _ path; do
+        [ -n "$path" ] && echo "-w $path -p r -k cs_honeytoken" >> "$RULES_TMP"
+    done < "$HONEY_LIST"
+    [ -s "$HONEY_LIST" ] && echo "[OK] $(wc -l < "$HONEY_LIST") decoy credential file(s) watched (list: $HONEY_LIST)."
+    install -o root -g root -m 0640 "$RULES_TMP" /etc/audit/rules.d/cybershield.rules
+    rm -f "$RULES_TMP"
+    AUDIT_WANT="$(grep -c -E '^-[aw] ' /etc/audit/rules.d/cybershield.rules)"
     AUDIT_OUT="$(augenrules --load 2>&1)" || true
     # augenrules can exit non-zero because of another package's rule: what matters is whether ours are loaded.
-    AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_(identity|logwipe)')" || AUDIT_LOADED=0
-    if [ "$AUDIT_LOADED" -ge 6 ]; then
-        echo "[OK] auditd rules loaded ($AUDIT_LOADED rules: account files, log deletion)."
+    AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_[a-z]+')" || AUDIT_LOADED=0
+    if [ "$AUDIT_LOADED" -ge "$AUDIT_WANT" ]; then
+        echo "[OK] auditd rules loaded ($AUDIT_LOADED: account files, log deletion, programs run, persistence, decoys)."
     else
-        echo "[WARN] auditd rules installed but only $AUDIT_LOADED of 6 are loaded. augenrules said:"
+        echo "[WARN] auditd rules installed but only $AUDIT_LOADED of $AUDIT_WANT are loaded. augenrules said:"
         printf '%s\n' "$AUDIT_OUT" | grep -v '^$' | tail -5 | sed 's/^/         /'
         echo "       Check: sudo auditctl -s (enabled 2 = rules locked until reboot); sudo systemctl status auditd"
     fi
 else
-    echo "[INFO] auditd is not installed: rules cs-lin-017/018/019/021 stay inactive (sudo apt install auditd, then reinstall)."
+    echo "[INFO] auditd is not installed: rules cs-lin-017/018/019/021/024/025/026 stay inactive (sudo apt install auditd, then reinstall)."
 fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.12 detection daemon (educational)
+Description=CyberShield DFIR v4.13 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -293,7 +350,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.12 installed.
+[OK] CyberShield DFIR v4.13 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

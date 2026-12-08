@@ -4,6 +4,19 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.13.0] - 2026-12-08
+### Added (defences against automated and AI-driven intrusions)
+- **Decoy credentials (honeytokens)**, `cs-lin-024` (high 8.4, T1552.001): fake `~/.aws/credentials` for root and the installing user (only where none exists), read-watched by auditd; listed in `/etc/cybershield/honeytokens.list`; `--no-honeytokens` and the uninstaller remove them, a decoy changed by its owner is never deleted; backup tools filtered.
+- **Rapid automated discovery**, `cs-lin-025` (medium 5.5, T1082): six different discovery programs in one auditd session within 20 s. New Sigma `value_count` correlation support (distinct values per group) and `group-by: ses` in the compiler and the engine's correlator.
+- **AI coding agent run without confirmations**, `cs-lin-026` (medium 6.6, T1699 Direct Prompt Injection): `--dangerously-skip-permissions`, `--yolo`, `--trust-all-tools` in an execve record (s1ngularity pattern).
+- **Real-time persistence detection**: auditd watches (cron, systemd units, `ld.so.preload`, `~/.ssh`) make the daemon run the integrity scan immediately.
+- auditd rules: execve of login sessions (`cs_exec`), persistence (`cs_persist`), decoys (`cs_honeytoken`). `--doctor` checks every key and lists the decoys.
+- Wazuh rules 100238–100240 (T1699 has no `<mitre>` block: Wazuh's ATT&CK database predates it).
+- Tests on **real auditd 3.1.2 records** captured on a 6.x kernel, plus correlation window, per-session and distinct-program tests.
+
+### Fixed
+- Reinstalling raised alerts against itself (`cs-lin-021` for the audit rule reload): the installer now stops the service before touching the audit rules and restarts it afterwards.
+
 ## [4.12.2] - 2026-12-08
 ### Fixed
 - **CI green again (red since 4.8.0).** Found from the author's CI log:

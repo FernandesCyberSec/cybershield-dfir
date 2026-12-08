@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.12 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR v4.13 — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.12.2.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.12.2.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.12.2.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.12.2.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.13.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.13.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.13.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.13.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.12.2.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.13.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -167,6 +167,9 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-021` Audit Rules Removed or Auditing Disabled (auditd) | high | 8.8 | T1685.004 | 2 | — |
 | `cs-lin-022` System Clock Not Synchronised (health) | medium | 5.3 | — (no technique) | 1 | — |
 | `cs-lin-023` System Clock Changed by More Than Two Minutes (health) | medium | 4.4 | — (no technique) | 2 | — |
+| `cs-lin-024` Decoy Credential File Read (Honeytoken) (auditd, decoy) | high | 8.4 | T1552.001 | 1 | — |
+| `cs-lin-025` Rapid Automated Discovery in One Session (auditd, correlation) | medium | 5.5 | T1082 | 1 | — |
+| `cs-lin-026` AI Coding Agent Run With Its Confirmations Disabled (auditd) | medium | 6.6 | T1699 | 1 | — |
 | `cs-win-1102` Security Audit Log Cleared | high | 8.5 | T1685.005 | 1 | — |
 | `cs-win-4625` Windows Logon Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | — |
 | `cs-win-4672` Special Privileges Assigned to a Human Logon | high | 7.2 | T1078 | 1 | — |
@@ -195,6 +198,21 @@ To add a rule: write it in `rules/sigma/`, add positive and negative lines to `t
 * **auditd, when installed** (`sudo apt install auditd`, then reinstall CyberShield): `linux/audit/cybershield.rules` watches the account files and deletion/truncation under `/var/log`; the audit system itself records services stopping and rule changes. Without auditd, cs-lin-017/018/019/021 stay inactive and the installer says so.
 * Stopping rsyslog, journald, auditd or **CyberShield itself** raises cs-lin-018, except while the machine is shutting down.
 * The service reads home folders **read-only** (`ProtectHome=read-only`) so FIM can see `~/.ssh` and histories; it still cannot write outside the vault and its log folder.
+
+---
+
+## 🤖 Defences against automated and AI-driven intrusions (Linux, auditd)
+
+AI agents now run whole intrusions at machine speed, malware asks language models for its next command, and malicious packages have turned developers' own AI coding agents against them. Signatures age fast against code that is generated at run time, so v4.13 watches **behaviour** and sets **traps**:
+
+* **Decoy credentials (honeytokens), `cs-lin-024`:** the installer plants a fake `~/.aws/credentials` for root and for the installing user, only where no such file exists, and watches every read. Nothing legitimate opens them; an agent searching for credentials does, every time. The decoys are listed in `/etc/cybershield/honeytokens.list`; `--no-honeytokens` (or the uninstaller) removes them, and a decoy you edit is never deleted.
+* **Rapid automated discovery, `cs-lin-025`:** six or more *different* discovery programs (`whoami`, `id`, `uname`, `ip`, `ps`, `ss`, `getent`...) in the same login session within 20 s. People run a few; scripts and AI agents run the set. Implemented as a Sigma `value_count` correlation (distinct executables per auditd session), which also converts to Splunk `dc(exe) by ses`.
+* **AI coding agent without confirmations, `cs-lin-026`:** `claude`, `gemini` or `q` started with `--dangerously-skip-permissions`, `--yolo` or `--trust-all-tools`, the exact pattern of the s1ngularity npm attack (2025). Mapped to ATT&CK **T1699 Direct Prompt Injection** (ATT&CK v19+).
+* **Persistence in real time:** auditd watches cron, systemd units, `ld.so.preload` and the `~/.ssh` folders; any change makes the daemon run the integrity scan at once instead of within 60 s, so a key added and removed between two scans is still caught.
+
+All three rules were checked on **real auditd 3.1.2 records from a 6.x kernel** (`tests/samples/auditd_real_v4.13.log`).
+
+**Privacy:** to see programs started in login sessions, auditd records the command line of every program run by a logged-in user (`key=cs_exec`). It stays on the machine, in `/var/log/audit` (root only), rotated by auditd. The installer stops the service while it reloads the rules and checks the decoys, so a reinstall does not raise alerts against itself.
 
 ---
 
