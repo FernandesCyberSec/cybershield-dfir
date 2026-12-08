@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.21.0] - 2026-12-08
+### Added
+- **Time-limited detection exceptions**: `sudo cybershield --except RULE --match TEXT --reason TEXT [--days N]` (1-90 days, default 30), `--unexcept EXC-ID --reason TEXT`, `--exceptions`. An exception covers one rule and one text of its log line, never a whole rule. Covered detections are still recorded in the vault and the SIEM export, marked `[excepted by EXC-… until …]`, but not queued or notified; after the end date they are queued again.
+- Each change is recorded in the vault with who, why, until when and the SHA-256 of `/etc/cybershield/exceptions.json` (root-writable, readable by the `cybershield` group). Removed and expired exceptions are kept as history.
+- `--doctor` **Detection exceptions**: active count, a warning 7 days before one expires, and a failure if the file differs from the version recorded in the vault.
+- Closing an alert as a false positive (`--verdict fp`) suggests the exception command; new glossary term.
+
 ## [4.20.1] - 2026-12-08
 ### Fixed
 - `--lab` right after an installation was not detected: for 3 minutes after dpkg, apt or the CyberShield installer write their log, file changes are attributed to the package (`context=package-manager`) and the rules ignore them (seen on 2026-12-08: `cs-lab` cron file created 1.5 min after installing). The lab now explains this and waits until that window closes before running anything.

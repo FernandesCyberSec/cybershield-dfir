@@ -30,6 +30,14 @@
    ]
   },
   {
+   "term": "Detection exception",
+   "definition": "A documented, time-limited decision that one rule's detections containing a given text are legitimate: they are still recorded, but no longer queued or notified. Unlike deleting or editing a rule, it names who decided, why and until when, and it expires so it gets reviewed.",
+   "in_cybershield": "sudo cybershield --except RULE --match TEXT --reason TEXT --days N; --exceptions; --doctor warns before expiry.",
+   "refs": [
+    "ISO27001-A.8.16"
+   ]
+  },
+  {
    "term": "Triage",
    "definition": "Deciding quickly whether an alert is real, how urgent it is and what to do first.",
    "in_cybershield": "Triage console; --ack, --close, --reopen with a verdict and note.",

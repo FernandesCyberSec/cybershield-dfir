@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.20.1"
+__version__ = "4.21.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -559,9 +559,14 @@ def process_alert(cfg, alert):
         queue = float(alert.get("cvss", 0)) >= float(cfg.get("min_cvss", 0.0))
     except (TypeError, ValueError):
         queue = True
+    title = alert.get("title", "Security event")
+    exc = matching_exception(cfg, alert)
+    if exc:                                   # still evidence: recorded and exported, marked, just not queued or notified
+        queue = False
+        title = f"{title} [excepted by {exc['id']} until {exc['expires']}]"
+    alert.pop("_line", None)
     return append_tamper_evident_log(cfg, alert.get("cvss", 0), alert.get("severity", "INFO"),
-                                     alert.get("mitre", ""), alert.get("title", "Security event"),
-                                     alert=alert, queue=queue)
+                                     alert.get("mitre", ""), title, alert=alert, queue=queue)
 
 
 def mirror_path(cfg):
@@ -3120,7 +3125,11 @@ def triage_alert(cfg, ref, action, verdict=None, note=""):
         except (LookupError, OSError):
             pass
     done = {"ack": "acknowledged", "close": f"closed as {VERDICTS.get(verdict, '')}", "reopen": "reopened"}[action]
-    return True, f"[OK] Alert {target[:12]} ({alert.get('id')}) {done}; recorded in the audit vault."
+    hint = ""
+    if action == "close" and verdict == "fp":
+        hint = (f"\nIf this activity is legitimate and will recur, add a time-limited exception instead of closing it every time:"
+                f"\n  sudo cybershield --except {alert.get('id')} --match 'TEXT FROM THE LOG LINE' --reason 'WHY' --days 30")
+    return True, f"[OK] Alert {target[:12]} ({alert.get('id')}) {done}; recorded in the audit vault." + hint
 
 
 def build_incidents(alerts, states):
@@ -3479,6 +3488,189 @@ def lab_record(cfg, spec, settle=5, sleep=time.sleep):
             ok, _ = triage_alert(cfg, a["entry_digest"], "close", "benign", f"lab exercise {lab_id}")
             closed += ok
     return True, f"Lab {lab_id} recorded" + (f"; {closed} alert(s) closed as benign." if closed else ".")
+
+
+# --------------------------------------------------------------------------- detection exceptions (v4.21)
+
+EXCEPTIONS_FILE = "/etc/cybershield/exceptions.json"
+EXCEPTION_MAX_DAYS = 90
+EXCEPTION_DEFAULT_DAYS = 30
+EXCEPTION_WARN_DAYS = 7
+EXC_ID_RE = re.compile(r"^EXC-\d{8}-\d{6}$")
+_EXC_CACHE = {}
+
+
+def exceptions_path(cfg):
+    return str((cfg or {}).get("exceptions_file") or EXCEPTIONS_FILE)
+
+
+def load_exceptions(cfg):
+    """Every exception ever added (active, expired and removed), cached by file modification time."""
+    path = exceptions_path(cfg)
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return []
+    hit = _EXC_CACHE.get(path)
+    if hit and hit[0] == mtime:
+        return hit[1]
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f).get("exceptions", [])
+    except (OSError, ValueError, AttributeError):
+        data = []
+    _EXC_CACHE[path] = (mtime, data)
+    return data
+
+
+def _exc_expires(e):
+    return _utc_epoch(e.get("expires"))
+
+
+def exception_state(e, now=None):
+    if e.get("removed"):
+        return "removed"
+    return "active" if (now or time.time()) < _exc_expires(e) else "expired"
+
+
+def matching_exception(cfg, alert, now=None):
+    """The active exception that covers this detection: same rule, and its text appears in the event's log line."""
+    rid = alert.get("id")
+    text = str(alert.get("_line") or alert.get("details") or "")
+    for e in load_exceptions(cfg):
+        if e.get("rule") == rid and e.get("match") and e["match"] in text and exception_state(e, now) == "active":
+            return e
+    return None
+
+
+def _save_exceptions(cfg, data):
+    path = exceptions_path(cfg)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"_comment": "Managed by cybershield --except / --unexcept; every change is recorded in the audit vault.",
+                   "exceptions": data}, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    try:
+        import grp
+        os.chown(tmp, 0, grp.getgrnam("cybershield").gr_gid)    # readable by the analysts' group, writable by root only
+    except (KeyError, ImportError, OSError):
+        pass
+    os.replace(tmp, path)
+    return sha256_file(path)
+
+
+def add_exception(cfg, rule, match, reason, days=EXCEPTION_DEFAULT_DAYS, now=None):
+    """Root: an exception for one rule and one text of its log line, with a reason and an end date. Detections it
+    covers are still written to the vault and the SIEM export (marked), but no longer queued or notified."""
+    if os.geteuid() != 0:
+        return False, "Adding an exception needs root: sudo cybershield --except RULE --match TEXT --reason TEXT"
+    rules = {r.get("id"): r for r in load_sigma_rules("linux")}
+    if rule not in rules:
+        return False, f"Unknown rule {rule!r} (cybershield --rules lists them)."
+    match = sanitize_field(match or "", 200)
+    reason = sanitize_field(reason or "", 300)
+    if len(match) < 4:
+        return False, ("Give the text that identifies the false positive with --match (at least 4 characters), e.g. a path, "
+                       "a program or an account from the log line; an exception never covers a whole rule.")
+    if len(reason) < 10:
+        return False, "Give the reason with --reason (at least 10 characters): who will read it in 30 days?"
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = 0
+    if not 1 <= days <= EXCEPTION_MAX_DAYS:
+        return False, f"--days must be between 1 and {EXCEPTION_MAX_DAYS}: exceptions must expire and be reviewed."
+    now = now or time.time()
+    data = load_exceptions(cfg)
+    for e in data:
+        if e.get("rule") == rule and e.get("match") == match and exception_state(e, now) == "active":
+            return False, f"{e['id']} already covers {rule} with this text, until {e['expires']}."
+    created = datetime.fromtimestamp(now, timezone.utc)
+    exc = {"id": created.strftime("EXC-%Y%m%d-%H%M%S"), "rule": rule, "match": match, "reason": reason,
+           "by": sanitize_field(_acting_user(), 40), "created": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "expires": datetime.fromtimestamp(now + days * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    digest = _save_exceptions(cfg, data + [exc])
+    append_tamper_evident_log(cfg, 0.0, "CONFIG", "-", f"Exception {exc['id']} added: {rule} match={match!r} until "
+                              f"{exc['expires']} by {exc['by']}: {reason} | exceptions.json SHA256:{digest}", queue=False)
+    return True, (f"[OK] {exc['id']}: {rule} detections whose log line contains {match!r} are recorded but not queued "
+                  f"until {exc['expires']} ({days} days). Recorded in the audit vault. Remove it earlier with: "
+                  f"sudo cybershield --unexcept {exc['id']} --reason TEXT")
+
+
+def remove_exception(cfg, exc_id, reason, now=None):
+    """Root: ends an exception now; it stays in the file (marked removed) so the history is kept."""
+    if os.geteuid() != 0:
+        return False, "Removing an exception needs root."
+    reason = sanitize_field(reason or "", 300)
+    if not EXC_ID_RE.match(str(exc_id or "")):
+        return False, "Give the exception id (EXC-YYYYMMDD-HHMMSS, see cybershield --exceptions)."
+    if len(reason) < 10:
+        return False, "Give the reason with --reason (at least 10 characters)."
+    data = [dict(e) for e in load_exceptions(cfg)]
+    hit = next((e for e in data if e.get("id") == exc_id), None)
+    if not hit:
+        return False, f"No exception {exc_id}."
+    if exception_state(hit, now) != "active":
+        return False, f"{exc_id} is already {exception_state(hit, now)}."
+    hit["removed"] = datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    hit["removed_by"], hit["removed_reason"] = sanitize_field(_acting_user(), 40), reason
+    digest = _save_exceptions(cfg, data)
+    append_tamper_evident_log(cfg, 0.0, "CONFIG", "-", f"Exception {exc_id} removed by {hit['removed_by']}: {reason} | "
+                              f"exceptions.json SHA256:{digest}", queue=False)
+    return True, f"[OK] {exc_id} removed: {hit['rule']} detections are queued again. Recorded in the audit vault."
+
+
+def exceptions_report(cfg, now=None):
+    now = now or time.time()
+    data = load_exceptions(cfg)
+    if not data:
+        return ("No detection exceptions. When a rule keeps firing on known, legitimate activity, close the alert as a "
+                "false positive and add one:\n  sudo cybershield --except RULE --match TEXT --reason TEXT [--days 30]")
+    out = ["Detection exceptions (covered detections are still recorded in the vault and the SIEM export, marked; they are "
+           "not queued or notified):", ""]
+    for e in sorted(data, key=lambda e: (exception_state(e, now) != "active", e.get("expires", ""))):
+        st = exception_state(e, now)
+        left = (_exc_expires(e) - now) / 86400
+        when = (f"until {e['expires']} ({left:.0f} days left{', REVIEW SOON' if left < EXCEPTION_WARN_DAYS else ''})"
+                if st == "active" else f"ended {e.get('removed') or e['expires']}")
+        out += [f"  {e['id']}  {st.upper():<8} {e['rule']}  match={e['match']!r}", f"      {when}; by {e.get('by', '?')}: {e['reason']}"]
+        if st == "removed":
+            out.append(f"      removed by {e.get('removed_by', '?')}: {e.get('removed_reason', '')}")
+    return "\n".join(out)
+
+
+def last_exceptions_digest(cfg):
+    """SHA-256 of exceptions.json as last recorded in the vault (root), or None."""
+    last = None
+    try:
+        with open(vault_paths(cfg)["log"], "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.search(r"exceptions\.json SHA256:([0-9a-f]{64})", line)
+                if m:
+                    last = m.group(1)
+    except OSError:
+        return None
+    return last
+
+
+def exceptions_check(cfg, now=None):
+    """(status, check, detail) for --doctor: active count, ones expiring soon, and (as root) the file against the vault."""
+    now, name = now or time.time(), "Detection exceptions"
+    data = load_exceptions(cfg)
+    active = [e for e in data if exception_state(e, now) == "active"]
+    soon = [e["id"] for e in active if _exc_expires(e) - now < EXCEPTION_WARN_DAYS * 86400]
+    path = exceptions_path(cfg)
+    if os.geteuid() == 0 and os.path.exists(path):
+        recorded = last_exceptions_digest(cfg)
+        if recorded and recorded != sha256_file(path):
+            return ("FAIL", name, f"{path} differs from the version recorded in the audit vault: it was edited outside "
+                    "cybershield --except/--unexcept. Review it (cybershield --exceptions)")
+    if not active:
+        return ("OK", name, "none active")
+    detail = f"{len(active)} active ({', '.join(e['rule'] for e in active)})"
+    return ("WARN", name, detail + f"; expiring within {EXCEPTION_WARN_DAYS} days: {', '.join(soon)}") if soon else ("OK", name, detail)
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -4147,6 +4339,7 @@ def doctor(cfg, runner=command_output, now=None):
     add({"yes": "OK", "no": "FAIL"}.get(ntp, "WARN"), "Clock (NTP)",
         {"yes": "synchronised", "no": "NOT synchronised: evidence times may be wrong (timedatectl status)"}.get(ntp, "timedatectl not available"))
     add(*rtc_check(now=now))
+    add(*exceptions_check(cfg, now=now))
 
     try:
         where = vault_paths(cfg)["dir"]
@@ -5022,6 +5215,9 @@ def main(argv=None):
     g.add_argument("--glossary", nargs="?", const="", metavar="TERM", help="teaching glossary (all terms, or those matching TERM)")
     g.add_argument("--lab", nargs="?", const="", metavar="RULE", help="guided lab exercise for a rule (no RULE: list them); run as your user")
     g.add_argument("--lab-record", metavar="SPEC", help=argparse.SUPPRESS)  # used by --lab through sudo
+    g.add_argument("--except", dest="except_rule", metavar="RULE", help="add a time-limited exception (root): with --match, --reason, --days")
+    g.add_argument("--unexcept", metavar="EXC-ID", help="end an exception now (root), with --reason")
+    g.add_argument("--exceptions", action="store_true", help="list detection exceptions (active, expired, removed)")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
@@ -5031,7 +5227,9 @@ def main(argv=None):
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
-    ap.add_argument("--reason", default="", help="with --supplement: why the supplementary report is issued")
+    ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
+    ap.add_argument("--days", type=int, default=EXCEPTION_DEFAULT_DAYS, help=f"with --except: days until it expires (1-{EXCEPTION_MAX_DAYS})")
+    ap.add_argument("--reason", default="", help="why: with --supplement, --except or --unexcept")
     ap.add_argument("--activity", metavar="ACT-ID", help="with --actors: only this activity (ids are shown by --actors)")
     ap.add_argument("--layer", metavar="FILE", help="with --actors: also write the activity's ATT&CK Navigator layer (JSON)")
     a = ap.parse_args(argv)
@@ -5136,6 +5334,14 @@ def main(argv=None):
         return 0
     if a.disclaimer:
         print(disclaimer_text())
+        return 0
+    if a.except_rule or a.unexcept:
+        ok, msg = (add_exception(cfg, a.except_rule, a.match, a.reason, a.days) if a.except_rule
+                   else remove_exception(cfg, a.unexcept, a.reason))
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.exceptions:
+        print(exceptions_report(cfg))
         return 0
     if a.glossary is not None:
         print(glossary_text(a.glossary, jurisdiction(cfg)))
