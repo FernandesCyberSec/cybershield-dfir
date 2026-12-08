@@ -633,6 +633,20 @@
      "EN": "See who deleted it and with which program"
     },
     "cmd": "sudo ausearch -k cs_logwipe -i --start today | tail -20"
+   },
+   {
+    "title": {
+     "PT": "Ler o essencial: comando (proctitle), ficheiro (name=) e programa (exe=)",
+     "EN": "Read the essentials: command (proctitle), file (name=) and program (exe=)"
+    },
+    "cmd": "sudo ausearch -k cs_logwipe -i --start today | grep -E 'proctitle|name=|exe=' | tail -30"
+   },
+   {
+    "title": {
+     "PT": "Resumir por sessão e programa: ses=unset com ppid=1 é um serviço do arranque; ses=N é uma pessoa (terminal ou SSH) e merece atenção",
+     "EN": "Summarise by session and program: ses=unset with ppid=1 is a boot service; ses=N is a person (terminal or SSH) and deserves attention"
+    },
+    "cmd": "sudo ausearch -k cs_logwipe -i --start today | grep -oE 'ses=[^ ]+ comm=[^ ]+ exe=[^ ]+' | sort | uniq -c | sort -rn"
    }
   ],
   "lab": {

@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.15.1] - 2026-12-08
+### Fixed
+- `cs-lin-019` (log deleted or truncated) fired 6 times on every reboot of Linux Mint 22: boot and shutdown jobs recreate their own log in `/var/log` (gpu-manager, Xorg's `Xorg.0.log` → `.old`, mintsystem's `mint-adjust.py`, `ubuntu-system-adjustments` start/stop/adjust-grub-title). Each is filtered by one exact substring of the raw audit record: no terminal, no login session (`ses=unset`), that program name **and** that binary. The same program run from a terminal or SSH session, Python run by any other name, and shell redirection still alert (9 new corpus samples, 6 from the real Mint log).
+
+### Changed (didactic)
+- Learning card `cs-lin-019`: two more investigation steps: read the command, file and program of each record, and summarise by session and program (`ses=unset` with `ppid=1` is a boot service; `ses=N` is a person and deserves attention).
+
 ## [4.15.0] - 2026-12-08
 ### Added (professional, and didactic: learn while you defend)
 - **Learning cards** for all 33 Linux rules, PT and EN, in the console's step format: what, why, attacker's side, investigation steps with commands, safe lab exercise (expected alert and undo command), references. Console tab **4. Learn / 4. Aprender** and `cybershield --explain RULE`. Marked "not part of the evidence"; never written to the vault or the reports.

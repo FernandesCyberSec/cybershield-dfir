@@ -21,10 +21,22 @@ detection:
         - 'exe="/usr/sbin/logrotate"'
         - 'exe="/usr/lib/systemd/systemd-journald"'
         - 'exe="/usr/bin/dpkg"'
-    condition: selection_type and selection_key and not filter_rotation
+    # Linux Mint / Ubuntu boot and shutdown jobs that recreate their own log in /var/log (O_TRUNC) or rotate it
+    # (Xorg.0.log -> Xorg.0.log.old). Each entry is one substring of the raw SYSCALL record, so it only matches
+    # when ALL of it holds: no terminal, no login session (started by systemd), that program name and that binary.
+    # A shell or SSH user truncating a log has a session (ses=N) and is still detected.
+    filter_boot_writers:
+        - 'tty=(none) ses=4294967295 comm="gpu-manager" exe="/usr/bin/gpu-manager"'
+        - 'tty=(none) ses=4294967295 comm="Xorg" exe="/usr/lib/xorg/Xorg"'
+        - 'tty=(none) ses=4294967295 comm="mint-adjust.py" exe="/usr/bin/python3.12"'
+        - 'tty=(none) ses=4294967295 comm="start" exe="/usr/bin/python3.12"'
+        - 'tty=(none) ses=4294967295 comm="stop" exe="/usr/bin/python3.12"'
+        - 'tty=(none) ses=4294967295 comm="adjust-grub-tit" exe="/usr/bin/python3.12"'
+    condition: selection_type and selection_key and not filter_rotation and not filter_boot_writers
 falsepositives:
     - Administrators cleaning old logs by hand
     - Applications rotating their own logs
+    - "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
 level: high
 cybershield:
     id: cs-lin-019

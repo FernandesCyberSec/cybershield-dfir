@@ -699,7 +699,13 @@
     "keywords_exclude": [
       "exe=\"/usr/sbin/logrotate\"",
       "exe=\"/usr/lib/systemd/systemd-journald\"",
-      "exe=\"/usr/bin/dpkg\""
+      "exe=\"/usr/bin/dpkg\"",
+      "tty=(none) ses=4294967295 comm=\"gpu-manager\" exe=\"/usr/bin/gpu-manager\"",
+      "tty=(none) ses=4294967295 comm=\"Xorg\" exe=\"/usr/lib/xorg/Xorg\"",
+      "tty=(none) ses=4294967295 comm=\"mint-adjust.py\" exe=\"/usr/bin/python3.12\"",
+      "tty=(none) ses=4294967295 comm=\"start\" exe=\"/usr/bin/python3.12\"",
+      "tty=(none) ses=4294967295 comm=\"stop\" exe=\"/usr/bin/python3.12\"",
+      "tty=(none) ses=4294967295 comm=\"adjust-grub-tit\" exe=\"/usr/bin/python3.12\""
     ],
     "cvss": 8.6,
     "severity": "HIGH",
@@ -713,7 +719,8 @@
     "note": "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log.",
     "falsepositives": [
       "Administrators cleaning old logs by hand",
-      "Applications rotating their own logs"
+      "Applications rotating their own logs",
+      "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
     ],
     "sigma_id": "86a01aa6-4d93-4203-aec9-78a3265be8dd",
     "tags": [
