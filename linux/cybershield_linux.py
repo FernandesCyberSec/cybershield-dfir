@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.20.0"
+__version__ = "4.20.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -653,6 +653,10 @@ AI_ENDPOINTS = (
 )
 PACKAGE_LOGS = ("/var/log/dpkg.log", "/var/log/apt/history.log", "/var/log/cybershield/installer.log")  # + our own installer
 PACKAGE_WINDOW_SEC = 180
+# Created or changed during a package run but shipped by no package: still alerts (context=package-script). Packages
+# install their cron jobs, preload entries and keys as files they own; maintainer scripts rarely write these. systemd is
+# left out: packages enable services by creating .wants links that no package owns.
+UNOWNED_ALERT_CATEGORIES = ("apt", "cron", "preload", "ssh_keys")
 
 
 def file_attributes(path):
@@ -796,6 +800,18 @@ def package_manager_active(now=None, logs=PACKAGE_LOGS):
     return False
 
 
+def package_window_left(now=None, logs=PACKAGE_LOGS):
+    """Seconds until the package time window closes (0 if no package or CyberShield install ran recently)."""
+    now = now or time.time()
+    left = 0
+    for p in logs:
+        try:
+            left = max(left, PACKAGE_WINDOW_SEC - (now - os.path.getmtime(p)))
+        except OSError:
+            continue
+    return int(left + 1) if left > 0 else 0
+
+
 def dpkg_owns(path):
     """True if an installed package ships this file (dpkg -S). Files written by maintainer scripts are not owned."""
     exe = shutil.which("dpkg-query")
@@ -818,7 +834,8 @@ def _owner_name(uid):
 
 def fim_diff(old, new, package_context=False, owned=None):
     """Change lines between two snapshots. History files only report shrinking or deletion (growth is normal).
-    APT sources, keys and hooks created or changed during a package run count as the package's only if a package owns
+    APT sources, keys and hooks (and, since v4.20.1, cron jobs, ld.so.preload and SSH keys) created or changed during a
+    package run count as the package's only if a package owns
     them (`owned`, default dpkg -S); otherwise they are marked context=package-script and still alert (v4.16.1): being
     inside the package time window is not enough proof for files that decide what root installs and runs."""
     host = sanitize_field(os.uname().nodename, 64)
@@ -855,7 +872,7 @@ def fim_diff(old, new, package_context=False, owned=None):
         owner = _owner_name((b or a)["owner"])
         link = f" link={b['link']}" if b and b.get("link") else ""
         line_ctx = ctx
-        if cat == "apt" and package_context and b and not owned(path):
+        if cat in UNOWNED_ALERT_CATEGORIES and package_context and b and not owned(path):
             line_ctx = "package-script"
         perm = ""
         if cat == "apt" and b and b.get("mode") is not None:   # APT reads these as a normal user too: must be world-readable
@@ -3359,13 +3376,14 @@ def _lab_record_cmd(spec):
 
 
 def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, run=subprocess.run, ask=input,
-            detections=None, sleep=time.sleep, now=time.time, out=print):
+            detections=None, sleep=time.sleep, now=time.time, out=print, window_left=None):
     """Guided lab: shows the command, runs it, waits for `expect` to be detected, always runs the cleanup (also on
     Ctrl+C or an error), records start and end in the vault (through sudo) and closes the exercise's queued alerts as
     benign. Returns the exit code: 0 detected, 1 not detected, 2 not run."""
     if os.geteuid() == 0:
         out("Run the lab as your normal user (it calls sudo where needed): commands with ~ would act on root's home.")
         return 2
+    window_left = window_left or package_window_left
     labs = lab_cards(cards)
     if rule not in labs:
         out(f"No lab for {rule!r}.\n\n" + lab_list(cards))
@@ -3377,6 +3395,18 @@ def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, ru
     if not assume_yes and ask("Type RUN to start (anything else cancels): ").strip().upper() != "RUN":
         out("Cancelled; nothing was run.")
         return 2
+    left = window_left()
+    if left:
+        out(f"\nA package or CyberShield installation ran in the last {PACKAGE_WINDOW_SEC // 60} minutes. Until {left} s from now, "
+            "file changes are attributed to it (context=package-manager) and rules such as this one ignore them, so the "
+            "exercise would not be detected. Waiting (Ctrl+C cancels; nothing has run yet)...")
+        try:
+            while left:
+                sleep(min(left, 10))
+                left = window_left()
+        except KeyboardInterrupt:
+            out("Cancelled; nothing was run.")
+            return 2
     t0 = int(now())
     lab_id = time.strftime("LAB-%Y%m%d-%H%M%S", time.gmtime(t0))
     # One vault record at the end (start time, result, cleanup): a sudo call before the command would itself trigger
@@ -3410,9 +3440,10 @@ def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, ru
             sleep(6)                                     # let the daemon see the cleanup, so its alerts are closed too
         result = f"detected after {detected_after} s" if detected_after is not None else "not detected"
         out("Recording the exercise in the audit vault (sudo)...")
-        rec = run(_lab_record_cmd(f"END|{rule}|{lab_id}|{t0}|result={result} cleanup={cleanup_state}"), check=False)
+        rec = run(_lab_record_cmd(f"END|{rule}|{lab_id}|{t0}|result={result} cleanup={cleanup_state}"), check=False,
+                  stdout=subprocess.PIPE, text=True)
     if getattr(rec, "returncode", 1) == 0:
-        out(f"\nRecorded in the vault as exercise {lab_id}; its queued alerts are closed as benign (lab exercise).")
+        out((getattr(rec, "stdout", "") or f"Lab {lab_id} recorded.").strip())
     else:
         out(f"\n[WARN] Exercise {lab_id} not recorded (sudo refused): close its alerts by hand with --close N --verdict benign.")
     out("Teaching exercise, not an incident. See: cybershield --explain " + expect)

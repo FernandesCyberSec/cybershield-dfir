@@ -59,7 +59,8 @@ def test_history_growth_is_not_reported_and_package_changes_are_marked(tree):
     with open(home / ".bash_history", "a") as f:
         f.write("whoami\n")
     (cron / "apt-compat").write_text("# from a package\n")
-    lines = cs.fim_diff(old, cs.fim_snapshot(targets, attrs=()), package_context=True)
+    lines = cs.fim_diff(old, cs.fim_snapshot(targets, attrs=()), package_context=True,
+                        owned=lambda p: True)                      # shipped by a package (dpkg -S)
     assert len(lines) == 1 and "context=package-manager" in lines[0]
     assert _fire(lines) == [None]                                  # packages do not alert
 

@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.20.1] - 2026-12-08
+### Fixed
+- `--lab` right after an installation was not detected: for 3 minutes after dpkg, apt or the CyberShield installer write their log, file changes are attributed to the package (`context=package-manager`) and the rules ignore them (seen on 2026-12-08: `cs-lab` cron file created 1.5 min after installing). The lab now explains this and waits until that window closes before running anything.
+- A cron job, `/etc/ld.so.preload` entry or SSH key created during a package run but shipped by no package (`dpkg -S`) now still alerts (`context=package-script`), as APT sources, keys and hooks already did. systemd units are left out: packages enable services with `.wants` links that no package owns.
+- The end of a lab reports how many alerts were actually closed.
+
 ## [4.20.0] - 2026-12-08
 ### Added
 - **Guided lab exercises**: `cybershield --lab` lists the 18 rules with a lab; `cybershield --lab RULE` (as the normal user) shows the command and its undo, asks for RUN (or `--yes`), runs it, waits up to 120 s for the expected detection in the SIEM export and reports the delay. The undo always runs (also on Ctrl+C or an error). One `LAB` record goes to the vault (start time, result, undo state), and the exercise's queued alerts, including the one raised by the recording's own sudo, are closed as benign with the exercise id. The console's Learn tab shows the command.

@@ -51,17 +51,19 @@ class Clock:
         self.t += s
 
 
-def _lab(monkeypatch, detections, ask="RUN", fail_cmd=False, interrupt=False):
+def _lab(monkeypatch, detections, ask="RUN", fail_cmd=False, interrupt=False, window=None):
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     clock, calls, out = Clock(), [], []
 
-    def run(cmd, check=False):
+    def run(cmd, check=False, **kw):
         calls.append(cmd)
         if interrupt and cmd[:2] == ["bash", "-c"] and cmd[2] == "echo create":
             raise KeyboardInterrupt
-        return types.SimpleNamespace(returncode=1 if fail_cmd and cmd[2:] == ["echo create"] else 0)
+        return types.SimpleNamespace(returncode=1 if fail_cmd and cmd[2:] == ["echo create"] else 0,
+                                     stdout="Lab LAB-x recorded; 1 alert(s) closed as benign.\n" if "--lab-record" in cmd else "")
+    window = iter(window or [0])
     code = cs.run_lab("cs-lin-014", {}, cards=CARDS, run=run, ask=lambda p: ask, detections=lambda: detections(clock),
-                      sleep=clock.sleep, now=clock.now, out=out.append, timeout=30)
+                      sleep=clock.sleep, now=clock.now, out=out.append, timeout=30, window_left=lambda: next(window, 0))
     return code, calls, "\n".join(out)
 
 
@@ -73,7 +75,26 @@ def test_lab_detects_cleans_up_and_records(monkeypatch):
     assert calls[0] == ["bash", "-c", "echo create"] and calls[1] == ["bash", "-c", "echo undo"]
     spec = calls[2][-1]
     assert calls[2][0] == "sudo" and calls[2][-2] == "--lab-record" and cs.LAB_RECORD_RE.match(spec)
-    assert "result=detected after 0 s cleanup=OK" in spec
+    assert "result=detected after 0 s cleanup=OK" in spec and "1 alert(s) closed as benign" in text
+
+
+def test_lab_waits_for_the_package_window(monkeypatch):
+    """Found on 2026-12-08: a lab right after installing CyberShield was not detected (context=package-manager)."""
+    stamp = lambda c: cs.datetime.fromtimestamp(c.t, cs.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    code, calls, text = _lab(monkeypatch, lambda c: [{"rule_id": "cs-lin-014", "timestamp": stamp(c)}], window=[25, 15, 5, 0])
+    assert code == 0 and "context=package-manager" in text and "Until 25 s from now" in text
+
+
+def test_unowned_cron_job_during_a_package_run_still_alerts():
+    new = {"/etc/cron.d/evil": {"category": "cron", "size": 9, "sha256": "ab" * 32, "owner": 0},
+           "/etc/cron.d/pkg": {"category": "cron", "size": 9, "sha256": "cd" * 32, "owner": 0},
+           "/etc/systemd/system/x.service": {"category": "systemd", "size": 9, "sha256": "ef" * 32, "owner": 0}}
+    lines = cs.fim_diff({}, new, package_context=True, owned=lambda p: p.endswith("/pkg"))
+    ctx = {l.split(" path=")[1].split(" ")[0]: l.rsplit("context=", 1)[1] for l in lines}
+    assert ctx == {"/etc/cron.d/evil": "package-script", "/etc/cron.d/pkg": "package-manager",
+                   "/etc/systemd/system/x.service": "package-manager"}
+    rule = next(r for r in cs.load_sigma_rules("linux") if r["id"] == "cs-lin-014")
+    assert "context=package-manager" in rule["keywords_exclude"] and "context=package-script" not in rule["keywords_exclude"]
 
 
 def test_lab_not_detected_still_cleans_up(monkeypatch):
