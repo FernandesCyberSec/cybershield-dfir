@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.14.1] - 2026-12-08
+### Fixed
+- **Upgrading to 4.14.0 reported what already existed as new.** The integrity baseline written by 4.13 had no attribute or Downloads entries, so the first 4.14.0 scan raised `cs-lin-032` for folders already protected with `chattr +i` (e.g. /boot, /home, /root) and recorded every existing download as created. Categories the previous version did not watch now start with a baseline; the baseline records which categories it covers.
+- **The service could not see `/tmp` and `/var/tmp`** (systemd `PrivateTmp=yes` gave it a private, empty copy), so `cs-lin-031/032` never fired there; found with the author's 4-minute test. The service now sees the real folders read-only (`ProtectSystem=strict` still applies), and `/dev/shm` is mapped read-only too.
+- **OpenSnitch events were counted twice**: rsyslog can write each event twice (from journald and from the socket), which halved the `cs-lin-028` threshold. Identical events are now counted once.
+
 ## [4.14.0] - 2026-12-08
 ### Added (integration with a layered desktop, built from the author's real logs)
 - **OpenSnitch**: connection events read from syslog (rfc5424; `--opensnitch-logging` adds the logger, the installer asks, the original configuration is kept). `cs-lin-027` AI model API contacted by a program other than a browser or editor (T1102, once per program every 10 min); `cs-lin-028` program blocked 10 times in a minute (T1071.001, correlation grouped by program). Checked on real OpenSnitch 1.7.2 events.

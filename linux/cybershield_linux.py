@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.14.0"
+__version__ = "4.14.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -840,17 +840,27 @@ class FileIntegrityMonitor:
             return []
         self.last = time.monotonic()
         old = self._load()
+        meta = (old or {}).pop("__meta__", None) or {}
         new = fim_snapshot(self.targets, previous=old, attrs=self.attrs)
+        categories = sorted({c for c, _ in self.targets} | ({"attr"} if self.attrs else set()))
         os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
+        host = sanitize_field(os.uname().nodename, 64)
         if old is None:
-            lines = [f"{iso_utc()} {sanitize_field(os.uname().nodename, 64)} cybershield-fim: BASELINE files={len(new)}"]
+            lines = [f"{iso_utc()} {host} cybershield-fim: BASELINE files={len(new)}"]
         else:
-            lines = fim_diff(old, new, package_manager_active())
+            # Categories added by an upgrade (v4.14: attributes, Downloads) start with a baseline, not with alerts.
+            known = set(meta.get("categories") or {e.get("category") for e in old.values()})
+            fresh = [c for c in categories if c not in known]
+            for path, entry in new.items():
+                if entry["category"] in fresh:
+                    old[path] = entry
+            lines = [f"{iso_utc()} {host} cybershield-fim: BASELINE categories={','.join(fresh)}"] if fresh else []
+            lines += fim_diff(old, new, package_manager_active())
             lines += self._ai_scan(old, new)
         if lines:
             _append_private(self.log_path, "\n".join(lines) + "\n")
-        self._save(new)
-        return [] if old is None else lines
+        self._save(dict(new, __meta__={"categories": categories, "version": __version__}))
+        return [] if old is None else [l for l in lines if "cybershield-fim: BASELINE" not in l]
 
 
 def system_shutting_down():
@@ -934,6 +944,32 @@ def write_heartbeat(cfg, rules, fim_files=None, ntp="unknown"):
     return rec
 
 
+class LineDeduper:
+    """rsyslog can write the same OpenSnitch event twice (from journald and from the socket): count it once."""
+
+    def __init__(self, size=512):
+        self.recent = deque(maxlen=size)
+        self.seen = set()
+
+    @staticmethod
+    def key(line):
+        if "CONNECTION - [" not in line:
+            return None
+        return line.split(": ", 1)[1] if ": " in line else line     # drop the syslog timestamp and host
+
+    def duplicate(self, line):
+        k = self.key(line)
+        if k is None:
+            return False
+        if k in self.seen:
+            return True
+        if len(self.recent) == self.recent.maxlen:
+            self.seen.discard(self.recent[0])
+        self.recent.append(k)
+        self.seen.add(k)
+        return False
+
+
 def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     cfg = cfg or load_config()
     mp = mirror_path(cfg)
@@ -944,6 +980,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     correlator = AlertCorrelator()
     fim = FileIntegrityMonitor(cfg)
     health = HealthMonitor()
+    deduper = LineDeduper()
     last_reload = time.monotonic()
     last_beat = None
     print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
@@ -958,7 +995,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 health.check()
                 if last_beat is None or time.monotonic() - last_beat >= HEARTBEAT_SEC:
                     last_beat = time.monotonic()
-                    write_heartbeat(cfg, rules, len(fim._load() or {}), health.state)
+                    write_heartbeat(cfg, rules, len([k for k in (fim._load() or {}) if k != "__meta__"]), health.state)
             except OSError as e:
                 warn(f"health monitor: {e}")
             if time.monotonic() - last_reload >= reload_sec:
@@ -969,6 +1006,8 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 last_reload = time.monotonic()
             persist_change = False
             for source, line in follower.poll():
+                if deduper.duplicate(line):
+                    continue
                 if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
                     persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):

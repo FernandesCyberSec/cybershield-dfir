@@ -342,8 +342,11 @@ RestartSec=5
 UMask=0027
 ProtectSystem=strict
 ProtectHome=read-only
-PrivateTmp=yes
+# The real /tmp, /var/tmp and /dev/shm stay visible (read-only, ProtectSystem=strict): malware hides there,
+# and the integrity monitor must see them (a private /tmp hid them in 4.14.0).
+PrivateTmp=no
 PrivateDevices=yes
+BindReadOnlyPaths=-/dev/shm
 NoNewPrivileges=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

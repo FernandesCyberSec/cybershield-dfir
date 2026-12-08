@@ -149,3 +149,45 @@ def test_opensnitch_logging_helper(tmp_path, monkeypatch):
     assert json.loads(open(str(cfg) + ".antes-cybershield").read())["Server"]["Loggers"] is None
     ok, msg = cs.enable_opensnitch_logging(str(cfg), restart=False)
     assert ok and "already" in msg and len(json.loads(cfg.read_text())["Server"]["Loggers"]) == 1
+
+
+def test_upgrade_baselines_new_categories_instead_of_alerting(tmp_path, monkeypatch):
+    """A 4.13 baseline has no attribute or Downloads entries: the first 4.14 scan must not report them all as new."""
+    cron = tmp_path / "cron.d"
+    cron.mkdir()
+    (cron / "job").write_text("x")
+    dl = tmp_path / "Downloads"
+    dl.mkdir()
+    (dl / "old.sh").write_text("#!/bin/sh\ncurl http://localhost:11434/api/generate\n")
+    cfg = {"vault_log": str(tmp_path / "vault" / "a.log")}
+    os.makedirs(tmp_path / "vault")
+    log = tmp_path / "fim.log"
+    monkeypatch.setattr(cs, "package_manager_active", lambda *a, **k: False)
+    old_mon = cs.FileIntegrityMonitor(cfg, str(log), (("cron", (str(cron / "*"),)),), attrs=())
+    old_mon.scan(force=True)                                         # what 4.13 left behind
+    data = json.load(open(old_mon.baseline_path))
+    data.pop("__meta__")
+    open(old_mon.baseline_path, "w").write(json.dumps(data))
+    monkeypatch.setattr(cs, "attr_snapshot", lambda p: {"attr:/root": {"category": "attr", "sha256": "i", "size": 0,
+                                                                      "owner": 0, "link": "", "flags": "i"}})
+    mon = cs.FileIntegrityMonitor(cfg, str(log), (("cron", (str(cron / "*"),)), ("downloads", (str(dl / "*"),))))
+    assert mon.scan(force=True) == []                                 # attributes and old downloads: baseline only
+    assert "BASELINE categories=attr,downloads" in log.read_text()
+    (dl / "new.sh").write_text("#!/bin/sh\ncurl http://localhost:11434/api/generate\n")
+    lines = mon.scan(force=True)
+    assert any("AI_INDICATORS" in l and "new.sh" in l for l in lines)
+
+
+def test_opensnitch_duplicates_are_counted_once():
+    line = _line("A refused connection")
+    copy = "2026-12-08T12:41:02.588741+00:00" + line[len("2026-12-08T12:40:57+00:00"):]   # same event, other syslog stamp
+    d = cs.LineDeduper()
+    assert d.duplicate(line) is False and d.duplicate(copy) is True
+    other = line.replace('SPT="37618"', 'SPT="40000"')
+    assert d.duplicate(other) is False                               # another connection (other source port)
+    assert d.duplicate("2026-12-08 sshd[1]: Failed password for root") is False
+
+
+def test_service_sees_the_real_tmp_and_shm():
+    unit = open(os.path.join(os.path.dirname(__file__), "..", "linux", "install-linux.sh"), encoding="utf-8").read()
+    assert "PrivateTmp=no" in unit and "BindReadOnlyPaths=-/dev/shm" in unit and "ProtectSystem=strict" in unit
