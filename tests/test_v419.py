@@ -112,6 +112,8 @@ def test_rfc3161_timestamp_round_trip(pki, report, monkeypatch):
     assert info["status"].startswith("Granted") and info["imprint"] == cs.sha256_file(str(report)) and "GMT" in info["time"]
     ok, lines = cs.verify_timestamp(str(report), cfg)
     assert ok and "covers this file" in lines[0] and lines[1].endswith("OK")
+    ok, lines = cs.verify_timestamp(str(report), {})                       # a private CA is not in the system store
+    assert ok and "not in the system trust store" in lines[1] and "--tsa-ca" in lines[1]
     report.write_bytes(b"%PDF-1.4 edited\n")                                  # any change breaks the token
     ok, lines = cs.verify_timestamp(str(report), cfg)
     assert ok is False and "MISMATCH" in lines[0]
@@ -245,3 +247,32 @@ def test_reports_overview_and_guide(tmp_path, monkeypatch):
     for section in ("A. REQUEST", "D. EXHIBITS", "I. REPORT INTEGRITY", "L. REFERENCES", "FILES NEXT TO THE REPORT"):
         assert section in guide
     assert "sha256sum -c ACQUISITION.sha256" in guide and "not part of the evidence" in guide
+
+
+@needs_openssl
+def test_refused_timestamp_is_explained_and_not_kept(pki, report, tmp_path):
+    """FreeTSA answered this way on 2026-12-08: a valid reply with status Rejected and the reason in the text."""
+    cnf = (pki / "tsa.cnf").read_text().replace(f"serial = {pki}/serial", f"serial = {tmp_path}/missing/serial")
+    (tmp_path / "broken.cnf").write_text(cnf)
+    (tmp_path / "missing").mkdir()
+    (tmp_path / "missing" / "serial").write_text("not-hex\n")            # same reply as FreeTSA gave
+
+    def refusing(url, query):
+        (tmp_path / "q.tsq").write_bytes(query)
+        subprocess.run(["openssl", "ts", "-reply", "-queryfile", str(tmp_path / "q.tsq"), "-config", str(tmp_path / "broken.cnf"),
+                        "-section", "tsa1", "-out", str(tmp_path / "r.tsr")], capture_output=True)       # openssl exits 1 but writes the refusal
+        return (tmp_path / "r.tsr").read_bytes()
+    ok, msg = cs.timestamp_report(str(report), {"tsa_url": "https://freetsa.org/tsr"}, post=refusing)
+    assert not ok and "Rejected" in msg and "serial number" in msg and "The report is unchanged" in msg
+    assert not os.path.exists(str(report) + ".tsr") and not os.path.exists(str(report) + ".tsr.part")
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to change owners")
+def test_files_root_adds_belong_to_the_report_owner(pki, report, tmp_path):
+    import pwd
+    nobody = pwd.getpwnam("nobody")
+    os.chown(report, nobody.pw_uid, nobody.pw_gid)
+    os.chmod(report, 0o640)
+    ok, _ = cs.timestamp_report(str(report), {"tsa_url": "https://tsa.example/tsr"}, post=local_tsa(pki), record=False)
+    st = os.stat(str(report) + ".tsr")
+    assert ok and (st.st_uid, st.st_gid) == (nobody.pw_uid, nobody.pw_gid) and st.st_mode & 0o777 == 0o640

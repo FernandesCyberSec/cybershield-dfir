@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.19.1] - 2026-12-08
+### Fixed
+- A refused timestamp was saved as `<report>.tsr`, so `--reports` listed the report as timestamped. A reply that is not "Granted" (or that covers another digest) is no longer kept, and the message now gives the TSA's reason (status description and failure info). Seen with FreeTSA on 2026-12-08: "Rejected: Error during serial number generation", a fault on the TSA's side.
+- Files written by root next to a report (`.tsr`, `.p7s`, `.sha256`, `.json`, `.case.jsonld`, and a supplementary report) were readable by root only; they now get the report's owner and group, with no more permissions than the report.
+- The decoy in `/root/.aws` failed with a misleading "No such file or directory" from `install -d` when `/root` cannot be written (immutable or read-only). The installer now creates the folder with `mkdir` and prints the real reason.
+
+### Changed
+- `--verify-report` checks the timestamp signature against the system trust store when no `--tsa-ca` is set, so tokens from commercial TSAs (DigiCert, Sectigo) are fully verified without extra files.
+
 ## [4.19.0] - 2026-12-08
 ### Added
 - **Exhibit numbers**: every acquired file is an exhibit (EX-01, EX-02…) with a description, cited in sections D, E and G, in `ACQUISITION.log` and in the CASE/UCO export.

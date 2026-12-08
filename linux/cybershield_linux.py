@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.19.0"
+__version__ = "4.19.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2394,6 +2394,22 @@ def _openssl(args, data=None, timeout=60):
     return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace")
 
 
+SYSTEM_CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
+
+
+def own_like(side, ref):
+    """When root writes a file next to a report (timestamp, signature, data, supplement), it gets the report's owner
+    and group and no more permissions than the report (at least owner read/write): the examiner must be able to read it."""
+    if os.geteuid() != 0:
+        return
+    try:
+        st = os.stat(ref if os.path.exists(ref) else os.path.dirname(ref))
+        os.chown(side, st.st_uid, st.st_gid)
+        os.chmod(side, (st.st_mode & 0o640) | 0o600 if os.path.isfile(ref) else 0o600)
+    except OSError:
+        pass
+
+
 def tsa_query(path):
     """RFC 3161 TimeStampReq (DER) for the file's SHA-256, asking the TSA to include its certificate."""
     code, out, err = _openssl(["ts", "-query", "-data", path, "-sha256", "-cert"])
@@ -2420,7 +2436,8 @@ def tsa_reply_info(tsr_path):
     if code != 0:
         return {"error": err.strip() or f"openssl exit {code}"}
     text = out.decode("utf-8", "replace")
-    info = {"status": "", "algorithm": "", "imprint": "", "time": "", "serial": "", "tsa": "", "policy": ""}
+    info = {"status": "", "description": "", "failure": "", "algorithm": "", "imprint": "", "time": "", "serial": "",
+            "tsa": "", "policy": ""}
     collecting = False
     for line in text.splitlines():
         s = line.strip()
@@ -2430,7 +2447,8 @@ def tsa_reply_info(tsr_path):
                 info["imprint"] += re.sub(r"[ -]", "", m.group(1))
                 continue
             collecting = False
-        for key, label in (("status", "Status:"), ("algorithm", "Hash Algorithm:"), ("time", "Time stamp:"),
+        for key, label in (("status", "Status:"), ("description", "Status description:"), ("failure", "Failure info:"),
+                           ("algorithm", "Hash Algorithm:"), ("time", "Time stamp:"),
                            ("serial", "Serial number:"), ("tsa", "TSA:"), ("policy", "Policy OID:")):
             if s.startswith(label):
                 info[key] = s[len(label):].strip()
@@ -2455,14 +2473,21 @@ def timestamp_report(path, cfg, post=None, record=True):
     except Exception as e:  # noqa: BLE001 - offline, DNS, TLS, HTTP: the report stays valid, the token can be asked later
         return False, f"Timestamp not obtained from {url}: {e}. Later: cybershield --timestamp-report '{path}'"
     tsr = path + ".tsr"
-    fd = os.open(tsr, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    tmp = tsr + ".part"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(reply)
-    info = tsa_reply_info(tsr)
+    info = tsa_reply_info(tmp)
     if info.get("error") or not info["status"].startswith("Granted"):
-        return False, f"The TSA did not grant a timestamp ({info.get('error') or info['status'] or 'no status'}); {tsr} kept for inspection."
+        os.unlink(tmp)                                   # a refusal is not a token: never leave it as .tsr
+        why = info.get("error") or " ".join(x for x in (info["status"], info["description"], info["failure"]) if x) or "no status"
+        return False, (f"The TSA {url} did not grant a timestamp: {why}. The report is unchanged; try later or another TSA "
+                       f"(cybershield --timestamp-report '{path}').")
     if info["imprint"].lower() != digest or "sha256" not in info["algorithm"].lower():
-        return False, f"[MISMATCH] The token from {url} does not cover this report's SHA-256; do not rely on {tsr}."
+        os.unlink(tmp)
+        return False, f"[MISMATCH] The token from {url} does not cover this report's SHA-256; it was not kept."
+    os.replace(tmp, tsr)
+    own_like(tsr, path)
     host = re.sub(r"^https?://", "", url).split("/")[0]
     if record and os.geteuid() == 0:
         append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report timestamped: {sanitize_field(name, 90).replace(' ', '_')} "
@@ -2493,8 +2518,13 @@ def verify_timestamp(path, cfg):
         ok = ok and good
         lines.append(f"Timestamp signature and chain ({os.path.basename(ca)}): {'OK' if good else 'FAILED: ' + err.strip()[:200]}")
     elif ok:
-        lines.append("Timestamp signature: not checked (set tsa_ca_file to the TSA's CA certificate); manual check: "
-                     f"openssl ts -verify -data '{path}' -in '{tsr}' -CAfile cacert.pem")
+        system = next((c for c in SYSTEM_CA_BUNDLES if os.path.isfile(c)), "")
+        code, out, _ = _openssl(["ts", "-verify", "-data", path, "-in", tsr, "-CAfile", system]) if system else (1, b"", b"")
+        if code == 0 and b"Verification: OK" in out:          # commercial TSAs (DigiCert, Sectigo...) chain to a system root
+            lines.append(f"Timestamp signature and chain (system trust store {system}): OK")
+        else:
+            lines.append("Timestamp signature: not checked (its CA is not in the system trust store: reinstall with "
+                         f"--tsa-ca FILE); manual check: openssl ts -verify -data '{path}' -in '{tsr}' -CAfile cacert.pem")
     return ok, lines
 
 
@@ -2510,6 +2540,7 @@ def sign_report(path, cert, key, cfg=None):
     if code != 0:
         return False, f"Signing failed: {err.strip()[:300]}"
     os.chmod(out, 0o600)
+    own_like(out, path)
     subject = certificate_subject(cert)
     if os.geteuid() == 0 and cfg is not None:
         append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Report signed: {sanitize_field(os.path.basename(path), 90).replace(' ', '_')} "
@@ -2666,6 +2697,8 @@ def finish_report(model, path, cfg):
     write_report_digest(path)
     save_report_model(model, path)
     _write_private(path + ".case.jsonld", json.dumps(case_export(model, path), indent=1, ensure_ascii=False) + "\n")
+    for side in (path + ".sha256", path + ".json", path + ".case.jsonld"):
+        own_like(side, path)
     notes = []
     if os.geteuid() == 0:
         notes.append(seal_report(path, cfg)[1])
@@ -2705,6 +2738,7 @@ def supplementary_report(path, cfg, reason):
     model["timeline"] = list(model["timeline"]) + [[model["generated"], t["t_supplement"].format(original=os.path.basename(path))]]
     model["integrity"] = report_integrity_steps(new)
     (render_report_pdf if _has_reportlab() else render_report_text)(model, new)
+    own_like(new, path)                                  # the supplement belongs to the original's owner
     notes = finish_report(model, new, cfg)
     return True, f"Supplementary report written: {new} (the original is unchanged).\n" + "\n".join(notes)
 

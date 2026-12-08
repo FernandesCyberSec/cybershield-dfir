@@ -309,7 +309,15 @@ plant_decoy() { # plant_decoy PATH OWNER: a fake AWS credentials file, only wher
         grep -q "  $path\$" "$HONEY_LIST.new" 2>/dev/null || echo "[INFO] $path already exists (not a decoy of ours): left alone."
         return 0
     fi
-    [ -d "$dir" ] || install -d -o "$owner" -g "$(id -gn "$owner")" -m 0700 "$dir" || return 1
+    if [ ! -d "$dir" ]; then
+        # mkdir, not install -d: coreutils' install hides why the folder could not be made (read-only, immutable).
+        local why
+        if ! why="$(mkdir -m 0700 "$dir" 2>&1)"; then
+            echo "[INFO] Cannot create $dir: ${why##*: }$(lsattr -d "$(dirname "$dir")" 2>/dev/null | cut -c1-22 | grep -q i && echo " ($(dirname "$dir") is immutable, chattr +i)")."
+            return 1
+        fi
+        chown "$owner:$(id -gn "$owner")" "$dir" || { rmdir "$dir"; return 1; }
+    fi
     id="AKIA$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-16)"
     secret="$(head -c 900 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9/+' | cut -c1-40)"
     ( umask 077; printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path" ) || return 1
