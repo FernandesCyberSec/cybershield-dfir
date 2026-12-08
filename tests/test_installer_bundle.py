@@ -60,3 +60,15 @@ def test_build_is_reproducible(bundle, tmp_path):
 def test_help_and_installer_help_need_no_root(bundle):
     assert "--uninstall" in run(bundle, "--help").stdout
     assert "--auto-open" in run(bundle, "--installer-help").stdout
+
+
+def test_build_does_not_depend_on_the_umask(tmp_path):
+    """v4.12.2: a user with umask 002 (Mint) built a different .run than root (umask 022)."""
+    import subprocess
+    out = {}
+    for mask in ("002", "022", "077"):
+        d = tmp_path / mask
+        subprocess.run(["bash", "-c", f"umask {mask}; bash tools/build_linux_installer.sh {d}"], check=True,
+                       capture_output=True, cwd=os.path.join(os.path.dirname(__file__), ".."))
+        out[mask] = open(next(d.glob("*.run.sha256"))).read().split()[0]
+    assert len(set(out.values())) == 1, out

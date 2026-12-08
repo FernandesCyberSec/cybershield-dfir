@@ -24,7 +24,7 @@ param(
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.12.1"
+$CsVersion  = "4.12.2"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -290,7 +290,8 @@ function Get-CsRules {
     $p = Get-CsPaths
     $src = if (Test-Path -LiteralPath $p.Rules) { $p.Rules } elseif (Test-Path -LiteralPath $script:CsRepoRules) { $script:CsRepoRules } else { $null }
     if (-not $src) { Write-Warning "No detection rules found; nothing will be detected."; return @() }
-    return @([System.IO.File]::ReadAllText($src, $script:CsUtf8) | ConvertFrom-Json | Where-Object { $_.platform -eq "windows" })
+    # ForEach-Object unrolls the array: Windows PowerShell 5.1 passes a JSON array down the pipeline as ONE object
+    return @([System.IO.File]::ReadAllText($src, $script:CsUtf8) | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.platform -eq "windows" })
 }
 
 function Get-CsEventFields($WinEvent) {
@@ -575,7 +576,7 @@ function Get-CsCoverage {
     # Rules from the installed sigma_rules.json; validation from the ATT&CK Navigator layer installed next to them.
     $rulesPath = (Get-CsPaths).Rules
     if (-not (Test-Path -LiteralPath $rulesPath)) { $rulesPath = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json" }
-    $rules = @([System.IO.File]::ReadAllText($rulesPath) | ConvertFrom-Json)
+    $rules = @([System.IO.File]::ReadAllText($rulesPath) | ConvertFrom-Json | ForEach-Object { $_ })   # unrolled for PowerShell 5.1
     $layerPath = Join-Path $script:CsVaultDir "attack_layer.json"
     if (-not (Test-Path -LiteralPath $layerPath)) { $layerPath = Join-Path (Split-Path -Parent $PSScriptRoot) "integrations\attack\cybershield_layer.json" }
     $valid = @{}

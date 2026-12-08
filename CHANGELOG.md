@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.12.2] - 2026-12-08
+### Fixed
+- **CI green again (red since 4.8.0).** Found from the author's CI log:
+  - Windows PowerShell 5.1 passes a JSON array down the pipeline as one object, so `-Coverage` saw no rules (PowerShell 7 was fine) and the rule loader relied on the same behaviour; both now unroll the array.
+  - Two popup-threshold tests assumed they ran as root; CI runs them as a normal user. The release workflow stops on failing tests, so **v4.12.1 has no signed release**: v4.12.2 is the first signed release with the popup setting.
+- **Reproducible build under any umask.** The file modes go into the archive, so a user with umask 002 (Mint, Ubuntu) built a different `.run` than root. The build now sets `umask 022`; a test builds with 002, 022 and 077 and compares.
+
+### Changed
+- The full test suite is also run as a non-root user before every delivery.
+
 ## [4.12.1] - 2026-12-07
 ### Added
 - **Popup threshold chosen from the console** (button *Popup: ≥ 7.5*: critical only, high and critical, medium and above, every alert, never, or a custom score 0.0–10.0 with its CVSS band shown as you type) or with `sudo cybershield --set-auto-open SCORE|off`: polkit password, atomic write keeping the other settings and the file's owner/mode, recorded in the vault as a `CONFIG` entry (Wazuh rule 100202), warns when the choice is below the profile's queue threshold.

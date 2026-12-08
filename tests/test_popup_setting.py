@@ -11,7 +11,8 @@ from linux import cybershield_linux as cs  # noqa: E402
 
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)             # the CLI runs as root; CI runs the tests as a normal user
     conf = tmp_path / "config.json"
     conf.write_text(json.dumps({"lang": "PT", "min_cvss": 7.0, "auto_open_min_cvss": 7.5, "report_org": "Lab"}))
     os.chmod(conf, 0o644)

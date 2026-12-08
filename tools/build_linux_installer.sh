@@ -8,6 +8,7 @@
 #
 # Usage: bash tools/build_linux_installer.sh [OUTPUT_DIR]      (default: dist/)
 set -euo pipefail
+umask 022   # file modes go into the archive: without this, a user with umask 002 (Mint, Ubuntu) builds a different .run
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/dist}"
@@ -27,7 +28,7 @@ for f in "${FILES[@]}"; do
     install -D -m 0644 "$ROOT/$f" "$STAGE/$f"
 done
 chmod 0755 "$STAGE"/linux/*.sh "$STAGE/linux/cybershield_linux.py"
-(cd "$STAGE" && LC_ALL=C sha256sum "${FILES[@]}" > PAYLOAD.sha256)
+(cd "$STAGE" && LC_ALL=C sha256sum "${FILES[@]}" > PAYLOAD.sha256 && chmod 0644 PAYLOAD.sha256)
 
 tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner -C "$STAGE" -cf - PAYLOAD.sha256 "${FILES[@]}" \
     | gzip -9n > "$STAGE/payload.tar.gz"
