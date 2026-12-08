@@ -237,23 +237,33 @@ install -d -o root -g "$GROUP" -m 0750 /var/log/cybershield
 # auditd rules for cs-lin-017/018/019/021 (loaded before the daemon starts, so loading them raises no alert).
 AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"
 HONEY_LIST="$ETC_DIR/honeytokens.list"     # "sha256  path" of each decoy this installer planted (root only)
-# The running service would see this section (rule reload, decoy checks) as an attack: stop it until the restart below.
-systemctl stop cybershield-dfir.service 2>/dev/null || true
+# The running service would see this section (rule reload, decoy checks) as an attack: stop it until the restart below,
+# and start it again whatever happens, so a failed install never leaves the machine unmonitored.
+if systemctl is-active --quiet cybershield-dfir.service; then
+    trap 'systemctl start cybershield-dfir.service 2>/dev/null || true' EXIT
+    systemctl stop cybershield-dfir.service 2>/dev/null || true
+fi
 
 plant_decoy() { # plant_decoy PATH OWNER: a fake AWS credentials file, only where no file exists
     local path="$1" owner="$2" dir id secret
     dir="$(dirname "$path")"
+    # Never follow links and never write through something that is not a plain folder (a dangling ~/.aws link, say).
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; } || [ -L "$path" ]; then
+        echo "[INFO] $dir is a link or not a folder: no decoy planted there."
+        return 0
+    fi
     if [ -e "$path" ]; then
         grep -q "  $path\$" "$HONEY_LIST.new" 2>/dev/null || echo "[INFO] $path already exists (not a decoy of ours): left alone."
         return 0
     fi
-    [ -d "$dir" ] || install -d -o "$owner" -g "$(id -gn "$owner")" -m 0700 "$dir"
+    [ -d "$dir" ] || install -d -o "$owner" -g "$(id -gn "$owner")" -m 0700 "$dir" || return 1
     id="AKIA$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-16)"
     secret="$(head -c 900 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9/+' | cut -c1-40)"
-    printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path"
-    chown "$owner:$(id -gn "$owner")" "$path"
+    ( umask 077; printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path" ) || return 1
+    chown "$owner:$(id -gn "$owner")" "$path" || { rm -f "$path"; return 1; }
     chmod 0600 "$path"
     echo "$(sha256sum "$path" | cut -d' ' -f1)  $path" >> "$HONEY_LIST.new"
+    echo "[OK] Decoy planted: $path"
 }
 
 if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_RULES_SRC" ]; then
@@ -280,8 +290,11 @@ if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_R
         done < "$HONEY_LIST"
     fi
     if [[ "${HONEY,,}" != "n" ]]; then
-        plant_decoy /root/.aws/credentials root
-        [ -n "$USER_HOME" ] && plant_decoy "$USER_HOME/.aws/credentials" "$SUDO_USER"
+        # A decoy is a bonus: a problem planting one must never stop the installation.
+        plant_decoy /root/.aws/credentials root || echo "[WARN] Could not plant /root/.aws/credentials (skipped)."
+        if [ -n "$USER_HOME" ]; then
+            plant_decoy "$USER_HOME/.aws/credentials" "$SUDO_USER" || echo "[WARN] Could not plant $USER_HOME/.aws/credentials (skipped)."
+        fi
     fi
     mv -f "$HONEY_LIST.new" "$HONEY_LIST"
     while read -r _ path; do

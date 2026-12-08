@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.13.1] - 2026-12-08
+### Fixed
+- **The installer stopped on the author's machine and left the service stopped.** `/root/.aws` was a link to a folder that does not exist, and planting the decoy through it failed (`install: cannot change owner ... No such file or directory`); with `set -e` the installer ended there, after it had stopped the service for the audit rule reload.
+  - Decoys are never planted through a link or into something that is not a plain folder, and a decoy that cannot be planted is skipped with a warning: it can no longer stop an installation.
+  - The installer starts the service again on any exit once it has stopped it, so a failed install never leaves the machine unmonitored.
+- Reproduced with a dangling `/root/.aws` link and a real auditd: one decoy planted, 15 rules loaded, service started.
+
 ## [4.13.0] - 2026-12-08
 ### Added (defences against automated and AI-driven intrusions)
 - **Decoy credentials (honeytokens)**, `cs-lin-024` (high 8.4, T1552.001): fake `~/.aws/credentials` for root and the installing user (only where none exists), read-watched by auditd; listed in `/etc/cybershield/honeytokens.list`; `--no-honeytokens` and the uninstaller remove them, a decoy changed by its owner is never deleted; backup tools filtered.
