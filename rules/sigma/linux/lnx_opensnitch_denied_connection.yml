@@ -19,9 +19,16 @@ detection:
     selection_action:
         - 'ARG1="deny"'
         - 'ARG1="reject"'
-    condition: selection_event and selection_action
+    filter_browser:
+        - 'PATH="/usr/lib/firefox/firefox-bin"'
+        - 'PATH="/usr/lib/firefox-esr/firefox-esr"'
+        - 'PATH="/opt/google/chrome/chrome"'
+        - 'PATH="/usr/lib/chromium/chromium"'
+        - 'PATH="/opt/brave.com/brave/brave"'
+    condition: selection_event and selection_action and not filter_browser
 falsepositives:
     - Every single refusal is expected; only the correlation alerts
+    - Browsers are left out (blocked trackers and telemetry make them retry hundreds of times a day)
 level: informational
 cybershield:
     id: cs-lin-028

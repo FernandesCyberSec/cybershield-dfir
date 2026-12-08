@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.14 — Windows installer (MIT License, educational & lab use only).
+CyberShield DFIR v4.15 — Windows installer (MIT License, educational & lab use only).
 .EXAMPLE
   .\install-windows.ps1                                   # interactive
   .\install-windows.ps1 -Yes -Lang PT -Mode PROD -NetDir \\nas\cybershield
@@ -25,7 +25,7 @@ foreach ($f in $EngineSrc, $RulesSrc) { if (-not (Test-Path -LiteralPath $f)) { 
 $null = Get-Content -LiteralPath $RulesSrc -Raw | ConvertFrom-Json   # fails early on invalid JSON
 
 Write-Host "=================================================================="
-Write-Host "  CyberShield DFIR v4.14 - Installer (Windows)"
+Write-Host "  CyberShield DFIR v4.15 - Installer (Windows)"
 Write-Host "  MIT License | Educational & lab use only (no warranties)"
 Write-Host "=================================================================="
 if (-not $Yes) {
@@ -77,7 +77,7 @@ Start-ScheduledTask -TaskName $TaskName
 
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $engine -Verify
 Write-Host ""
-Write-Host "[OK] CyberShield DFIR v4.14 installed. From an elevated PowerShell:"
+Write-Host "[OK] CyberShield DFIR v4.15 installed. From an elevated PowerShell:"
 Write-Host "  & '$engine' -Verify          verify the audit vault"
 Write-Host "  & '$engine' -List            list recent alerts"
 Write-Host "  & '$engine' -Triage          open the triage console for the latest alert"

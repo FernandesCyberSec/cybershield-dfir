@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.14 — Linux installer
+# CyberShield DFIR v4.15 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -69,7 +69,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.14 — Installer (Linux)"
+echo "  CyberShield DFIR v4.15 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -145,6 +145,8 @@ install -d -o root -g root -m 0755 "$LIB_DIR" "$ETC_DIR"
 install -o root -g root -m 0755 "$ENGINE_SRC" "$LIB_DIR/cybershield_linux.py"
 install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
+[ -f "$REPO_ROOT/rules/learn/linux.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/linux.json" "$ETC_DIR/learn.json"
+[ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
 #!/bin/sh
 exec /usr/bin/python3 /usr/local/lib/cybershield/cybershield_linux.py "$@"
@@ -331,7 +333,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.14 detection daemon (educational)
+Description=CyberShield DFIR v4.15 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -362,6 +364,10 @@ WantedBy=multi-user.target
 EOF_SVC
 
 systemctl daemon-reload
+# Changes made by this installer (its own unit file, rules) are a package-style change, not an intrusion: the integrity
+# monitor treats changes within 3 minutes of this line as context=package-manager, like dpkg/apt.
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) installed CyberShield DFIR by ${SUDO_USER:-root}" >> /var/log/cybershield/installer.log
+chmod 0640 /var/log/cybershield/installer.log
 systemctl enable cybershield-dfir.service >/dev/null
 systemctl restart cybershield-dfir.service
 sleep 1
@@ -377,7 +383,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.14 installed.
+[OK] CyberShield DFIR v4.15 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

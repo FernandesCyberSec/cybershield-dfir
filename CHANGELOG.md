@@ -4,6 +4,19 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.15.0] - 2026-12-08
+### Added (professional, and didactic: learn while you defend)
+- **Learning cards** for all 33 Linux rules, PT and EN, in the console's step format: what, why, attacker's side, investigation steps with commands, safe lab exercise (expected alert and undo command), references. Console tab **4. Learn / 4. Aprender** and `cybershield --explain RULE`. Marked "not part of the evidence"; never written to the vault or the reports.
+- `cybershield --top N --hours H`: most severe detections of a period with their triage state.
+- `cybershield --actors --hours H`: ATT&CK groups and campaigns with similar documented behaviour, weighted by technique rarity (ln((N+1)/(n+1))), at least 3 techniques, with the shared and undocumented techniques, a warning that this is not attribution, and the method explained. Offline data from ATT&CK 20.1 (`tools/attack_groups.py`, 230 groups and campaigns).
+
+### Fixed
+- The installer's own changes (its systemd unit) raised `cs-lin-015` after every reinstall: they are now treated like package changes (`/var/log/cybershield/installer.log`).
+- `cs-lin-028` fired for browsers: OpenSnitch rules blocking trackers make a browser retry hundreds of times a day (862 for Firefox on the author's machine); browsers are left out, as in `cs-lin-027`.
+
+### Next
+- 4.16: the dashboard window (status, quick/full scan, top N, per-incident ATT&CK map and actor hypotheses) and the lab mode (`--lab`).
+
 ## [4.14.1] - 2026-12-08
 ### Fixed
 - **Upgrading to 4.14.0 reported what already existed as new.** The integrity baseline written by 4.13 had no attribute or Downloads entries, so the first 4.14.0 scan raised `cs-lin-032` for folders already protected with `chattr +i` (e.g. /boot, /home, /root) and recorded every existing download as created. Categories the previous version did not watch now start with a baseline; the baseline records which categories it covers.

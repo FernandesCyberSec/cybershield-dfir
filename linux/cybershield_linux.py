@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.14 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.15 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.14.1"
+__version__ = "4.15.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -46,6 +46,9 @@ VAULT_LOG = os.path.join(VAULT_DIR, "cybershield-audit.log")
 GENESIS = "0" * 64
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULE_PATHS = ["/etc/cybershield/sigma_rules.json", os.path.join(os.path.dirname(HERE), "rules", "sigma_rules.json")]
+LEARN_PATHS = ["/etc/cybershield/learn.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "linux.json")]
+GROUPS_PATHS = ["/etc/cybershield/attack_groups.json",
+                os.path.join(os.path.dirname(HERE), "integrations", "attack", "attack_groups.json")]
 LAYER_PATHS = ["/etc/cybershield/attack_layer.json",
                os.path.join(os.path.dirname(HERE), "integrations", "attack", "cybershield_layer.json")]
 SIGMA_PATHS = RULE_PATHS  # backwards-compatible name
@@ -642,7 +645,7 @@ AI_ENDPOINTS = (
     ("ollama", b"localhost:11434/api/"), ("ollama", b"127.0.0.1:11434/api/"), ("openrouter", b"openrouter.ai/api/v1"),
     ("mistral", b"api.mistral.ai/v1"), ("deepseek", b"api.deepseek.com"),
 )
-PACKAGE_LOGS = ("/var/log/dpkg.log", "/var/log/apt/history.log")
+PACKAGE_LOGS = ("/var/log/dpkg.log", "/var/log/apt/history.log", "/var/log/cybershield/installer.log")  # + our own installer
 PACKAGE_WINDOW_SEC = 180
 
 
@@ -1597,7 +1600,7 @@ def clock_events(path=None, now=None, hours=24):
                 if not m:
                     continue
                 ts = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
-                if now - ts <= hours * 3600:
+                if -300 <= now - ts <= hours * 3600:          # a few minutes of clock skew tolerated
                     out.append(f"{m.group(1)}Z {m.group(2)}")
     except OSError:
         pass
@@ -2198,9 +2201,13 @@ def inspection_commands(alert_data):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.14 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.15 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
-        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
+        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn"],
+        "l_what": "WHAT IT IS", "l_why": "WHY IT MATTERS", "l_attacker": "THE ATTACKER'S SIDE",
+        "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
+        "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
+        "l_note": "Teaching notes: not part of the evidence.",
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
         "close": "Exit", "block": "Block {ip} (UFW)", "caution": "Review before running.",
         "s1": "STEP 1 (Who is logged in):", "s2": "STEP 2 (Recent logins):",
@@ -2230,9 +2237,13 @@ UI = {
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
-        "title": "CyberShield DFIR v4.14 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.15 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
-        "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
+        "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia", "4. Aprender"],
+        "l_what": "O QUE É", "l_why": "PORQUE IMPORTA", "l_attacker": "DO LADO DO ATACANTE",
+        "l_step": "PASSO {n} ({title}):", "l_lab": "EXERCÍCIO DE LABORATÓRIO (experimenta num laboratório, vê o alerta, depois desfaz):",
+        "l_undo": "DESFAZER:", "l_expect": "alerta esperado: {rid}", "l_refs": "PARA SABER MAIS", "l_none": "Esta regra ainda não tem ficha de aprendizagem.",
+        "l_note": "Notas didáticas: não fazem parte da evidência.",
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
         "close": "Sair", "block": "Bloquear {ip} (UFW)", "caution": "Reveja antes de executar.",
         "s1": "PASSO 1 (Quem tem sessão iniciada):", "s2": "PASSO 2 (Sessões recentes):",
@@ -2641,6 +2652,194 @@ def request_auto_open(value):
     return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
 
 
+# --------------------------------------------------------------------------- top N and ATT&CK actor hypotheses (v4.15)
+
+def recent_detections(cfg, hours=24, now=None):
+    """Detections (all scores) of the last `hours`, from the group-readable SIEM export."""
+    now = now or time.time()
+    out = []
+    try:
+        with open(vault_paths(cfg)["siem"], "r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not r.get("rule_id") or r.get("severity") in RECORD_SEVERITIES or r.get("severity") == "HEARTBEAT":
+                    continue
+                try:
+                    ts = datetime.strptime(r["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+                except (KeyError, ValueError):
+                    continue
+                if -300 <= now - ts <= hours * 3600:          # a few minutes of clock skew tolerated
+                    out.append(r)
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def top_report(cfg, n=10, hours=24, now=None):
+    """The N most severe detections of the last H hours (score, then newest), with their triage state."""
+    rows = recent_detections(cfg, hours, now)
+    try:
+        states = alert_states(cfg)
+    except OSError:
+        states = {}
+    rows = sorted(rows, key=lambda r: (float(r.get("cvss") or 0), r.get("timestamp", "")), reverse=True)[:max(1, n)]
+    if not rows:
+        return f"No detections in the last {hours} h."
+    lines = [f"Top {len(rows)} detections of the last {hours} h (most severe first):"]
+    for r in rows:
+        st = states.get(r.get("entry_digest"), {}).get("state", "new")
+        lines.append(f"  {float(r.get('cvss') or 0):>4.1f} {severity_band(r.get('cvss'))[0]:<8} {r.get('timestamp', '?')}  "
+                     f"{r.get('rule_id', '?'):<11} {st:<12} {r.get('title', '')}")
+    return "\n".join(lines)
+
+
+def load_groups(paths=None):
+    for p in paths or GROUPS_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return {"actors": []}
+
+
+def actor_hypotheses(techniques, data=None, top=5, min_techniques=3):
+    """ATT&CK groups and campaigns whose documented techniques overlap the observed ones, weighted by rarity
+    (a technique used by few actors says more than one used by many: idf = ln((N+1)/(n+1))).
+    Returns (weights, hypotheses); hypotheses is empty below `min_techniques` distinct observed techniques.
+    A hypothesis to investigate, never an attribution."""
+    import math
+    data = data if data is not None else load_groups()
+    actors = data.get("actors", [])
+    observed = sorted({t for t in techniques if t and t != "-"})
+    sets = [(a, set(a["techniques"]), {t.split(".")[0] for t in a["techniques"]}) for a in actors]
+    n_all = len(sets)
+
+    def uses(a_set, a_parents, t):
+        if t in a_set:
+            return 1.0
+        if "." not in t and t in a_parents:          # observed a technique, actor documented one of its sub-techniques
+            return 1.0
+        if "." in t and t.split(".")[0] in a_set:     # observed a sub-technique, actor documented only the parent
+            return 0.5
+        return 0.0
+    weights = {}
+    for t in observed:
+        used_by = sum(1 for _, s, p in sets if uses(s, p, t) > 0)
+        weights[t] = {"used_by": used_by, "of": n_all, "weight": math.log((n_all + 1) / (used_by + 1))}
+    if len(observed) < min_techniques or not n_all:
+        return weights, []
+    total = sum(w["weight"] for w in weights.values()) or 1.0
+    hyps = []
+    for a, s, p in sets:
+        matched = [t for t in observed if uses(s, p, t) > 0]
+        if len(matched) < 2:
+            continue
+        score = sum(weights[t]["weight"] * uses(s, p, t) for t in matched) / total
+        hyps.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "url": a.get("url", ""), "score": round(score, 2),
+                     "matched": matched, "not_matched": [t for t in observed if t not in matched]})
+    hyps.sort(key=lambda h: (-h["score"], h["id"]))
+    return weights, hyps[:top]
+
+
+ACTOR_TEXT = {
+    "EN": {"title": "ATT&CK actor hypotheses for the detections of the last {h} h",
+           "few": "Only {n} distinct technique(s) observed: at least {m} are needed before comparing with known groups "
+                  "(with fewer, dozens of groups match and the list means nothing).",
+           "observed": "Techniques observed and how rare they are (used by n of {all} groups and campaigns):",
+           "hyp": "Groups and campaigns with the most similar documented behaviour:",
+           "caveat": "READ THIS FIRST: shared techniques do not prove who attacked. These are hypotheses to investigate, "
+                     "not an attribution. Real attribution needs infrastructure, malware and context; also consider an "
+                     "ordinary or automated attacker, an internal test, or a legitimate tool.",
+           "why": "Why these groups? Each technique weighs ln((N+1)/(n+1)): rare techniques count a lot, common ones almost nothing. "
+                  "Score = weight of the shared techniques / weight of all observed ones.",
+           "shared": "shared", "not_doc": "not documented", "group": "group", "campaign": "campaign", "weight": "weight"},
+    "PT": {"title": "Hipóteses de grupos ATT&CK para as deteções das últimas {h} h",
+           "few": "Só {n} técnica(s) distinta(s) observada(s): são precisas pelo menos {m} antes de comparar com grupos conhecidos "
+                  "(com menos, dezenas de grupos coincidem e a lista não quer dizer nada).",
+           "observed": "Técnicas observadas e quão raras são (usadas por n de {all} grupos e campanhas):",
+           "hyp": "Grupos e campanhas com o comportamento documentado mais parecido:",
+           "caveat": "LER PRIMEIRO: técnicas em comum não provam quem atacou. São hipóteses a investigar, não uma atribuição. "
+                     "A atribuição real exige infraestrutura, malware e contexto; considera também um atacante comum ou "
+                     "automatizado, um teste interno ou uma ferramenta legítima.",
+           "why": "Porquê estes grupos? Cada técnica pesa ln((N+1)/(n+1)): as raras contam muito, as comuns quase nada. "
+                  "Score = peso das técnicas em comum / peso de todas as observadas.",
+           "shared": "em comum", "not_doc": "não documentadas", "group": "grupo", "campaign": "campanha", "weight": "peso"},
+}
+
+
+def actors_report(cfg, hours=24, now=None, data=None):
+    lang = "PT" if str(cfg.get("lang", "EN")).upper() == "PT" else "EN"
+    t = ACTOR_TEXT[lang]
+    rows = recent_detections(cfg, hours, now)
+    rules = {r["id"]: r for r in load_sigma_rules("linux") + load_sigma_rules("windows")}
+    techs = []
+    for r in rows:
+        m = str(r.get("mitre") or rules.get(r.get("rule_id"), {}).get("mitre", "-")).split()
+        if m and m[0] != "-":
+            techs.append(m[0])
+    data = data if data is not None else load_groups()
+    weights, hyps = actor_hypotheses(techs, data)
+    out = [t["title"].format(h=hours) + f" (MITRE ATT&CK® {data.get('attack_version', '?')})", "", t["caveat"], ""]
+    if len(weights) < 3:
+        out.append(t["few"].format(n=len(weights), m=3))
+        return "\n".join(out)
+    out.append(t["observed"].format(all=next(iter(weights.values()))["of"]))
+    for tech, w in sorted(weights.items(), key=lambda kv: -kv[1]["weight"]):
+        out.append(f"  {tech:<10} {w['used_by']:>4}  {t['weight']} {w['weight']:.2f}")
+    out += ["", t["hyp"]]
+    for h in hyps:
+        out.append(f"  {round(h['score'] * 100):>3}%  {h['id']:<6} {h['name']} ({t[h['kind']]})")
+        out.append(f"        {t['shared']}: {', '.join(h['matched'])}" + (f" | {t['not_doc']}: {', '.join(h['not_matched'])}" if h["not_matched"] else ""))
+        if h["url"]:
+            out.append(f"        {h['url']}")
+    out += ["", t["why"]]
+    return "\n".join(out)
+
+
+def load_learn(paths=None):
+    """Teaching cards per rule (rules/learn/linux.json): what, why, attacker, investigation steps, lab, references."""
+    for p in paths or LEARN_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def explain_rule(rid, lang="EN", learn=None, rules=None):
+    """Plain-text teaching card for one rule, in the console's step format. Never part of the evidence."""
+    lang = "PT" if str(lang).upper() == "PT" else "EN"
+    t = UI[lang]
+    card = (learn if learn is not None else load_learn()).get(rid)
+    rule = next((r for r in (rules if rules is not None else load_sigma_rules("linux") + load_sigma_rules("windows"))
+                 if r.get("id") == rid), {})
+    head = f"{rid} — {rule.get('title', '?')}"
+    if rule:
+        mitre = rule.get("mitre", "-")
+        head += f"\nScore {rule.get('cvss', '?')} ({rule.get('severity', '?')}) | MITRE ATT&CK®: {mitre if mitre != '-' else t['no_technique']}"
+    if not card:
+        return f"{head}\n\n{t['l_none']}"
+    out = [head, "", t["l_what"], "  " + card["what"][lang], "", t["l_why"], "  " + card["why"][lang], "",
+           t["l_attacker"], "  " + card["attacker"][lang], ""]
+    for n, step in enumerate(card.get("steps", []), 1):
+        out += [t["l_step"].format(n=n, title=step["title"][lang]), "  $ " + step["cmd"].replace("\n", "\n  $ "), ""]
+    lab = card.get("lab")
+    if lab:
+        out += [t["l_lab"], "  $ " + lab["cmd"], "  -> " + t["l_expect"].format(rid=lab["expect"])]
+        if lab.get("cleanup"):
+            out += ["  " + t["l_undo"], "  $ " + lab["cleanup"]]
+        out.append("")
+    if card.get("refs"):
+        out += [t["l_refs"]] + ["  " + r for r in card["refs"]] + [""]
+    out.append(t["l_note"] + " " + "MIT License | Educational & lab use only (no warranties).")
+    return "\n".join(out)
+
+
 def coverage_report(rules=None, layer_paths=None):
     """Text table of MITRE ATT&CK coverage: technique, tactic, rules, platforms and how each was validated.
 
@@ -2984,7 +3183,7 @@ def launch_triage_gui(alert_data, cfg=None):
     sty.map("TNotebook.Tab", background=[("selected", BG_MAIN)], foreground=[("selected", FG_TEXT)])
     nb = ttk.Notebook(root)
     nb.pack(fill="both", expand=True, padx=14, pady=(8, 2))
-    tabs = [tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6) for _ in range(3)]
+    tabs = [tk.Frame(nb, bg=BG_MAIN, padx=10, pady=6) for _ in range(4)]
     for frame, label in zip(tabs, t["tabs"]):
         nb.add(frame, text=label)
 
@@ -3038,6 +3237,21 @@ def launch_triage_gui(alert_data, cfg=None):
                                 'sha256sum -- "$REPORT" > "$REPORT.sha256"            # a) hash (sha256sum format)\n'
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
+
+    # 4. Learn: the rule's teaching card, in the same step format (never part of the evidence)
+    lcard = load_learn().get(alert_data.get("id", ""))
+    if lcard:
+        card(tabs[3], f"{t['l_what']}: {lcard['what'][lang]}\n\n{t['l_why']}: {lcard['why'][lang]}\n\n"
+                      f"{t['l_attacker']}: {lcard['attacker'][lang]}")
+        for n, step in enumerate(lcard.get("steps", []), 1):
+            code_step(tabs[3], t["l_step"].format(n=n, title=step["title"][lang]), step["cmd"])
+        if lcard.get("lab"):
+            lab = lcard["lab"]
+            code_step(tabs[3], t["l_lab"] + "  (" + t["l_expect"].format(rid=lab["expect"]) + ")",
+                      lab["cmd"] + (f"\n# {t['l_undo']}\n{lab['cleanup']}" if lab.get("cleanup") else ""))
+        card(tabs[3], t["l_refs"] + ": " + "  ".join(lcard.get("refs", [])) + f"\n{t['l_note']}")
+    else:
+        card(tabs[3], t["l_none"])
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     f_info.pack(fill="x")
@@ -3151,7 +3365,10 @@ def launch_triage_gui(alert_data, cfg=None):
         tk.Button(btn_bar, text=t["close_case"], bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=12, pady=6, command=do_close).pack(side="left", padx=(10, 0))
 
     def export_active_tab():
-        act = ["incident", "volatile", "custody"][nb.index(nb.select())]
+        i = nb.index(nb.select())
+        if i > 2:
+            return
+        act = ["incident", "volatile", "custody"][i]
         try:
             p_out = execute_forensic_action(act, alert_data, cfg)
         except Exception as e:  # noqa: BLE001
@@ -3166,7 +3383,15 @@ def launch_triage_gui(alert_data, cfg=None):
 
     act_btn = tk.Button(btn_bar, text=t["buttons"][0], bg=ACCENT, fg="#ffffff", relief="flat", padx=16, pady=6, font=("Sans", 9, "bold"), command=export_active_tab)
     act_btn.pack(side="right")
-    nb.bind("<<NotebookTabChanged>>", lambda e: act_btn.config(text=t["buttons"][nb.index(nb.select())]))
+    def on_tab(_e=None):
+        i = nb.index(nb.select())
+        if i < len(t["buttons"]):                       # tabs 1-3 export evidence; 4. Learn has nothing to export
+            act_btn.config(text=t["buttons"][i])
+            if not act_btn.winfo_ismapped():
+                act_btn.pack(side="right")
+        else:
+            act_btn.pack_forget()
+    nb.bind("<<NotebookTabChanged>>", on_tab)
     root.mainloop()
     return 0
 
@@ -3201,6 +3426,9 @@ def main(argv=None):
     g.add_argument("--set-auto-open", metavar="SCORE", help="open the console by itself for alerts >= SCORE (0-10) or 'off' (root)")
     g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
+    g.add_argument("--top", type=int, metavar="N", help="the N most severe detections (see --hours)")
+    g.add_argument("--actors", action="store_true", help="ATT&CK groups/campaigns with similar behaviour (hypotheses, see --hours)")
+    g.add_argument("--explain", metavar="RULE", help="teaching card for a rule: what, why, investigation steps, safe lab exercise")
     g.add_argument("--doctor", action="store_true", help="self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
@@ -3208,6 +3436,7 @@ def main(argv=None):
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold")
+    ap.add_argument("--hours", type=float, default=24, help="with --top / --actors: how many hours back (default 24)")
     a = ap.parse_args(argv)
     cfg = load_config()
 
@@ -3261,6 +3490,15 @@ def main(argv=None):
         return 0 if ok else 1
     if a.coverage:
         print(coverage_report())
+        return 0
+    if a.top is not None:
+        print(top_report(cfg, a.top, a.hours))
+        return 0
+    if a.actors:
+        print(actors_report(cfg, a.hours))
+        return 0
+    if a.explain:
+        print(explain_rule(a.explain.strip(), cfg.get("lang", "EN")))
         return 0
     if a.doctor:
         text, code = doctor_report(doctor(cfg))

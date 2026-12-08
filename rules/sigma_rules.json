@@ -1061,6 +1061,13 @@
         "ARG1=\"reject\""
       ]
     ],
+    "keywords_exclude": [
+      "PATH=\"/usr/lib/firefox/firefox-bin\"",
+      "PATH=\"/usr/lib/firefox-esr/firefox-esr\"",
+      "PATH=\"/opt/google/chrome/chrome\"",
+      "PATH=\"/usr/lib/chromium/chromium\"",
+      "PATH=\"/opt/brave.com/brave/brave\""
+    ],
     "threshold": {
       "count": 10,
       "window_sec": 60,
