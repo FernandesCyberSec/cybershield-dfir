@@ -276,3 +276,17 @@ def test_files_root_adds_belong_to_the_report_owner(pki, report, tmp_path):
     ok, _ = cs.timestamp_report(str(report), {"tsa_url": "https://tsa.example/tsr"}, post=local_tsa(pki), record=False)
     st = os.stat(str(report) + ".tsr")
     assert ok and (st.st_uid, st.st_gid) == (nobody.pw_uid, nobody.pw_gid) and st.st_mode & 0o777 == 0o640
+
+
+def test_disclaimer_is_shown_and_its_version_recorded(tmp_path, monkeypatch):
+    text = cs.disclaimer_text()
+    for must in ("as is", "maximum extent permitted", "intent", "authorised in writing", "not certified legal evidence",
+                 "not legal advice", "Portuguese law", "tal como está", "dolo ou culpa grave", "Lei n.º 109/2009"):
+        assert must in text, must
+    assert "cybershield --disclaimer" in cs.DISCLAIMER_SUMMARY and "intent or gross negligence" in cs.REPORT_TEXT["EN"]["disclaimer"]
+    cfg = {"vault_log": str(tmp_path / "v" / "a.log")}
+    os.makedirs(tmp_path / "v")
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    assert cs.record_acceptance(cfg, "mint (typed YES)")[0]
+    line = open(cfg["vault_log"]).read()
+    assert f"DISCLAIMER.md SHA256:{cs.sha256_file(cs.disclaimer_file())}" in line

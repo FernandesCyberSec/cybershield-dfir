@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/dist}"
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$ROOT/linux/cybershield_linux.py")"
 [ -n "$VERSION" ] || { echo "[ERROR] cannot read __version__ from linux/cybershield_linux.py" >&2; exit 1; }
-FILES=(LICENSE NOTICE linux/cybershield_linux.py linux/install-linux.sh linux/uninstall-linux.sh linux/audit/cybershield.rules
+FILES=(LICENSE NOTICE DISCLAIMER.md linux/cybershield_linux.py linux/install-linux.sh linux/uninstall-linux.sh linux/audit/cybershield.rules
        rules/sigma_rules.json rules/learn/linux.json rules/references.json integrations/attack/cybershield_layer.json
        integrations/attack/attack_groups.json)
 # Time of the last commit that changed a bundled file (author date, kept by git am): a docs-only commit does not

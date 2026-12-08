@@ -3,11 +3,11 @@
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
 ## Educational & Non-Commercial Purpose
-**CyberShield DFIR** is an open-source project developed strictly for **educational, self-learning, and controlled lab simulation purposes**. It is not a commercial product and carries no service-level agreements (SLA), warranties, or legal liability.
+**CyberShield DFIR** is an open-source project developed strictly for **educational, self-learning, and controlled lab simulation purposes**. It is not a commercial product and carries no service-level agreements (SLA), warranties, or legal liability. The full terms of use are in [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Privacy & Local-Only Execution
 * **Zero Telemetry:** All detection rules, cryptographic hashes, and PDF reports execute and remain 100% locally on the host system (or on an administrator-configured local network share).
-* **No External Data Collection:** No user data, logs, or system metrics are transmitted to the author or third parties. The heartbeat (v4.12) is written only to the local SIEM export; it leaves the machine only if you forward that file to your own SIEM.
+* **No External Data Collection:** No user data, logs, or system metrics are transmitted to the author. The heartbeat (v4.12) is written only to the local SIEM export; it leaves the machine only if you forward that file to your own SIEM. If you configure a timestamp authority (`--tsa`, v4.19), only the SHA-256 of each report is sent to it, never the report.
 
 ## Command-line Recording (v4.13)
 When auditd is installed, CyberShield asks it to record the command line of every program started by a logged-in user (rules `cs-lin-025`/`026`). The records stay in `/var/log/audit` (root only) and are rotated by auditd; remove `/etc/audit/rules.d/cybershield.rules` and run `sudo augenrules --load` to stop it.

@@ -80,13 +80,27 @@ echo "  CyberShield DFIR v4.19 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
-  Open-source educational tool under the MIT License, provided "as is", without warranty of any kind.
-  The author accepts no liability for its use, its reports or any damage, data loss or decision based
-  on them. Test in a virtual machine first. Reports are not certified legal evidence.
+  Free, open-source, non-commercial software for education and lab use (MIT License), provided
+  "as is", without warranty of any kind: no guarantee that it detects or prevents any incident.
+  To the maximum extent permitted by law, the author accepts no liability for any damage, data loss,
+  downtime, undetected incident, false positive, cost, fine or decision arising from its use or output.
+  Use it only on systems you own or are authorised in writing to monitor. You are responsible for
+  complying with the law (GDPR, Cybercrime Law, labour law, notification duties) and for the actions
+  you enable (blocking, decoys, auditd, timestamps). Test in a virtual machine first.
+  Reports are not certified legal evidence; legal references are information, not legal advice.
   MITRE ATT&CK(R) is a registered trademark of The MITRE Corporation (see NOTICE).
 EOF_TERMS
+TERMS_FILE="$REPO_ROOT/DISCLAIMER.md"
+[ -f "$TERMS_FILE" ] && echo "  Full terms (English and Portuguese): DISCLAIMER.md; after installing: cybershield --disclaimer"
 if [ "$ASSUME_YES" -ne 1 ]; then
-    read -r -p "Type YES to accept the MIT License & educational disclaimer: " ACK
+    while :; do
+        read -r -p "Type YES to accept these terms and the MIT License (READ to show the full terms): " ACK
+        if [ "${ACK^^}" = "READ" ] && [ -f "$TERMS_FILE" ]; then
+            if command -v less >/dev/null; then less "$TERMS_FILE"; else cat "$TERMS_FILE"; fi
+            continue
+        fi
+        break
+    done
     [ "${ACK^^}" = "YES" ] || exit 1
     ACCEPT_MODE="typed YES"
 else
@@ -150,6 +164,7 @@ install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
 [ -f "$REPO_ROOT/rules/learn/linux.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/linux.json" "$ETC_DIR/learn.json"
 [ -f "$REPO_ROOT/rules/references.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/references.json" "$ETC_DIR/references.json"
+[ -f "$REPO_ROOT/DISCLAIMER.md" ] && install -o root -g root -m 0644 "$REPO_ROOT/DISCLAIMER.md" "$ETC_DIR/DISCLAIMER.md"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
 #!/bin/sh

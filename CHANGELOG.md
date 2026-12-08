@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.19.2] - 2026-12-08
+### Added
+- **DISCLAIMER.md**: full terms of use in English and Portuguese (nature of the software, no warranty, limitation of liability within what the law allows, the user's responsibility and lawful use, reports and legal references, third parties, indemnity, applicable law). It complements the MIT License, which is unchanged.
+- `cybershield --disclaimer` shows it; it is installed in `/etc/cybershield/` and bundled in the `.run`.
+- The installer shows a fuller summary, offers `READ` to show the whole text before typing YES, and records in the audit vault the SHA-256 of the DISCLAIMER.md accepted.
+
+### Changed
+- The legal notice in every report, the report footer, the triage console, the Windows installer, README, NOTICE and SECURITY now state the same terms.
+
 ## [4.19.1] - 2026-12-08
 ### Fixed
 - A refused timestamp was saved as `<report>.tsr`, so `--reports` listed the report as timestamped. A reply that is not "Granted" (or that covers another digest) is no longer kept, and the message now gives the TSA's reason (status description and failure info). Seen with FreeTSA on 2026-12-08: "Rejected: Error during serial number generation", a fault on the TSA's side.
