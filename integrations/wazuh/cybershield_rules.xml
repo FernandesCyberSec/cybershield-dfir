@@ -351,6 +351,26 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100248" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-034$</field>
+    <description>CyberShield cs-lin-034: APT or Dpkg Hook Added or Changed on $(host) (score 7.8)</description>
+    <mitre>
+      <id>T1546.016</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100249" level="9">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-035$</field>
+    <description>CyberShield cs-lin-035: APT Repository or Signing Key Added or Changed on $(host) (score 6.7)</description>
+    <mitre>
+      <id>T1195.002</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

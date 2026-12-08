@@ -1266,6 +1266,91 @@
     ]
   },
   {
+    "id": "cs-lin-034",
+    "title": "APT or Dpkg Hook Added or Changed",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/fim.log",
+    "keyword_groups": [
+      [
+        "cybershield-fim: "
+      ],
+      [
+        "category=apt path=/etc/apt/apt.conf.d/"
+      ],
+      [
+        "CREATED",
+        "MODIFIED"
+      ]
+    ],
+    "keywords_exclude": [
+      "context=package-manager"
+    ],
+    "cvss": 7.8,
+    "severity": "HIGH",
+    "sla": "30 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1546.016 Event Triggered Execution: Installer Packages",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "CyberShield FIM (apt)",
+    "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16 | A.8.19",
+    "note": "Read the file: every Invoke line is a command root will run on the next update. The line also shows mode= and readable=: APT needs these files world-readable (644).",
+    "falsepositives": [
+      "The administrator adding a hook on purpose (e.g. removing chattr +i from /boot during updates)",
+      "Package installation or upgrade (lines marked context=package-manager are excluded)"
+    ],
+    "sigma_id": "c271dc38-3418-4a19-bf29-bab89afbd1f6",
+    "tags": [
+      "attack.persistence",
+      "attack.privilege-escalation",
+      "attack.t1546.016"
+    ]
+  },
+  {
+    "id": "cs-lin-035",
+    "title": "APT Repository or Signing Key Added or Changed",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/fim.log",
+    "keyword_groups": [
+      [
+        "cybershield-fim: "
+      ],
+      [
+        "category=apt path=/etc/apt/sources.list",
+        "category=apt path=/etc/apt/keyrings/",
+        "category=apt path=/etc/apt/trusted.gpg",
+        "category=apt path=/usr/share/keyrings/"
+      ],
+      [
+        "CREATED",
+        "MODIFIED"
+      ]
+    ],
+    "keywords_exclude": [
+      "context=package-manager"
+    ],
+    "cvss": 6.7,
+    "severity": "MEDIUM",
+    "sla": "4 h",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:R/S:U/C:H/I:H/A:H",
+    "tactic": "TA0001 Initial Access",
+    "mitre": "T1195.002 Supply Chain Compromise: Compromise Software Supply Chain",
+    "cwe": "CWE-494 (Download of Code Without Integrity Check)",
+    "sensor": "CyberShield FIM (apt)",
+    "compliance": "NIS2 Art. 21(2)(d) | ISO/IEC 27001 A.8.19 | A.5.21",
+    "note": "Confirm the URL is the vendor's and compare the key fingerprint with the one on the vendor's site (gpg --show-keys FILE). readable=no on the line means the Update Manager will fail: sudo chmod 644 FILE.",
+    "falsepositives": [
+      "Adding a vendor's repository by hand (GitHub CLI, Docker, VS Code, Wazuh...): check that the URL and the key fingerprint are the vendor's",
+      "Changing the Linux Mint mirror in Software Sources",
+      "Package installation or upgrade (lines marked context=package-manager are excluded)"
+    ],
+    "sigma_id": "85399ce2-72d2-4e3d-8db0-ed2ab809452d",
+    "tags": [
+      "attack.initial-access",
+      "attack.t1195.002"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

@@ -1103,5 +1103,118 @@
   "refs": [
    "https://attack.mitre.org/techniques/T1105/"
   ]
+ },
+ "cs-lin-034": {
+  "what": {
+   "PT": "Um ficheiro em /etc/apt/apt.conf.d foi criado ou alterado fora de uma instalação de pacotes.",
+   "EN": "A file in /etc/apt/apt.conf.d was created or changed outside a package installation."
+  },
+  "why": {
+   "PT": "As opções DPkg::Pre-Invoke, DPkg::Post-Invoke e APT::Update::Pre-Invoke correm um comando como root em cada atualização. É persistência discreta: ninguém olha para estes ficheiros e o comando corre com privilégios máximos sempre que atualizas.",
+   "EN": "The DPkg::Pre-Invoke, DPkg::Post-Invoke and APT::Update::Pre-Invoke options run a command as root on every update. It is quiet persistence: nobody reads these files and the command runs with full privileges whenever you update."
+  },
+  "attacker": {
+   "PT": "Execução desencadeada por instaladores de pacotes (T1546.016). Também é usado de forma legítima, por exemplo para tirar e repor o chattr +i de /boot durante as atualizações.",
+   "EN": "Event-triggered execution through installer packages (T1546.016). Also used legitimately, e.g. to remove and restore chattr +i on /boot during updates."
+  },
+  "steps": [
+   {
+    "title": {
+     "PT": "Ler o ficheiro: cada linha Invoke é um comando que o root vai correr",
+     "EN": "Read the file: every Invoke line is a command root will run"
+    },
+    "cmd": "cat /etc/apt/apt.conf.d/<NAME>"
+   },
+   {
+    "title": {
+     "PT": "Ver todos os hooks que o APT tem neste momento",
+     "EN": "See every hook APT has right now"
+    },
+    "cmd": "apt-config dump | grep -i invoke"
+   },
+   {
+    "title": {
+     "PT": "Ver quem mexeu na pasta (comandos feitos com sudo)",
+     "EN": "See who touched the folder (commands run with sudo)"
+    },
+    "cmd": "sudo grep 'COMMAND=.*apt.conf.d' /var/log/auth.log | tail -20"
+   },
+   {
+    "title": {
+     "PT": "Confirmar que o ficheiro é legível por todos (644): o APT lê-o também como utilizador normal",
+     "EN": "Check the file is world-readable (644): APT also reads it as a normal user"
+    },
+    "cmd": "ls -l /etc/apt/apt.conf.d/ && cybershield --doctor | grep APT"
+   }
+  ],
+  "lab": {
+   "cmd": "printf '// CyberShield lab: comment only, does nothing\\n' | sudo install -m 644 /dev/stdin /etc/apt/apt.conf.d/99cs-lab",
+   "expect": "cs-lin-034",
+   "cleanup": "sudo rm /etc/apt/apt.conf.d/99cs-lab"
+  },
+  "refs": [
+   "https://attack.mitre.org/techniques/T1546/016/",
+   "https://manpages.ubuntu.com/manpages/noble/man5/apt.conf.5.html"
+  ]
+ },
+ "cs-lin-035": {
+  "what": {
+   "PT": "Uma fonte de pacotes (sources.list) ou uma chave de assinatura do APT foi criada ou alterada fora de uma instalação de pacotes.",
+   "EN": "An APT package source (sources.list) or signing key was created or changed outside a package installation."
+  },
+  "why": {
+   "PT": "O APT instala como root tudo o que uma fonte confiável oferece, desde que venha assinado por uma chave confiável. Quem acrescenta uma fonte e uma chave passa a decidir o que entra no sistema na próxima atualização.",
+   "EN": "APT installs as root whatever a trusted source offers, as long as a trusted key signed it. Whoever adds a source and a key decides what enters the system on the next update."
+  },
+  "attacker": {
+   "PT": "Comprometer a cadeia de fornecimento de software (T1195.002): uma fonte falsa, um servidor de espelho trocado ou uma chave plantada.",
+   "EN": "Compromising the software supply chain (T1195.002): a fake source, a swapped mirror or a planted key."
+  },
+  "steps": [
+   {
+    "title": {
+     "PT": "Ver as fontes e chaves alteradas mais recentemente",
+     "EN": "See the most recently changed sources and keys"
+    },
+    "cmd": "ls -lt --time-style=full-iso /etc/apt/sources.list.d/ /etc/apt/keyrings/ | head -20"
+   },
+   {
+    "title": {
+     "PT": "Ler as linhas ativas: o URL tem de ser do fornecedor e o signed-by tem de apontar para a chave dele",
+     "EN": "Read the active lines: the URL must be the vendor's and signed-by must point to its key"
+    },
+    "cmd": "grep -rhv '^#' /etc/apt/sources.list /etc/apt/sources.list.d/ | grep ."
+   },
+   {
+    "title": {
+     "PT": "Ver a impressão digital da chave e compará-la com a publicada no site do fornecedor",
+     "EN": "Show the key fingerprint and compare it with the one on the vendor's site"
+    },
+    "cmd": "gpg --show-keys /etc/apt/keyrings/<NAME>.gpg"
+   },
+   {
+    "title": {
+     "PT": "Ver quem a acrescentou (comandos feitos com sudo)",
+     "EN": "See who added it (commands run with sudo)"
+    },
+    "cmd": "sudo grep -E 'COMMAND=.*(sources.list|keyrings|trusted.gpg)' /var/log/auth.log | tail -20"
+   },
+   {
+    "title": {
+     "PT": "Confirmar permissões e chaves esquecidas: readable=no na linha do alerta faz falhar o Gestor de Atualizações",
+     "EN": "Check permissions and forgotten keys: readable=no on the alert line makes the Update Manager fail"
+    },
+    "cmd": "cybershield --doctor | grep APT"
+   }
+  ],
+  "lab": {
+   "cmd": "printf '# CyberShield lab: comment only, no repository\\n' | sudo install -m 644 /dev/stdin /etc/apt/sources.list.d/cs-lab.list",
+   "expect": "cs-lin-035",
+   "cleanup": "sudo rm /etc/apt/sources.list.d/cs-lab.list"
+  },
+  "refs": [
+   "https://attack.mitre.org/techniques/T1195/002/",
+   "https://wiki.debian.org/DebianRepository/UseThirdParty"
+  ]
  }
 }

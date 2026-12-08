@@ -426,6 +426,25 @@
       ]
     },
     {
+      "techniqueID": "T1195.002",
+      "tactic": "initial-access",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Supply Chain Compromise: Compromise Software Supply Chain | rules: cs-lin-035 | Linux: samples | labelled samples: 4",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-035"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1222.002",
       "tactic": "defense-impairment",
       "score": 2,
@@ -479,6 +498,44 @@
         {
           "name": "rules",
           "value": "cs-lin-015"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1546.016",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Event Triggered Execution: Installer Packages | rules: cs-lin-034 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-034"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1546.016",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Event Triggered Execution: Installer Packages | rules: cs-lin-034 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-034"
         }
       ]
     },
@@ -727,6 +784,12 @@
       "showSubtechniques": true
     },
     {
+      "techniqueID": "T1195",
+      "tactic": "initial-access",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
       "techniqueID": "T1222",
       "tactic": "defense-impairment",
       "enabled": true,
@@ -740,6 +803,18 @@
     },
     {
       "techniqueID": "T1543",
+      "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1546",
+      "tactic": "persistence",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1546",
       "tactic": "privilege-escalation",
       "enabled": true,
       "showSubtechniques": true

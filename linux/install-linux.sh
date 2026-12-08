@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.15 — Linux installer
+# CyberShield DFIR v4.16 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -69,7 +69,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.15 — Installer (Linux)"
+echo "  CyberShield DFIR v4.16 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -226,6 +226,22 @@ EOF_DESKTOP
     command -v notify-send >/dev/null || echo "[WARN] notify-send not found: sudo apt install libnotify-bin"
 fi
 
+# Application menu: the dashboard (v4.16). Group members see their detections; others get a clear message.
+install -d -m 0755 /usr/share/applications
+cat > /usr/share/applications/cybershield-dashboard.desktop <<'EOF_DASH'
+[Desktop Entry]
+Type=Application
+Name=CyberShield DFIR
+GenericName=Security dashboard
+Comment=Sensor status, scans, most severe detections, activities and MITRE ATT&CK hypotheses (educational tool)
+Comment[pt]=Estado do sensor, varreduras, deteções mais graves, atividades e hipóteses MITRE ATT&CK (ferramenta educativa)
+Exec=/usr/local/bin/cybershield --dashboard
+Icon=security-high
+Terminal=false
+Categories=System;Security;Monitor;
+EOF_DASH
+chmod 0644 /usr/share/applications/cybershield-dashboard.desktop
+
 # OpenSnitch (if installed): its connection events feed cs-lin-027/028. Only with consent; the original is kept.
 if [ -f /etc/opensnitchd/default-config.json ]; then
     OSN_STATE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import cybershield_linux as c; print(c.opensnitch_logging())' "$LIB_DIR" 2>/dev/null)" || OSN_STATE=""
@@ -333,7 +349,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.15 detection daemon (educational)
+Description=CyberShield DFIR v4.16 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -383,7 +399,9 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.15 installed.
+[OK] CyberShield DFIR v4.16 installed.
+  cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
+  sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

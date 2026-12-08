@@ -1,0 +1,45 @@
+title: APT Repository or Signing Key Added or Changed
+id: 85399ce2-72d2-4e3d-8db0-ed2ab809452d
+status: experimental
+description: "A repository source (/etc/apt/sources.list*) or a signing key (/etc/apt/keyrings, trusted.gpg.d, /usr/share/keyrings) was created or changed outside a package installation. Whoever controls a trusted source and key can ship packages that root installs on the next update (CyberShield file integrity monitoring)."
+references:
+    - https://attack.mitre.org/techniques/T1195/002/
+    - https://wiki.debian.org/DebianRepository/UseThirdParty
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.initial-access
+    - attack.t1195.002
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=apt path=/etc/apt/sources.list'
+        - 'category=apt path=/etc/apt/keyrings/'
+        - 'category=apt path=/etc/apt/trusted.gpg'
+        - 'category=apt path=/usr/share/keyrings/'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    filter_pkg:
+        - 'context=package-manager'
+    condition: selection_fim and selection_cat and selection_event and not filter_pkg
+falsepositives:
+    - "Adding a vendor's repository by hand (GitHub CLI, Docker, VS Code, Wazuh...): check that the URL and the key fingerprint are the vendor's"
+    - Changing the Linux Mint mirror in Software Sources
+    - Package installation or upgrade (lines marked context=package-manager are excluded)
+level: medium
+cybershield:
+    id: cs-lin-035
+    cvss: 6.7
+    sla: 4 h
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:R/S:U/C:H/I:H/A:H
+    tactic: TA0001 Initial Access
+    mitre: 'T1195.002 Supply Chain Compromise: Compromise Software Supply Chain'
+    cwe: CWE-494 (Download of Code Without Integrity Check)
+    sensor: CyberShield FIM (apt)
+    compliance: NIS2 Art. 21(2)(d) | ISO/IEC 27001 A.8.19 | A.5.21
+    note: "Confirm the URL is the vendor's and compare the key fingerprint with the one on the vendor's site (gpg --show-keys FILE). readable=no on the line means the Update Manager will fail: sudo chmod 644 FILE."

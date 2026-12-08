@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.15 — Uninstaller (Linux)
+# CyberShield DFIR v4.16 — Uninstaller (Linux)
 # License: MIT | Educational & lab use only
 # Keeps the audit vault (log + HMAC key) unless you explicitly choose to delete it.
 set -euo pipefail
@@ -11,7 +11,7 @@ fi
 VAULT_DIR=/var/lib/cybershield-vault
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.15 — Uninstaller (Linux)"
+echo "  CyberShield DFIR v4.16 — Uninstaller (Linux)"
 echo "=================================================================="
 read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 [ "${ACK^^}" = "YES" ] || exit 1
@@ -31,7 +31,7 @@ if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we pl
     done < /etc/cybershield/honeytokens.list
 fi
 rm -rf /usr/local/lib/cybershield /etc/cybershield
-rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop
+rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop /usr/share/applications/cybershield-dashboard.desktop
 pkill -f "cybershield_linux.py --notify" 2>/dev/null || true
 if [ -f /etc/audit/rules.d/cybershield.rules ]; then
     rm -f /etc/audit/rules.d/cybershield.rules

@@ -1,0 +1,42 @@
+title: APT or Dpkg Hook Added or Changed
+id: c271dc38-3418-4a19-bf29-bab89afbd1f6
+status: experimental
+description: "A file in /etc/apt/apt.conf.d was created or changed outside a package installation. Options such as DPkg::Pre-Invoke, DPkg::Post-Invoke or APT::Update::Pre-Invoke run a command as root on every update: a quiet persistence point (CyberShield file integrity monitoring)."
+references:
+    - https://attack.mitre.org/techniques/T1546/016/
+    - https://manpages.ubuntu.com/manpages/noble/man5/apt.conf.5.html
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.persistence
+    - attack.privilege-escalation
+    - attack.t1546.016
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: '
+    selection_cat:
+        - 'category=apt path=/etc/apt/apt.conf.d/'
+    selection_event:
+        - 'CREATED'
+        - 'MODIFIED'
+    filter_pkg:
+        - 'context=package-manager'
+    condition: selection_fim and selection_cat and selection_event and not filter_pkg
+falsepositives:
+    - "The administrator adding a hook on purpose (e.g. removing chattr +i from /boot during updates)"
+    - Package installation or upgrade (lines marked context=package-manager are excluded)
+level: high
+cybershield:
+    id: cs-lin-034
+    cvss: 7.8
+    sla: 30 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1546.016 Event Triggered Execution: Installer Packages'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield FIM (apt)
+    compliance: NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16 | A.8.19
+    note: "Read the file: every Invoke line is a command root will run on the next update. The line also shows mode= and readable=: APT needs these files world-readable (644)."

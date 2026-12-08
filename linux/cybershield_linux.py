@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.15.1"
+__version__ = "4.16.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -614,6 +614,8 @@ def maintain_mirror(cfg, present_at_start):
 
 FIM_LOG = "/var/log/cybershield/fim.log"
 FIM_INTERVAL_SEC = 60
+APT_SOURCES = ("/etc/apt/sources.list", "/etc/apt/sources.list.d/*")
+APT_KEYRINGS = ("/etc/apt/trusted.gpg", "/etc/apt/trusted.gpg.d/*", "/etc/apt/keyrings/*", "/usr/share/keyrings/*")
 FIM_TARGETS = (  # (category, glob patterns)
     ("ssh_keys", ("/root/.ssh/authorized_keys", "/root/.ssh/authorized_keys2", "/home/*/.ssh/authorized_keys",
                   "/home/*/.ssh/authorized_keys2")),
@@ -624,6 +626,8 @@ FIM_TARGETS = (  # (category, glob patterns)
     ("preload", ("/etc/ld.so.preload",)),
     ("history", ("/root/.bash_history", "/root/.zsh_history", "/home/*/.bash_history", "/home/*/.zsh_history")),
     ("downloads", ("/home/*/Downloads/*", "/root/Downloads/*")),
+    # Package trust (v4.16): repositories, signing keys and dpkg/apt hooks. A new source or key decides what root installs.
+    ("apt", APT_SOURCES + APT_KEYRINGS + ("/etc/apt/apt.conf.d/*",)),
 )
 # Immutable (i) and append-only (a) attributes: removed from a protected folder, or set where malware hides (v4.14)
 ATTR_TARGETS = ("/*", "/tmp/*", "/var/tmp/*", "/dev/shm/*", "/etc/cron.d/*", "/etc/ld.so.preload", "/etc/passwd",
@@ -708,7 +712,7 @@ def fim_snapshot(targets=FIM_TARGETS, previous=None, attrs=ATTR_TARGETS):
                         else:
                             digest = sha256_file(path)
                         snap[path] = {"category": category, "sha256": digest, "size": st.st_size, "owner": st.st_uid,
-                                      "link": "", "mtime": st.st_mtime_ns}
+                                      "link": "", "mtime": st.st_mtime_ns, "mode": stat.S_IMODE(st.st_mode)}
                 except OSError:
                     continue
     if attrs:
@@ -797,8 +801,11 @@ def fim_diff(old, new, package_context=False):
         hashes = f"{a['sha256'][:12] if a else '-'}->{b['sha256'][:12] if b else '-'}"
         owner = _owner_name((b or a)["owner"])
         link = f" link={b['link']}" if b and b.get("link") else ""
+        perm = ""
+        if cat == "apt" and b and b.get("mode") is not None:   # APT reads these as a normal user too: must be world-readable
+            perm = f" mode={b['mode']:04o} readable={'yes' if b['mode'] & 0o004 else 'no'}"
         lines.append(f"{iso_utc()} {host} cybershield-fim: {event} category={cat} path={sanitize_field(path, 200)} size={sizes} "
-                     f"sha256={hashes} owner={owner}{link} context={ctx}")
+                     f"sha256={hashes} owner={owner}{link}{perm} context={ctx}")
     return lines
 
 
@@ -2678,21 +2685,69 @@ def recent_detections(cfg, hours=24, now=None):
     return out
 
 
-def top_report(cfg, n=10, hours=24, now=None):
-    """The N most severe detections of the last H hours (score, then newest), with their triage state."""
-    rows = recent_detections(cfg, hours, now)
+def fmt_hours(hours):
+    """24.0 -> '24', 0.15 -> '0.15' (for titles and file names)."""
+    return f"{float(hours):g}"
+
+
+TOP_TEXT = {
+    "EN": {"title": "Top {n} detections of the last {h} h (most severe first; ×N = the same rule N times in the same second):",
+           "none": "No detections in the last {h} h.", "mixed": "mixed"},
+    "PT": {"title": "Top {n} deteções das últimas {h} h (mais graves primeiro; ×N = a mesma regra N vezes no mesmo segundo):",
+           "none": "Nenhuma deteção nas últimas {h} h.", "mixed": "misto"},
+}
+
+
+def _lang(cfg):
+    return "PT" if str(cfg.get("lang", "EN")).upper() == "PT" else "EN"
+
+
+def aggregate_detections(rows, states=None):
+    """One row per rule and second (a log reload or a burst writes the same rule many times at once), with `count`,
+    every `digests` and a combined `state` (the state shared by all, or 'mixed')."""
+    states = states or {}
+    groups, order = {}, []
+    for r in rows:
+        key = (r.get("rule_id"), r.get("timestamp"))
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = dict(r, count=0, digests=[], _states=set())
+            order.append(key)
+        g["count"] += 1
+        g["digests"].append(r.get("entry_digest"))
+        g["_states"].add(states.get(r.get("entry_digest"), {}).get("state", "new"))
+    out = []
+    for k in order:
+        g = groups[k]
+        sts = g.pop("_states")
+        g["state"] = sts.pop() if len(sts) == 1 else "mixed"
+        out.append(g)
+    return out
+
+
+def top_rows(cfg, n=10, hours=24, now=None):
+    """The N most severe aggregated detections of the last H hours (score, then newest)."""
     try:
         states = alert_states(cfg)
     except OSError:
         states = {}
-    rows = sorted(rows, key=lambda r: (float(r.get("cvss") or 0), r.get("timestamp", "")), reverse=True)[:max(1, n)]
+    rows = aggregate_detections(recent_detections(cfg, hours, now), states)
+    rows.sort(key=lambda r: (float(r.get("cvss") or 0), r.get("timestamp", "")), reverse=True)
+    return rows[:max(1, n)]
+
+
+def top_report(cfg, n=10, hours=24, now=None):
+    """The N most severe detections of the last H hours, repeats in the same second shown once as ×N."""
+    t = TOP_TEXT[_lang(cfg)]
+    rows = top_rows(cfg, n, hours, now)
     if not rows:
-        return f"No detections in the last {hours} h."
-    lines = [f"Top {len(rows)} detections of the last {hours} h (most severe first):"]
+        return t["none"].format(h=fmt_hours(hours))
+    lines = [t["title"].format(n=len(rows), h=fmt_hours(hours))]
     for r in rows:
-        st = states.get(r.get("entry_digest"), {}).get("state", "new")
+        st = t["mixed"] if r["state"] == "mixed" else r["state"]
+        mult = f"×{r['count']}" if r["count"] > 1 else ""
         lines.append(f"  {float(r.get('cvss') or 0):>4.1f} {severity_band(r.get('cvss'))[0]:<8} {r.get('timestamp', '?')}  "
-                     f"{r.get('rule_id', '?'):<11} {st:<12} {r.get('title', '')}")
+                     f"{r.get('rule_id', '?'):<11} {mult:<4} {st:<12} {r.get('title', '')}")
     return "\n".join(lines)
 
 
@@ -2745,6 +2800,48 @@ def actor_hypotheses(techniques, data=None, top=5, min_techniques=3):
     return weights, hyps[:top]
 
 
+CLUSTER_GAP_SEC = 30 * 60      # detections on the same machine with no more than 30 min between them form one activity
+MIN_TECHNIQUES = 3
+
+
+def detection_technique(r, rules=None):
+    """'T1234.001' from a SIEM record (its own mitre field, else the rule's), or None."""
+    m = str(r.get("mitre") or (rules or {}).get(r.get("rule_id"), {}).get("mitre", "-")).split()
+    return m[0] if m and re.match(r"T\d{4}(\.\d{3})?$", m[0]) else None
+
+
+def activity_clusters(rows, rules=None, gap=CLUSTER_GAP_SEC):
+    """Detections grouped into activities: same host, at most `gap` seconds between consecutive detections.
+    Attribution hypotheses are computed per activity, so unrelated tests hours apart are not mixed. Newest first."""
+    def ts(r):
+        try:
+            return datetime.strptime(r["timestamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (KeyError, ValueError):
+            return None
+    dated = sorted(((ts(r), r) for r in rows if ts(r) is not None), key=lambda x: (str(x[1].get("host", "")), x[0]))
+    clusters, current = [], {}
+    for when, r in dated:
+        host = str(r.get("host", ""))
+        c = current.get(host)
+        if c is None or when - c["_last"] > gap:
+            c = {"host": host, "first": r["timestamp"], "rows": [], "techniques": [], "rules": []}
+            clusters.append(c)
+            current[host] = c
+        c["rows"].append(r)
+        c["last"], c["_last"] = r["timestamp"], when
+        tech = detection_technique(r, rules)
+        if tech and tech not in c["techniques"]:
+            c["techniques"].append(tech)
+        if r.get("rule_id") not in c["rules"]:
+            c["rules"].append(r.get("rule_id"))
+    for c in clusters:
+        c.pop("_last", None)
+        c["id"] = "ACT-" + c["first"][:16].replace("-", "").replace(":", "").replace("T", "-")
+        c["max_score"] = max(float(r.get("cvss") or 0) for r in c["rows"])
+    clusters.sort(key=lambda c: c["last"], reverse=True)
+    return clusters
+
+
 ACTOR_TEXT = {
     "EN": {"title": "ATT&CK actor hypotheses for the detections of the last {h} h",
            "few": "Only {n} distinct technique(s) observed: at least {m} are needed before comparing with known groups "
@@ -2755,7 +2852,16 @@ ACTOR_TEXT = {
                      "not an attribution. Real attribution needs infrastructure, malware and context; also consider an "
                      "ordinary or automated attacker, an internal test, or a legitimate tool.",
            "why": "Why these groups? Each technique weighs ln((N+1)/(n+1)): rare techniques count a lot, common ones almost nothing. "
-                  "Score = weight of the shared techniques / weight of all observed ones.",
+                  "Score = weight of the shared techniques / weight of all observed ones. "
+                  "Rare in ATT&CK reports is not rare on your machine: sudo (T1548.003) weighs a lot because few reports "
+                  "name it, yet every administrator uses it. Weigh each technique against what is normal here.",
+           "per": "Compared per activity: detections on the same machine with no more than {g} min between them. A whole day of "
+                  "unrelated tests mixes techniques and always favours the groups with the most documented techniques.",
+           "activity": "Activity {id}: {first} → {last} | {n} detection(s) | {k} technique(s) | rules: {rules}",
+           "small": "Activity {id} ({first} → {last}): {k} technique(s), too few to compare ({tech}).",
+           "none": "No activity in this period has {m} or more distinct techniques: nothing to compare with known groups.",
+           "layer": "ATT&CK Navigator layer written: {path} (open it at https://mitre-attack.github.io/attack-navigator/)",
+           "notfound": "Activity {id} not found in the last {h} h.",
            "shared": "shared", "not_doc": "not documented", "group": "group", "campaign": "campaign", "weight": "weight"},
     "PT": {"title": "Hipóteses de grupos ATT&CK para as deteções das últimas {h} h",
            "few": "Só {n} técnica(s) distinta(s) observada(s): são precisas pelo menos {m} antes de comparar com grupos conhecidos "
@@ -2766,28 +2872,22 @@ ACTOR_TEXT = {
                      "A atribuição real exige infraestrutura, malware e contexto; considera também um atacante comum ou "
                      "automatizado, um teste interno ou uma ferramenta legítima.",
            "why": "Porquê estes grupos? Cada técnica pesa ln((N+1)/(n+1)): as raras contam muito, as comuns quase nada. "
-                  "Score = peso das técnicas em comum / peso de todas as observadas.",
+                  "Score = peso das técnicas em comum / peso de todas as observadas. "
+                  "Raro nos relatórios ATT&CK não quer dizer raro na tua máquina: o sudo (T1548.003) pesa muito porque "
+                  "poucos relatórios o nomeiam, mas qualquer administrador o usa. Pesa cada técnica contra o que é normal aqui.",
+           "per": "Comparação por atividade: deteções na mesma máquina com no máximo {g} min entre elas. Um dia inteiro de testes "
+                  "sem relação mistura técnicas e favorece sempre os grupos com mais técnicas documentadas.",
+           "activity": "Atividade {id}: {first} → {last} | {n} deteção(ões) | {k} técnica(s) | regras: {rules}",
+           "small": "Atividade {id} ({first} → {last}): {k} técnica(s), poucas para comparar ({tech}).",
+           "none": "Nenhuma atividade deste período tem {m} ou mais técnicas distintas: nada para comparar com grupos conhecidos.",
+           "layer": "Camada do ATT&CK Navigator escrita: {path} (abre-a em https://mitre-attack.github.io/attack-navigator/)",
+           "notfound": "Atividade {id} não encontrada nas últimas {h} h.",
            "shared": "em comum", "not_doc": "não documentadas", "group": "grupo", "campaign": "campanha", "weight": "peso"},
 }
 
 
-def actors_report(cfg, hours=24, now=None, data=None):
-    lang = "PT" if str(cfg.get("lang", "EN")).upper() == "PT" else "EN"
-    t = ACTOR_TEXT[lang]
-    rows = recent_detections(cfg, hours, now)
-    rules = {r["id"]: r for r in load_sigma_rules("linux") + load_sigma_rules("windows")}
-    techs = []
-    for r in rows:
-        m = str(r.get("mitre") or rules.get(r.get("rule_id"), {}).get("mitre", "-")).split()
-        if m and m[0] != "-":
-            techs.append(m[0])
-    data = data if data is not None else load_groups()
-    weights, hyps = actor_hypotheses(techs, data)
-    out = [t["title"].format(h=hours) + f" (MITRE ATT&CK® {data.get('attack_version', '?')})", "", t["caveat"], ""]
-    if len(weights) < 3:
-        out.append(t["few"].format(n=len(weights), m=3))
-        return "\n".join(out)
-    out.append(t["observed"].format(all=next(iter(weights.values()))["of"]))
+def _hypothesis_lines(t, weights, hyps):
+    out = [t["observed"].format(all=next(iter(weights.values()))["of"])]
     for tech, w in sorted(weights.items(), key=lambda kv: -kv[1]["weight"]):
         out.append(f"  {tech:<10} {w['used_by']:>4}  {t['weight']} {w['weight']:.2f}")
     out += ["", t["hyp"]]
@@ -2796,8 +2896,85 @@ def actors_report(cfg, hours=24, now=None, data=None):
         out.append(f"        {t['shared']}: {', '.join(h['matched'])}" + (f" | {t['not_doc']}: {', '.join(h['not_matched'])}" if h["not_matched"] else ""))
         if h["url"]:
             out.append(f"        {h['url']}")
+    return out
+
+
+def _all_rules():
+    return {r["id"]: r for r in load_sigma_rules("linux") + load_sigma_rules("windows")}
+
+
+def actors_report(cfg, hours=24, now=None, data=None, activity=None, max_detail=3):
+    """Hypotheses per activity (newest first); `activity` limits the report to one ACT-... id."""
+    t = ACTOR_TEXT[_lang(cfg)]
+    rules = _all_rules()
+    clusters = activity_clusters(recent_detections(cfg, hours, now), rules)
+    if activity:
+        clusters = [c for c in clusters if c["id"] == activity]
+        if not clusters:
+            return t["notfound"].format(id=activity, h=fmt_hours(hours))
+    data = data if data is not None else load_groups()
+    out = [t["title"].format(h=fmt_hours(hours)) + f" (MITRE ATT&CK® {data.get('attack_version', '?')})", "", t["caveat"], "",
+           t["per"].format(g=CLUSTER_GAP_SEC // 60), ""]
+    big = [c for c in clusters if len(c["techniques"]) >= MIN_TECHNIQUES]
+    if not big:
+        n = max((len(c["techniques"]) for c in clusters), default=0)
+        out.append(t["few"].format(n=n, m=MIN_TECHNIQUES))
+    for c in big[:max_detail]:
+        weights, hyps = actor_hypotheses(c["techniques"], data, min_techniques=MIN_TECHNIQUES)
+        out.append(t["activity"].format(id=c["id"], first=c["first"], last=c["last"], n=len(c["rows"]),
+                                        k=len(c["techniques"]), rules=", ".join(c["rules"])))
+        out += ["  " + l if l else l for l in _hypothesis_lines(t, weights, hyps)] + [""]
+    for c in clusters:
+        if len(c["techniques"]) < MIN_TECHNIQUES and c["techniques"]:
+            out.append(t["small"].format(id=c["id"], first=c["first"], last=c["last"], k=len(c["techniques"]),
+                                         tech=", ".join(c["techniques"])))
     out += ["", t["why"]]
     return "\n".join(out)
+
+
+def activity_layer(cluster, hyps=None, data=None):
+    """ATT&CK Navigator layer (v4.5) of one activity: observed techniques in red; techniques documented for the best
+    hypothesis but not observed in grey, as places to look next."""
+    observed = cluster["techniques"]
+    techniques = [{"techniqueID": t, "score": 2, "color": "#d32f2f", "enabled": True, "showSubtechniques": False,
+                   "comment": "observed: " + ", ".join(sorted({r.get('rule_id', '?') for r in cluster['rows']
+                                                                if detection_technique(r) == t or str(r.get('mitre', '')).startswith(t)}))}
+                  for t in observed]
+    legend = [{"label": "Observed in this activity", "color": "#d32f2f"}]
+    if hyps:
+        best = hyps[0]
+        actor = next((a for a in (data or load_groups()).get("actors", []) if a["id"] == best["id"]), None)
+        if actor:
+            for t in actor["techniques"]:
+                if t not in observed:
+                    techniques.append({"techniqueID": t, "score": 1, "color": "#9e9e9e", "enabled": True, "showSubtechniques": False,
+                                       "comment": f"documented for {best['id']} {best['name']}; not observed: worth checking"})
+            legend.append({"label": f"Documented for {best['id']} {best['name']} (hypothesis), not observed", "color": "#9e9e9e"})
+    return {"name": f"CyberShield activity {cluster['id']}", "versions": {"attack": "20", "navigator": "5.3.2", "layer": "4.5"},
+            "domain": "enterprise-attack",
+            "description": f"{cluster['first']} → {cluster['last']} on {cluster['host'] or 'this host'}. Generated by CyberShield DFIR "
+                           f"{__version__}. Hypotheses, not attribution. MIT License, educational and lab use only, no warranty. "
+                           "MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE Corporation.",
+            "filters": {"platforms": ["Linux", "Windows"]}, "sorting": 3,
+            "layout": {"layout": "side", "showID": True, "showName": True, "expandedSubtechniques": "annotated"},
+            "hideDisabled": False, "legendItems": legend, "techniques": techniques,
+            "metadata": [{"name": "source", "value": "https://github.com/FernandesCyberSec/cybershield-dfir"}]}
+
+
+def write_activity_layer(cfg, path, hours=24, activity=None, now=None, data=None):
+    """Writes the Navigator layer of an activity (default: the newest with techniques). Returns (ok, message)."""
+    t = ACTOR_TEXT[_lang(cfg)]
+    clusters = [c for c in activity_clusters(recent_detections(cfg, hours, now), _all_rules()) if c["techniques"]]
+    if activity:
+        clusters = [c for c in clusters if c["id"] == activity]
+    if not clusters:
+        return False, t["notfound"].format(id=activity or "-", h=fmt_hours(hours))
+    data = data if data is not None else load_groups()
+    c = clusters[0]
+    _, hyps = actor_hypotheses(c["techniques"], data, min_techniques=MIN_TECHNIQUES)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(activity_layer(c, hyps, data), f, indent=2, ensure_ascii=False)
+    return True, t["layer"].format(path=path)
 
 
 def load_learn(paths=None):
@@ -2924,6 +3101,32 @@ def _ago(seconds):
     return f"{seconds // 86400} days ago"
 
 
+def apt_trust_issues(sources=APT_SOURCES, conf="/etc/apt/apt.conf.d/*", keyrings="/etc/apt/keyrings/*"):
+    """(unreadable, orphans): APT sources, keys and hooks that are not world-readable, and keys in /etc/apt/keyrings
+    that no source names in signed-by / Signed-By (keys under /usr/share/keyrings belong to packages and are skipped)."""
+    import glob as _glob
+    files = [p for pat in sources + APT_KEYRINGS + (conf,) for p in sorted(_glob.glob(pat))]
+    unreadable = []
+    for p in files:
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and not st.st_mode & 0o004 and not p.endswith("~"):
+            unreadable.append(p)
+    text = ""
+    for pat in sources:
+        for p in sorted(_glob.glob(pat)):
+            try:
+                with open(p, "r", encoding="utf-8", errors="replace") as f:
+                    text += f.read() + "\n"
+            except OSError:
+                return unreadable, []                  # a source we cannot read may name any key: do not guess orphans
+    named = set(re.findall(r"(?i)signed-by\s*[=:]\s*([^\s\]]+)", text))
+    orphans = [p for p in sorted(_glob.glob(keyrings)) if os.path.isfile(p) and p not in named]
+    return unreadable, orphans
+
+
 def doctor(cfg, runner=command_output, now=None):
     """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
     now = now or time.time()
@@ -3016,6 +3219,15 @@ def doctor(cfg, runner=command_output, now=None):
     except OSError as e:
         add("WARN", "Vault disk space", str(e))
 
+    unreadable, orphans = apt_trust_issues()
+    add("WARN" if unreadable else "OK", "APT files readable",
+        "not readable by normal users (the Update Manager reports 'APT configuration is corrupt'): "
+        + ", ".join(unreadable) + " -> sudo chmod 644 FILE" if unreadable
+        else "sources, keys and hooks are world-readable, as APT needs")
+    add("WARN" if orphans else "OK", "APT keys in use",
+        "keys no source uses (a forgotten trust anchor; remove if you no longer use that repository): " + ", ".join(orphans)
+        if orphans else "every key in /etc/apt/keyrings is used by a source")
+
     net = str(cfg.get("net_log_dir") or "").strip()
     if net:
         add("OK" if os.path.isdir(net) else "WARN", "Remote mirror", f"{net} " + ("mounted" if os.path.isdir(net)
@@ -3097,6 +3309,72 @@ def doctor_report(results):
     return "\n".join(lines), (2 if fails else 1 if warns else 0)
 
 
+SCAN_MODES = ("quick", "full")
+
+
+def run_scan(cfg, mode="quick", fim=None, now=None):
+    """Root: an on-demand scan. quick = file integrity now (persistence, keys, attributes, APT, downloads) + self-check.
+    full = quick + the vault's whole hash chain + every file in Downloads re-read for AI keys and endpoints.
+    Changes go to the FIM log like a scheduled scan, so the daemon raises the same alerts; the run is recorded in the vault.
+    Returns (exit code, text)."""
+    if mode not in SCAN_MODES:
+        return 1, f"Unknown scan mode {mode!r} (quick or full)."
+    if os.geteuid() != 0:
+        return 1, f"A scan needs root: sudo cybershield --scan {mode}"
+    started = time.monotonic()
+    out = [f"CyberShield DFIR {__version__} — {mode} scan ({iso_utc()})", ""]
+    fim = fim or FileIntegrityMonitor(cfg)
+    changes = fim.scan(force=True)
+    out.append(f"File integrity: {len(changes)} change(s) since the last scan"
+               + (" (written to the FIM log; the service raises the alerts within seconds):" if changes else "."))
+    out += ["  " + l.split("cybershield-fim: ", 1)[-1] for l in changes[:40]]
+    if len(changes) > 40:
+        out.append(f"  ... and {len(changes) - 40} more in {fim.log_path}")
+    results = doctor(cfg, now=now)
+    bad = [(st, n, d) for st, n, d in results if st != "OK"]
+    out += ["", f"Self-check: {len(results) - len(bad)} OK, {sum(1 for r in bad if r[0] == 'WARN')} warning(s), "
+                f"{sum(1 for r in bad if r[0] == 'FAIL')} failure(s)" + (":" if bad else ".")]
+    out += [f"  [{st}] {n}: {d}" for st, n, d in bad]
+    findings = []
+    if mode == "full":
+        code, msg = check_vault(cfg)
+        out += ["", f"Audit vault (whole chain): {msg}"]
+        import glob as _glob
+        files = [p for pat in dict(FIM_TARGETS)["downloads"] for p in sorted(_glob.glob(pat)) if os.path.isfile(p)]
+        for p in files:
+            verdict, found, _ = ai_indicators(p)
+            if verdict:
+                findings.append(f"  {verdict:<13} {p}  ({', '.join(found)})")
+        out += ["", f"Downloads re-read for AI keys and endpoints: {len(files)} file(s), {len(findings)} with indicators"
+                    + (":" if findings else ".")] + findings
+        if code == 2:
+            bad.append(("FAIL", "vault", msg))
+    secs = time.monotonic() - started
+    out += ["", f"Done in {secs:.1f} s."]
+    who = sanitize_field(_acting_user(), 64)
+    append_tamper_evident_log(cfg, 0.0, "CONFIG", "-", f"{mode.capitalize()} scan by {who}: {len(changes)} change(s), "
+                              f"{len(bad)} self-check issue(s)" + (f", {len(findings)} download(s) with AI indicators"
+                                                                    if mode == "full" else ""), queue=False)
+    return (2 if any(st == "FAIL" for st, _, _ in bad) else 1 if bad or changes or findings else 0), "\n".join(out)
+
+
+def request_scan(mode):
+    """From the (unprivileged) dashboard: run a scan as root through polkit. Returns (exit code, text)."""
+    cmd = [sys.executable, os.path.abspath(__file__), "--scan", mode]
+    if os.geteuid() == 0:
+        return run_scan(load_config(), mode)
+    pkexec = shutil.which("pkexec")
+    if not pkexec:
+        return 1, f"pkexec is not available. Run in a terminal: sudo cybershield --scan {mode}"
+    try:
+        r = subprocess.run([pkexec] + cmd, capture_output=True, text=True, timeout=900)
+    except Exception as e:  # noqa: BLE001
+        return 1, str(e)
+    if r.returncode in (126, 127) and not r.stdout:
+        return 1, "Authorisation cancelled or refused."
+    return r.returncode, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
+
+
 def request_seal(path, cfg):
     """From the GUI: seal the report in the vault through polkit (the vault key is root-only)."""
     if os.geteuid() == 0:
@@ -3110,6 +3388,331 @@ def request_seal(path, cfg):
     except Exception as e:  # noqa: BLE001
         return False, f"Not sealed: {e}"
     return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
+
+
+DASH_TEXT = {
+    "EN": {"title": "CyberShield DFIR — Dashboard", "refresh": "Refresh", "quick": "Quick scan", "full": "Full scan",
+           "doctor": "Self-check (root)", "status": "Sensor status (click a light for details)",
+           "top": "Most severe detections", "show": "Show", "last": "of the last", "hours": "h",
+           "cols": ("Score", "Severity", "Time (UTC)", "Rule", "×N", "State", "Title"),
+           "acts": "Activities (detections on this machine with ≤ 30 min between them)",
+           "acols": ("Activity", "From (UTC)", "To", "Detections", "Techniques", "Max"),
+           "export": "Export ATT&CK layer…", "learn": "Learn about this rule", "detail": "Details",
+           "pick_det": "Select a detection to see its teaching card; double-click to open the triage console.",
+           "pick_act": "Select an activity to compare its techniques with known ATT&CK groups and campaigns.",
+           "running": "Running the {m} scan as root (an authorisation window may appear)…",
+           "noacc": "No access to the detections: ask an administrator to add you to the 'cybershield' group.",
+           "notq": "This detection is below the queue threshold, so it has no triage record; showing its teaching card.",
+           "none": "No detections in this period.", "updated": "Updated {t}",
+           "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
+           "result": "Scan result", "close": "Close", "saved": "Saved"},
+    "PT": {"title": "CyberShield DFIR — Painel", "refresh": "Atualizar", "quick": "Varredura rápida", "full": "Varredura completa",
+           "doctor": "Verificação (root)", "status": "Estado do sensor (clica numa luz para ver o detalhe)",
+           "top": "Deteções mais graves", "show": "Mostrar", "last": "das últimas", "hours": "h",
+           "cols": ("Score", "Gravidade", "Hora (UTC)", "Regra", "×N", "Estado", "Título"),
+           "acts": "Atividades (deteções nesta máquina com ≤ 30 min entre elas)",
+           "acols": ("Atividade", "Início (UTC)", "Fim", "Deteções", "Técnicas", "Máx."),
+           "export": "Exportar camada ATT&CK…", "learn": "Aprender sobre esta regra", "detail": "Detalhe",
+           "pick_det": "Seleciona uma deteção para ver a ficha didática; duplo clique abre a consola de triagem.",
+           "pick_act": "Seleciona uma atividade para comparar as técnicas com grupos e campanhas ATT&CK conhecidos.",
+           "running": "A correr a varredura {m} como root (pode aparecer uma janela de autorização)…",
+           "noacc": "Sem acesso às deteções: pede a um administrador que te junte ao grupo 'cybershield'.",
+           "notq": "Esta deteção está abaixo do limiar da fila, por isso não tem registo de triagem; mostro a ficha didática.",
+           "none": "Nenhuma deteção neste período.", "updated": "Atualizado {t}",
+           "states": {"new": "nova", "acknowledged": "reconhecida", "closed": "fechada", "mixed": "misto"},
+           "footer": "MIT License · uso educativo e de laboratório · sem garantias · as correspondências ATT&CK são hipóteses, não atribuição",
+           "result": "Resultado da varredura", "close": "Fechar", "saved": "Guardado"},
+}
+DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
+DOCTOR_NAMES_PT = {"Detection service": "Serviço de deteção", "Rules": "Regras", "auditd rules": "Regras do auditd",
+                   "Decoy credentials": "Credenciais isco", "OpenSnitch events": "Eventos do OpenSnitch",
+                   "Audit vault": "Cofre de auditoria", "File integrity monitoring": "Integridade de ficheiros",
+                   "Heartbeat": "Sinal de vida", "Clock (NTP)": "Relógio (NTP)", "Vault disk space": "Espaço do cofre",
+                   "APT files readable": "Ficheiros APT legíveis", "APT keys in use": "Chaves APT em uso",
+                   "Remote mirror": "Espelho remoto"}
+
+
+def _short_ts(ts):
+    """'2026-12-08T13:06:40Z' -> '12-08 13:06:40' (the year is implied in a dashboard)."""
+    return str(ts)[5:19].replace("T", " ") if len(str(ts)) >= 19 else str(ts)
+
+
+def launch_dashboard(cfg=None, refresh_ms=60000):
+    """Graphical dashboard for a group member: sensor status, on-demand scans, the most severe detections (aggregated),
+    activities with ATT&CK hypotheses and Navigator export, and the teaching card of any rule."""
+    cfg = cfg or load_config()
+    lang = _lang(cfg)
+    t = DASH_TEXT[lang]
+    if os.geteuid() == 0 and not os.environ.get("CYBERSHIELD_ALLOW_ROOT_GUI"):
+        print("Refusing to run the dashboard as root. Run 'cybershield --dashboard' as your normal user.", file=sys.stderr)
+        return 1
+    try:
+        import threading
+        import tkinter as tk
+        from tkinter import filedialog, messagebox, ttk
+        root = tk.Tk()
+    except Exception as e:  # noqa: BLE001 - no tkinter or no display
+        print(f"Dashboard unavailable ({e}). In a terminal: cybershield --doctor, --top 10, --actors", file=sys.stderr)
+        return 1
+
+    BG, CARD, CODE, FG, MUTED, ACCENT, BORDER = "#16181d", "#1e2127", "#111317", "#e6edf3", "#8b949e", "#1f6feb", "#2f343f"
+    root.title(t["title"])
+    root.geometry("1240x860")
+    root.configure(bg=BG)
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=FG, rowheight=22, bordercolor=BORDER)
+    style.configure("Treeview.Heading", background="#23272f", foreground=FG, relief="flat")
+    style.map("Treeview", background=[("selected", ACCENT)])
+    style.configure("TCombobox", fieldbackground=CARD, background=CARD, foreground=FG)
+    root.option_add("*TCombobox*Listbox.background", CARD)
+    root.option_add("*TCombobox*Listbox.foreground", FG)
+
+    def button(parent, text, cmd, primary=False):
+        return tk.Button(parent, text=text, command=cmd, bg=ACCENT if primary else "#262b33", fg="white", relief="flat",
+                         activebackground="#388bfd", activeforeground="white", padx=12, pady=5, font=("Sans", 9, "bold"),
+                         cursor="hand2", borderwidth=0)
+
+    def label(parent, text, size=9, bold=False, fg=FG, bg=BG):
+        return tk.Label(parent, text=text, bg=bg, fg=fg, font=("Sans", size, "bold" if bold else "normal"), anchor="w",
+                        justify="left")
+
+    # Header: title, actions
+    head = tk.Frame(root, bg=BG)
+    head.pack(fill="x", padx=14, pady=(12, 6))
+    label(head, t["title"], 14, True).pack(side="left")
+    label(head, f"  v{__version__}", 9, fg=MUTED).pack(side="left", pady=(5, 0))
+    updated = label(head, "", 8, fg=MUTED)
+    updated.pack(side="right", padx=(10, 0))
+    actions = tk.Frame(head, bg=BG)
+    actions.pack(side="right")
+
+    # Status lights
+    label(root, t["status"], 9, True, fg=MUTED).pack(fill="x", padx=14)
+    lights = tk.Frame(root, bg=BG)
+    lights.pack(fill="x", padx=14, pady=(4, 2))
+    light_detail = label(root, "", 8, fg=MUTED)
+    light_detail.pack(fill="x", padx=14, pady=(0, 8))
+
+    panes = tk.PanedWindow(root, orient="horizontal", bg=BG, sashwidth=6, borderwidth=0)
+    panes.pack(fill="both", expand=True, padx=14)
+    left, right = tk.Frame(panes, bg=BG), tk.Frame(panes, bg=BG)
+    panes.add(left, minsize=560, width=660)
+    panes.add(right, minsize=460)
+
+    # Left: top N detections
+    lhead = tk.Frame(left, bg=BG)
+    lhead.pack(fill="x")
+    label(lhead, t["top"], 10, True).pack(side="left")
+    n_var, h_var = tk.StringVar(value="10"), tk.StringVar(value="24")
+    tk.Label(lhead, text=t["hours"], bg=BG, fg=MUTED).pack(side="right")
+    hours_box = ttk.Combobox(lhead, textvariable=h_var, width=5, values=("1", "6", "24", "72", "168", "720"))
+    hours_box.pack(side="right")
+    tk.Label(lhead, text=f" {t['last']} ", bg=BG, fg=MUTED).pack(side="right")
+    n_box = tk.Spinbox(lhead, from_=1, to=100, width=4, textvariable=n_var, bg=CARD, fg=FG, buttonbackground=CARD,
+                       insertbackground=FG, relief="flat")
+    n_box.pack(side="right")
+    tk.Label(lhead, text=f"{t['show']} ", bg=BG, fg=MUTED).pack(side="right")
+    det = ttk.Treeview(left, columns=("s", "b", "ts", "r", "n", "st", "ti"), show="headings", height=12)
+    for cid, name, width, anchor in zip(("s", "b", "ts", "r", "n", "st", "ti"), t["cols"], (50, 76, 112, 82, 34, 80, 220),
+                                        ("e", "w", "w", "w", "center", "w", "w")):
+        det.heading(cid, text=name)
+        det.column(cid, width=width, anchor=anchor, stretch=cid == "ti")
+    for band, colour in (("CRITICAL", "#f85149"), ("HIGH", "#ff9b52"), ("MEDIUM", "#d29922"), ("LOW", "#8b949e")):
+        det.tag_configure(band, foreground=colour)
+    det.pack(fill="both", expand=True, pady=(6, 8))
+
+    # Right: activities + hypotheses
+    rhead = tk.Frame(right, bg=BG)
+    rhead.pack(fill="x")
+    label(rhead, t["acts"], 10, True).pack(side="left")
+    act = ttk.Treeview(right, columns=("id", "f", "l", "n", "k", "m"), show="headings", height=6)
+    for cid, name, width in zip(("id", "f", "l", "n", "k", "m"), t["acols"], (138, 100, 100, 70, 70, 44)):
+        act.heading(cid, text=name)
+        act.column(cid, width=width, minwidth=40, anchor="w" if cid in ("id", "f", "l") else "center", stretch=cid == "id")
+    act.pack(fill="x", pady=(6, 4))
+    export_btn = button(right, t["export"], lambda: export_layer())
+    export_btn.pack(anchor="e", pady=(0, 4))
+
+    # Bottom: detail / teaching text
+    label(root, t["detail"], 10, True).pack(fill="x", padx=14)
+    detail = tk.Text(root, height=14, bg=CODE, fg=FG, insertbackground=FG, relief="flat", wrap="word", font=("Monospace", 9),
+                     padx=10, pady=8)
+    detail.pack(fill="both", expand=False, padx=14, pady=(4, 6))
+    label(root, t["footer"], 8, fg=MUTED).pack(fill="x", padx=14, pady=(0, 10))
+
+    state = {"rows": {}, "acts": {}, "hours": 24.0}
+
+    def show(text):
+        detail.configure(state="normal")
+        detail.delete("1.0", "end")
+        detail.insert("1.0", text)
+        detail.configure(state="disabled")
+
+    def draw_lights():
+        for w in lights.winfo_children():
+            w.destroy()
+        light_detail.configure(text="")
+        try:
+            results = doctor(cfg)
+        except Exception as e:  # noqa: BLE001
+            results = [("WARN", "Self-check", str(e))]
+        for i, (st, name, text) in enumerate(results):
+            chip = tk.Frame(lights, bg=CARD, cursor="hand2")
+            chip.grid(row=i // 6, column=i % 6, sticky="we", padx=(0, 6), pady=3)
+            dot = tk.Canvas(chip, width=12, height=12, bg=CARD, highlightthickness=0)
+            dot.create_oval(2, 2, 11, 11, fill=DASH_STATUS_COLOURS.get(st, MUTED), outline="")
+            dot.pack(side="left", padx=(8, 4), pady=6)
+            shown = (("Registo " + name[4:]) if name.startswith("Log ") else DOCTOR_NAMES_PT.get(name, name)) if lang == "PT" else name
+            short = shown if len(shown) <= 26 else shown[:12] + "…" + shown[-12:]
+            lab = tk.Label(chip, text=short, bg=CARD, fg=FG, font=("Sans", 8))
+            lab.pack(side="left", padx=(0, 8))
+            for w in (chip, dot, lab):
+                w.bind("<Button-1>", lambda _e, s=st, n=name, d=text: light_detail.configure(
+                    text=f"[{s}] {n}: {d}", fg=DASH_STATUS_COLOURS.get(s, MUTED)))
+            if st != "OK" and not light_detail.cget("text"):
+                light_detail.configure(text=f"[{st}] {name}: {text}", fg=DASH_STATUS_COLOURS.get(st, MUTED))
+        for c in range(6):
+            lights.grid_columnconfigure(c, weight=1)
+
+    def refresh(*_):
+        try:
+            n = max(1, min(100, int(n_var.get())))
+            hours = max(0.05, float(h_var.get().replace(",", ".")))
+        except ValueError:
+            n, hours = 10, 24.0
+        state["hours"] = hours
+        det.delete(*det.get_children())
+        act.delete(*act.get_children())
+        state["rows"], state["acts"] = {}, {}
+        try:
+            rows = top_rows(cfg, n, hours)
+            clusters = activity_clusters(recent_detections(cfg, hours), _all_rules())
+        except PermissionError:
+            show(t["noacc"])
+            return
+        for i, r in enumerate(rows):
+            band = severity_band(r.get("cvss"))[0]
+            iid = f"d{i}"
+            state["rows"][iid] = r
+            det.insert("", "end", iid=iid, tags=(band,), values=(
+                f"{float(r.get('cvss') or 0):.1f}", band, _short_ts(r.get("timestamp", "")), r.get("rule_id", ""),
+                r["count"] if r["count"] > 1 else "", t.get("states", {}).get(r["state"], r["state"]), r.get("title", "")))
+        for i, c in enumerate(clusters):
+            iid = f"a{i}"
+            state["acts"][iid] = c
+            act.insert("", "end", iid=iid, values=(c["id"], _short_ts(c["first"])[:11], _short_ts(c["last"])[:11], len(c["rows"]),
+                                                   len(c["techniques"]), f"{c['max_score']:.1f}"))
+        show(t["pick_det"] + "\n" + t["pick_act"] if rows else t["none"])
+        updated.configure(text=t["updated"].format(t=time.strftime("%H:%M:%S")))
+
+    def on_detection(_e=None):
+        sel = det.selection()
+        if sel:
+            r = state["rows"][sel[0]]
+            show(explain_rule(r.get("rule_id", ""), lang))
+
+    def open_triage(_e=None):
+        sel = det.selection()
+        if not sel:
+            return
+        r = state["rows"][sel[0]]
+        digest = next((d for d in r["digests"] if d), None)
+        try:
+            queued = find_alert(cfg, digest) if digest else None
+        except OSError:
+            queued = None
+        if not queued:
+            show(t["notq"] + "\n\n" + explain_rule(r.get("rule_id", ""), lang))
+            return
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--triage-digest", digest])
+
+    def on_activity(_e=None):
+        sel = act.selection()
+        if sel:
+            c = state["acts"][sel[0]]
+            show(actors_report(cfg, state["hours"], activity=c["id"]))
+
+    def export_layer():
+        sel = act.selection()
+        if not sel:
+            show(t["pick_act"])
+            return
+        c = state["acts"][sel[0]]
+        path = filedialog.asksaveasfilename(parent=root, initialfile=f"cybershield-{c['id']}.json", defaultextension=".json",
+                                            filetypes=[("ATT&CK Navigator layer", "*.json")])
+        if path:
+            ok, msg = write_activity_layer(cfg, path, state["hours"], c["id"])
+            (messagebox.showinfo if ok else messagebox.showwarning)(t["saved"] if ok else t["title"], msg, parent=root)
+
+    def result_window(title, text):
+        win = tk.Toplevel(root, bg=BG)
+        win.title(title)
+        win.geometry("900x560")
+        box = tk.Text(win, bg=CODE, fg=FG, relief="flat", wrap="none", font=("Monospace", 9), padx=10, pady=8)
+        box.insert("1.0", text)
+        box.configure(state="disabled")
+        box.pack(fill="both", expand=True, padx=10, pady=(10, 6))
+        button(win, t["close"], win.destroy, True).pack(anchor="e", padx=10, pady=(0, 10))
+
+    def run_privileged(mode):
+        show(t["running"].format(m=mode))
+        for b in buttons:
+            b.configure(state="disabled")
+
+        def work():
+            if mode == "doctor":
+                code, text = 0, ""
+                pkexec = shutil.which("pkexec")
+                if pkexec:
+                    r = subprocess.run([pkexec, sys.executable, os.path.abspath(__file__), "--doctor"], capture_output=True,
+                                       text=True, timeout=300)
+                    text = (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
+                else:
+                    text = "pkexec is not available. Run in a terminal: sudo cybershield --doctor"
+            else:
+                code, text = request_scan(mode)
+            root.after(0, lambda: done(text))
+
+        def done(text):
+            for b in buttons:
+                b.configure(state="normal")
+            result_window(t["result"], text)
+            draw_lights()
+            refresh()
+        threading.Thread(target=work, daemon=True).start()
+
+    buttons = [button(actions, t["doctor"], lambda: run_privileged("doctor")),
+               button(actions, t["full"], lambda: run_privileged("full")),
+               button(actions, t["quick"], lambda: run_privileged("quick"), True),
+               button(actions, t["refresh"], lambda: (draw_lights(), refresh()))]
+    for b in buttons:
+        b.pack(side="right", padx=(6, 0))
+    det.bind("<<TreeviewSelect>>", on_detection)
+    det.bind("<Double-1>", open_triage)
+    act.bind("<<TreeviewSelect>>", on_activity)
+    hours_box.bind("<<ComboboxSelected>>", refresh)
+    hours_box.bind("<Return>", refresh)
+    n_box.configure(command=refresh)
+    n_box.bind("<Return>", refresh)
+
+    def tick():
+        refresh()
+        root.after(refresh_ms, tick)
+    draw_lights()
+    tick()
+    if os.environ.get("CYBERSHIELD_DASHBOARD_SHOT"):          # tests/screenshots: select the first rows, then stay open
+        def select_first():
+            if det.get_children():
+                det.selection_set(det.get_children()[0])
+            if act.get_children() and os.environ.get("CYBERSHIELD_DASHBOARD_SHOT") == "activity":
+                act.selection_set(act.get_children()[0])
+        root.after(500, select_first)
+    root.mainloop()
+    return 0
 
 
 def launch_triage_gui(alert_data, cfg=None):
@@ -3429,6 +4032,8 @@ def main(argv=None):
     g.add_argument("--top", type=int, metavar="N", help="the N most severe detections (see --hours)")
     g.add_argument("--actors", action="store_true", help="ATT&CK groups/campaigns with similar behaviour (hypotheses, see --hours)")
     g.add_argument("--explain", metavar="RULE", help="teaching card for a rule: what, why, investigation steps, safe lab exercise")
+    g.add_argument("--scan", choices=SCAN_MODES, help="scan now: quick (integrity + self-check) or full (+ vault chain, downloads; root)")
+    g.add_argument("--dashboard", action="store_true", help="open the dashboard: status, scans, top detections, activities and ATT&CK")
     g.add_argument("--doctor", action="store_true", help="self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
@@ -3437,6 +4042,8 @@ def main(argv=None):
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold")
     ap.add_argument("--hours", type=float, default=24, help="with --top / --actors: how many hours back (default 24)")
+    ap.add_argument("--activity", metavar="ACT-ID", help="with --actors: only this activity (ids are shown by --actors)")
+    ap.add_argument("--layer", metavar="FILE", help="with --actors: also write the activity's ATT&CK Navigator layer (JSON)")
     a = ap.parse_args(argv)
     cfg = load_config()
 
@@ -3495,11 +4102,21 @@ def main(argv=None):
         print(top_report(cfg, a.top, a.hours))
         return 0
     if a.actors:
-        print(actors_report(cfg, a.hours))
+        print(actors_report(cfg, a.hours, activity=a.activity))
+        if a.layer:
+            ok, msg = write_activity_layer(cfg, os.path.abspath(a.layer), a.hours, a.activity)
+            print("\n" + msg, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
         return 0
     if a.explain:
         print(explain_rule(a.explain.strip(), cfg.get("lang", "EN")))
         return 0
+    if a.scan:
+        code, text = run_scan(cfg, a.scan)
+        print(text)
+        return code
+    if a.dashboard:
+        return launch_dashboard(cfg)
     if a.doctor:
         text, code = doctor_report(doctor(cfg))
         print(text)

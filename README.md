@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.15 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR v4.16 — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.15.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.15.1.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.15.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.15.1.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.16.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.16.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.16.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.16.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.15.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.16.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -166,7 +166,7 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-016` Dynamic Linker Preload File Created or Modified (FIM) | critical | 9.1 | T1574.006 | 1 | — |
 | `cs-lin-017` Account Files Modified Outside the Account Tools (auditd) | high | 8.1 | T1098 | 2 | — |
 | `cs-lin-018` Audit or Logging Service Stopped (auditd) | high | 8.2 | T1685.004 | 3 | — |
-| `cs-lin-019` System Log Deleted or Truncated (auditd) | high | 8.6 | T1685.006 | 1 | — |
+| `cs-lin-019` System Log Deleted or Truncated (auditd) | high | 8.6 | T1685.006 | 4 | — |
 | `cs-lin-020` Shell History Truncated or Deleted (FIM) | high | 7.1 | T1070.003 | 2 | — |
 | `cs-lin-021` Audit Rules Removed or Auditing Disabled (auditd) | high | 8.8 | T1685.004 | 2 | — |
 | `cs-lin-022` System Clock Not Synchronised (health) | medium | 5.3 | — (no technique) | 1 | — |
@@ -181,6 +181,8 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-031` Immutable or Append-Only Attribute Removed (FIM, attributes) | high | 7.9 | T1222.002 | 1 | — |
 | `cs-lin-032` Immutable or Append-Only Attribute Set Where Malware Hides (FIM, attributes) | medium | 5.5 | T1222.002 | 1 | — |
 | `cs-lin-033` Downloaded File Embeds AI API Keys or Calls AI APIs (FIM, Downloads) | medium | 5.6 | T1105 | 2 | — |
+| `cs-lin-034` APT or Dpkg Hook Added or Changed (FIM, APT) | high | 7.8 | T1546.016 | 2 | — |
+| `cs-lin-035` APT Repository or Signing Key Added or Changed (FIM, APT) | medium | 6.7 | T1195.002 | 4 | — |
 | `cs-win-1102` Security Audit Log Cleared | high | 8.5 | T1685.005 | 1 | — |
 | `cs-win-4625` Windows Logon Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | — |
 | `cs-win-4672` Special Privileges Assigned to a Human Logon | high | 7.2 | T1078 | 1 | — |
@@ -205,7 +207,7 @@ To add a rule: write it in `rules/sigma/`, add positive and negative lines to `t
 
 ## 🔎 File integrity monitoring and auditd (Linux)
 
-* **FIM, built in, nothing to install:** every 60 s the daemon hashes `authorized_keys` (root and users), crontabs and `/etc/cron.*`, units and enable links under `/etc/systemd/system`, `/etc/ld.so.preload` and shell histories. A baseline is kept in the vault folder (root only); each change is one line in `/var/log/cybershield/fim.log`, read by Sigma rules like any other log. Changes made while `dpkg`/`apt` are running are marked `context=package-manager` and do not alert; histories only report shrinking or deletion.
+* **FIM, built in, nothing to install:** every 60 s the daemon hashes `authorized_keys` (root and users), crontabs and `/etc/cron.*`, units and enable links under `/etc/systemd/system`, `/etc/ld.so.preload`, shell histories and, since v4.16, APT sources, signing keys and hooks. A baseline is kept in the vault folder (root only); each change is one line in `/var/log/cybershield/fim.log`, read by Sigma rules like any other log. Changes made while `dpkg`/`apt` are running are marked `context=package-manager` and do not alert; histories only report shrinking or deletion.
 * **auditd, when installed** (`sudo apt install auditd`, then reinstall CyberShield): `linux/audit/cybershield.rules` watches the account files and deletion/truncation under `/var/log`; the audit system itself records services stopping and rule changes. Without auditd, cs-lin-017/018/019/021 stay inactive and the installer says so.
 * Stopping rsyslog, journald, auditd or **CyberShield itself** raises cs-lin-018, except while the machine is shutting down.
 * The service reads home folders **read-only** (`ProtectHome=read-only`) so FIM can see `~/.ssh` and histories; it still cannot write outside the vault and its log folder.
@@ -224,6 +226,19 @@ AI agents now run whole intrusions at machine speed, malware asks language model
 All three rules were checked on **real auditd 3.1.2 records from a 6.x kernel** (`tests/samples/auditd_real_v4.13.log`).
 
 **Privacy:** to see programs started in login sessions, auditd records the command line of every program run by a logged-in user (`key=cs_exec`). It stays on the machine, in `/var/log/audit` (root only), rotated by auditd. The installer stops the service while it reloads the rules and checks the decoys, so a reinstall does not raise alerts against itself.
+
+---
+
+## 🖥️ Dashboard, on-demand scans and package trust (v4.16)
+
+* **Dashboard:** `cybershield --dashboard`, or *CyberShield DFIR* in the application menu (as your normal user, member of the `cybershield` group). One window with:
+  * **sensor status lights** (the `--doctor` checks; click a light for the detail);
+  * **Quick scan / Full scan / Self-check (root)** through `pkexec`;
+  * the **most severe detections** of the last N hours, with repeats in the same second shown once as **×N**: select one to read its learning card, double-click to open the triage console;
+  * **activities** with their ATT&CK hypotheses and an **Export ATT&CK layer…** button (see below).
+* **Scans:** `sudo cybershield --scan quick` runs the file integrity check now (persistence files, SSH keys, attributes, APT, Downloads) and the self-check. `--scan full` also verifies the vault's whole hash chain and re-reads every file in Downloads for AI keys and endpoints. Changes go to the FIM log like a scheduled scan, so the service raises the same alerts, and every scan is recorded in the vault. Exit code 0 = clean, 1 = changes or warnings, 2 = failures.
+* **ATT&CK per activity:** `--actors` no longer mixes a whole day. Detections on the same machine with no more than 30 minutes between them form an **activity** (`ACT-YYYYMMDD-HHMM`), and each activity with at least 3 techniques is compared with the groups and campaigns separately. `--actors --activity ACT-… --layer FILE` writes an **ATT&CK Navigator layer**: observed techniques in red, and in grey the techniques documented for the closest group that were *not* observed, which tells you where to look next. Open it at <https://mitre-attack.github.io/attack-navigator/>. The report also says why rarity can mislead: sudo weighs a lot in ATT&CK because few reports name it, yet every administrator uses it.
+* **Package trust (APT):** a new FIM category watches sources (`/etc/apt/sources.list*`), signing keys (`/etc/apt/keyrings`, `trusted.gpg.d`, `/usr/share/keyrings`) and hooks (`/etc/apt/apt.conf.d`). `cs-lin-034` fires when a hook that runs as root on every update is added or changed (T1546.016), and `cs-lin-035` when a repository or key is added or changed (T1195.002). Package installations are excluded. Each line carries the file's `mode=` and `readable=`, and `--doctor` warns about **APT files that normal users cannot read** (the Update Manager then says "APT configuration is corrupt", e.g. after `sudo tee` with root's umask 027) and about **keys no source uses** (forgotten trust anchors).
 
 ---
 

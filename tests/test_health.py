@@ -95,6 +95,7 @@ def test_doctor_all_ok(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "watch_paths", lambda rules, cfg: [str(tmp_path / "auth.log")])
     monkeypatch.setattr(cs, "shutil_which", lambda n: None)
     monkeypatch.setattr(cs, "check_vault", lambda cfg: (0, "[OK] Vault is empty and ready."))
+    monkeypatch.setattr(cs, "apt_trust_issues", lambda: ([], []))
     monkeypatch.setattr(os, "statvfs", lambda p: type("S", (), {"f_bavail": 10**6, "f_frsize": 4096, "f_blocks": 2 * 10**6})())
     results = cs.doctor(cfg, runner=lambda cmd: "active\n")
     assert all(st == "OK" for st, _, _ in results), results

@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.16.0] - 2026-12-08
+### Added
+- **Dashboard** (`cybershield --dashboard`, application menu): sensor status lights, quick and full scans and the root self-check through `pkexec`, the most severe detections of a period (aggregated), activities with ATT&CK hypotheses and Navigator export, and the learning card of the selected rule. PT and EN. Refuses to run as root.
+- `sudo cybershield --scan quick|full`: integrity check and self-check on demand; `full` adds the vault's whole chain and a fresh AI-indicator read of every download. Changes go through the FIM log (same alerts as a scheduled scan); each scan is recorded in the vault (`CONFIG`).
+- **Package trust**: FIM category `apt` (sources, keys, hooks) with `mode=` and `readable=` on each line. New rules `cs-lin-034` APT or dpkg hook added or changed (T1546.016, 7.8) and `cs-lin-035` APT repository or signing key added or changed (T1195.002, 6.7), package installations excluded, with learning cards and safe labs (comment-only files). Wazuh rules 100248 and 100249. Doctor: APT files not world-readable, keys no source uses.
+- `--actors --activity ACT-ID --layer FILE`: ATT&CK Navigator layer of one activity (observed techniques, plus the closest group's documented techniques that were not observed).
+- Application-menu entry (`/usr/share/applications/cybershield-dashboard.desktop`), removed by the uninstaller.
+
+### Changed
+- `--actors` compares **per activity** (same machine, at most 30 min between detections), not the whole period, and explains why rarity in ATT&CK reports can mislead (e.g. sudo).
+- `--top` shows repeats of a rule in the same second once, as ×N; hours print without `.0`; Portuguese output when the language is PT.
+
 ## [4.15.1] - 2026-12-08
 ### Fixed
 - `cs-lin-019` (log deleted or truncated) fired 6 times on every reboot of Linux Mint 22: boot and shutdown jobs recreate their own log in `/var/log` (gpu-manager, Xorg's `Xorg.0.log` → `.old`, mintsystem's `mint-adjust.py`, `ubuntu-system-adjustments` start/stop/adjust-grub-title). Each is filtered by one exact substring of the raw audit record: no terminal, no login session (`ses=unset`), that program name **and** that binary. The same program run from a terminal or SSH session, Python run by any other name, and shell redirection still alert (9 new corpus samples, 6 from the real Mint log).
