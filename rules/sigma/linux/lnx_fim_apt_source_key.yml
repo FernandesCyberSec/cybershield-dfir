@@ -30,7 +30,7 @@ detection:
 falsepositives:
     - "Adding a vendor's repository by hand (GitHub CLI, Docker, VS Code, Wazuh...): check that the URL and the key fingerprint are the vendor's"
     - Changing the Linux Mint mirror in Software Sources
-    - Package installation or upgrade (lines marked context=package-manager are excluded)
+    - Package installation or upgrade (lines marked context=package-manager are excluded; a source or key written by a package's install script, e.g. Google Chrome adding its repository, is marked context=package-script and still alerts)
 level: medium
 cybershield:
     id: cs-lin-035

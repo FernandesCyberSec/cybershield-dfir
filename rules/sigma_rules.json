@@ -700,12 +700,16 @@
       "exe=\"/usr/sbin/logrotate\"",
       "exe=\"/usr/lib/systemd/systemd-journald\"",
       "exe=\"/usr/bin/dpkg\"",
+      "exe=\"/usr/bin/apt\"",
+      "exe=\"/usr/bin/apt-get\"",
+      "exe=\"/usr/sbin/synaptic\"",
       "tty=(none) ses=4294967295 comm=\"gpu-manager\" exe=\"/usr/bin/gpu-manager\"",
       "tty=(none) ses=4294967295 comm=\"Xorg\" exe=\"/usr/lib/xorg/Xorg\"",
       "tty=(none) ses=4294967295 comm=\"mint-adjust.py\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"start\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"stop\" exe=\"/usr/bin/python3.12\"",
-      "tty=(none) ses=4294967295 comm=\"adjust-grub-tit\" exe=\"/usr/bin/python3.12\""
+      "tty=(none) ses=4294967295 comm=\"adjust-grub-tit\" exe=\"/usr/bin/python3.12\"",
+      "tty=(none) ses=4294967295 comm=\"aptk\" exe=\"/usr/bin/python3.12\""
     ],
     "cvss": 8.6,
     "severity": "HIGH",
@@ -717,9 +721,14 @@
     "sensor": "auditd (key cs_logwipe)",
     "compliance": "NIS2 Art. 23 | ISO/IEC 27001 A.8.15 | A.8.16",
     "note": "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log.",
+    "path_exclude": [
+      "^/var/log/dmesg(\\.[0-9]+)?(\\.gz|\\.new)?$"
+    ],
     "falsepositives": [
       "Administrators cleaning old logs by hand",
-      "Applications rotating their own logs",
+      "Applications rotating their own logs (fix them at the source when possible, e.g. rkhunter APPEND_LOG=1, AIDE with >> instead of >)",
+      "dmesg.service rotating /var/log/dmesg at boot with savelog (rm, gzip, mv): excluded only when every file of the event is a dmesg log",
+      "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary",
       "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
     ],
     "sigma_id": "86a01aa6-4d93-4203-aec9-78a3265be8dd",
@@ -1297,7 +1306,7 @@
     "note": "Read the file: every Invoke line is a command root will run on the next update. The line also shows mode= and readable=: APT needs these files world-readable (644).",
     "falsepositives": [
       "The administrator adding a hook on purpose (e.g. removing chattr +i from /boot during updates)",
-      "Package installation or upgrade (lines marked context=package-manager are excluded)"
+      "Package installation or upgrade (lines marked context=package-manager are excluded; a hook that no package owns, written by a maintainer script, is marked context=package-script and still alerts)"
     ],
     "sigma_id": "c271dc38-3418-4a19-bf29-bab89afbd1f6",
     "tags": [
@@ -1342,7 +1351,7 @@
     "falsepositives": [
       "Adding a vendor's repository by hand (GitHub CLI, Docker, VS Code, Wazuh...): check that the URL and the key fingerprint are the vendor's",
       "Changing the Linux Mint mirror in Software Sources",
-      "Package installation or upgrade (lines marked context=package-manager are excluded)"
+      "Package installation or upgrade (lines marked context=package-manager are excluded; a source or key written by a package's install script, e.g. Google Chrome adding its repository, is marked context=package-script and still alerts)"
     ],
     "sigma_id": "85399ce2-72d2-4e3d-8db0-ed2ab809452d",
     "tags": [

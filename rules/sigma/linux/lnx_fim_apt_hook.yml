@@ -27,7 +27,7 @@ detection:
     condition: selection_fim and selection_cat and selection_event and not filter_pkg
 falsepositives:
     - "The administrator adding a hook on purpose (e.g. removing chattr +i from /boot during updates)"
-    - Package installation or upgrade (lines marked context=package-manager are excluded)
+    - Package installation or upgrade (lines marked context=package-manager are excluded; a hook that no package owns, written by a maintainer script, is marked context=package-script and still alerts)
 level: high
 cybershield:
     id: cs-lin-034

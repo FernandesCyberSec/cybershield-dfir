@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.16.0"
+__version__ = "4.16.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -761,6 +761,18 @@ def package_manager_active(now=None, logs=PACKAGE_LOGS):
     return False
 
 
+def dpkg_owns(path):
+    """True if an installed package ships this file (dpkg -S). Files written by maintainer scripts are not owned."""
+    exe = shutil.which("dpkg-query")
+    if not exe:
+        return True                                   # not a dpkg system: keep the time-window context
+    try:
+        r = subprocess.run([exe, "-S", path], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return r.returncode == 0 and bool(r.stdout.strip())
+
+
 def _owner_name(uid):
     try:
         import pwd
@@ -769,10 +781,14 @@ def _owner_name(uid):
         return str(uid)
 
 
-def fim_diff(old, new, package_context=False):
-    """Change lines between two snapshots. History files only report shrinking or deletion (growth is normal)."""
+def fim_diff(old, new, package_context=False, owned=None):
+    """Change lines between two snapshots. History files only report shrinking or deletion (growth is normal).
+    APT sources, keys and hooks created or changed during a package run count as the package's only if a package owns
+    them (`owned`, default dpkg -S); otherwise they are marked context=package-script and still alert (v4.16.1): being
+    inside the package time window is not enough proof for files that decide what root installs and runs."""
     host = sanitize_field(os.uname().nodename, 64)
     ctx = "package-manager" if package_context else "interactive"
+    owned = owned or dpkg_owns
     lines = []
     for path in sorted(set(old) | set(new)):
         a, b = old.get(path), new.get(path)
@@ -801,11 +817,14 @@ def fim_diff(old, new, package_context=False):
         hashes = f"{a['sha256'][:12] if a else '-'}->{b['sha256'][:12] if b else '-'}"
         owner = _owner_name((b or a)["owner"])
         link = f" link={b['link']}" if b and b.get("link") else ""
+        line_ctx = ctx
+        if cat == "apt" and package_context and b and not owned(path):
+            line_ctx = "package-script"
         perm = ""
         if cat == "apt" and b and b.get("mode") is not None:   # APT reads these as a normal user too: must be world-readable
             perm = f" mode={b['mode']:04o} readable={'yes' if b['mode'] & 0o004 else 'no'}"
         lines.append(f"{iso_utc()} {host} cybershield-fim: {event} category={cat} path={sanitize_field(path, 200)} size={sizes} "
-                     f"sha256={hashes} owner={owner}{link}{perm} context={ctx}")
+                     f"sha256={hashes} owner={owner}{link}{perm} context={line_ctx}")
     return lines
 
 
@@ -954,6 +973,85 @@ def write_heartbeat(cfg, rules, fim_files=None, ntp="unknown"):
     return rec
 
 
+AUDIT_SERIAL_RE = re.compile(r"msg=audit\(\d+(?:\.\d+)?:(\d+)\)")
+AUDIT_FIELD_RE = re.compile(r'\b(name|cwd|nametype)=("[^"]*"|\S+)')
+
+
+def _audit_value(raw):
+    """auditd writes a value quoted, or hex-encoded when it holds spaces or special characters."""
+    if raw.startswith('"') and raw.endswith('"'):
+        return raw[1:-1]
+    if raw not in ("(null)", "?") and len(raw) % 2 == 0 and re.fullmatch(r"[0-9A-Fa-f]+", raw):
+        try:
+            return bytes.fromhex(raw).decode("utf-8", "replace")
+        except ValueError:
+            return raw
+    return raw
+
+
+class AuditEventAssembler:
+    """Holds an auditd alert until the event's other records (CWD, PATH) have been read, so a rule with
+    `path_exclude` can judge the files the event touched. Records of one event are written together and end with
+    PROCTITLE or EOE; an event still open after `max_polls` polls is decided with what was seen."""
+
+    def __init__(self, max_polls=2):
+        self.pending = {}          # serial -> {"alerts": [...], "names": [...], "cwd": str, "age": polls}
+        self.max_polls = max_polls
+
+    @staticmethod
+    def serial(line):
+        m = AUDIT_SERIAL_RE.search(line)
+        return m.group(1) if m else None
+
+    def hold(self, line, alert):
+        s = self.serial(line)
+        if s is None:
+            return False
+        self.pending.setdefault(s, {"alerts": [], "names": [], "cwd": "", "age": 0})["alerts"].append(alert)
+        return True
+
+    def observe(self, line):
+        """Feeds one audit line; returns the alerts of events that ended with it."""
+        s = self.serial(line)
+        ev = self.pending.get(s) if s else None
+        if ev is None:
+            return []
+        if line.startswith("type=CWD"):
+            m = re.search(r'\bcwd=("[^"]*"|\S+)', line)
+            ev["cwd"] = _audit_value(m.group(1)) if m else ""
+        elif line.startswith("type=PATH"):
+            fields = dict((k, v) for k, v in AUDIT_FIELD_RE.findall(line))
+            if fields.get("nametype", "NORMAL") in ("NORMAL", "DELETE", "CREATE") and "name" in fields:
+                ev["names"].append(_audit_value(fields["name"]))
+        elif line.startswith(("type=PROCTITLE", "type=EOE")):
+            return self._decide(s)
+        return []
+
+    def tick(self):
+        """Once per poll: decides events whose closing record never came."""
+        out = []
+        for s in list(self.pending):
+            self.pending[s]["age"] += 1
+            if self.pending[s]["age"] >= self.max_polls:
+                out += self._decide(s)
+        return out
+
+    def _decide(self, s):
+        ev = self.pending.pop(s, None)
+        if not ev:
+            return []
+        paths = [os.path.normpath(n if n.startswith("/") else os.path.join(ev["cwd"] or "/", n)) for n in ev["names"]]
+        out = []
+        for al in ev["alerts"]:
+            pats = [_compiled(p) for p in al.get("path_exclude") or []]
+            if paths and pats and all(any(p.search(path) for p in pats) for path in paths):
+                continue                                   # every file of the event is a routine rotation
+            if paths:
+                al["details"] = sanitize_field(f"{al.get('details', '')} | files: {', '.join(paths[:4])}", 400)
+            out.append(al)
+        return out
+
+
 class LineDeduper:
     """rsyslog can write the same OpenSnitch event twice (from journald and from the socket): count it once."""
 
@@ -991,6 +1089,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     fim = FileIntegrityMonitor(cfg)
     health = HealthMonitor()
     deduper = LineDeduper()
+    assembler = AuditEventAssembler()
     last_reload = time.monotonic()
     last_beat = None
     print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
@@ -1015,18 +1114,28 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 maintain_mirror(cfg, mirror_present_at_start)
                 last_reload = time.monotonic()
             persist_change = False
+
+            def emit(al, source):
+                al.pop("path_exclude", None)                     # rule logic, not part of the stored alert
+                al = correlator.submit(al)
+                if al and al.get("skip_during_shutdown") and system_shutting_down():
+                    return                                       # every service stops when the machine shuts down
+                if al:
+                    al["source"] = source
+                    process_alert(cfg, al)
             for source, line in follower.poll():
                 if deduper.duplicate(line):
                     continue
                 if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
                     persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):
-                    al = correlator.submit(al)
-                    if al and al.get("skip_during_shutdown") and system_shutting_down():
-                        continue                                 # every service stops when the machine shuts down
-                    if al:
-                        al["source"] = source
-                        process_alert(cfg, al)
+                    if al.get("path_exclude") and assembler.hold(line, al):
+                        continue                                 # decided when the event's PATH records are read
+                    emit(al, source)
+                for al in assembler.observe(line):
+                    emit(al, source)
+            for al in assembler.tick():
+                emit(al, AUDIT_LOG)
             if persist_change:
                 try:
                     fim.scan(force=True)                 # its lines go to fim.log, read on the next poll (3 s)
@@ -2694,7 +2803,8 @@ TOP_TEXT = {
     "EN": {"title": "Top {n} detections of the last {h} h (most severe first; ×N = the same rule N times in the same second):",
            "none": "No detections in the last {h} h.", "mixed": "mixed"},
     "PT": {"title": "Top {n} deteções das últimas {h} h (mais graves primeiro; ×N = a mesma regra N vezes no mesmo segundo):",
-           "none": "Nenhuma deteção nas últimas {h} h.", "mixed": "misto"},
+           "none": "Nenhuma deteção nas últimas {h} h.", "mixed": "misto",
+           "states": {"new": "nova", "acknowledged": "reconhecida", "closed": "fechada"}},
 }
 
 
@@ -2744,7 +2854,7 @@ def top_report(cfg, n=10, hours=24, now=None):
         return t["none"].format(h=fmt_hours(hours))
     lines = [t["title"].format(n=len(rows), h=fmt_hours(hours))]
     for r in rows:
-        st = t["mixed"] if r["state"] == "mixed" else r["state"]
+        st = t["mixed"] if r["state"] == "mixed" else t.get("states", {}).get(r["state"], r["state"])
         mult = f"×{r['count']}" if r["count"] > 1 else ""
         lines.append(f"  {float(r.get('cvss') or 0):>4.1f} {severity_band(r.get('cvss'))[0]:<8} {r.get('timestamp', '?')}  "
                      f"{r.get('rule_id', '?'):<11} {mult:<4} {st:<12} {r.get('title', '')}")
@@ -3309,7 +3419,32 @@ def doctor_report(results):
     return "\n".join(lines), (2 if fails else 1 if warns else 0)
 
 
+AUDIT_LOG = "/var/log/audit/audit.log"
 SCAN_MODES = ("quick", "full")
+RECENT_FIM_SEC = 300
+
+
+def recent_fim_lines(path=FIM_LOG, seconds=RECENT_FIM_SEC, now=None):
+    """Change lines (not baselines) the FIM log received in the last `seconds`."""
+    now = now or time.time()
+    out = []
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 256 * 1024))
+            data = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return out
+    for line in data:
+        if "cybershield-fim: " not in line or "cybershield-fim: BASELINE" in line:
+            continue
+        try:
+            ts = datetime.strptime(line[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            continue
+        if 0 <= now - ts <= seconds:
+            out.append(line)
+    return out
 
 
 def run_scan(cfg, mode="quick", fim=None, now=None):
@@ -3330,6 +3465,11 @@ def run_scan(cfg, mode="quick", fim=None, now=None):
     out += ["  " + l.split("cybershield-fim: ", 1)[-1] for l in changes[:40]]
     if len(changes) > 40:
         out.append(f"  ... and {len(changes) - 40} more in {fim.log_path}")
+    # The service scans every minute: a change made just before may already be in the log (and the baseline).
+    earlier = [l for l in recent_fim_lines(fim.log_path, RECENT_FIM_SEC, now) if l not in changes]
+    if earlier:
+        out.append(f"Already recorded by the service in the last {RECENT_FIM_SEC // 60} min ({len(earlier)}):")
+        out += ["  " + l.split("cybershield-fim: ", 1)[-1] for l in earlier[-20:]]
     results = doctor(cfg, now=now)
     bad = [(st, n, d) for st, n, d in results if st != "OK"]
     out += ["", f"Self-check: {len(results) - len(bad)} OK, {sum(1 for r in bad if r[0] == 'WARN')} warning(s), "

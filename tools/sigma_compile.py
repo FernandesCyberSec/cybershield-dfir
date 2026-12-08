@@ -14,6 +14,8 @@ The engines evaluate a subset of Sigma; anything outside it is a compile error, 
       - with their own id they become a separate escalation rule (Linux engine): every base event still alerts and
         the correlation adds a higher alert when the count is reached
   * CyberShield metadata in a top-level `cybershield:` block (engine id, score, SLA, MITRE names, ...)
+  * `cybershield.path_exclude` (auditd rules, Linux engine): regexes on the full paths of the event's PATH records;
+    an event whose every file matches is a routine rotation and does not alert (the program is not trusted, the file is)
   * Sigma `falsepositives` are kept, so the consoles and reports show the known benign causes next to each alert
 
 Usage:
@@ -47,10 +49,11 @@ GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName
             "ses": "session",                                          # auditd login session
             "PATH": "path", "profile": "profile"}                      # OpenSnitch program, AppArmor profile
 DISTINCT = {"exe": "exe"}                                     # value_count correlations: distinct auditd executables
-METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown"]
+METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown",
+            "path_exclude"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "note", "skip_during_shutdown", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
+             "sensor", "compliance", "note", "skip_during_shutdown", "path_exclude", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
 
 
 class CompileError(Exception):

@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.16.1] - 2026-12-08
+### Fixed
+- **APT files and the package time window:** a source, key or hook created or changed within 3 minutes of package activity was taken as the package's, so the lab exercise right after an install (and anyone acting then) did not alert. APT files now count as the package's only if a package owns them (`dpkg -S`); otherwise the line says `context=package-script` and `cs-lin-034`/`cs-lin-035` still alert (e.g. an install script adding its own repository). Other categories keep the time window.
+- `cs-lin-019` judges routine rotations by the **files**, not the program: the auditd records of one event (CWD, PATH) are now read together before deciding, and a rule can list `path_exclude` patterns. `dmesg.service` rotating `/var/log/dmesg` at boot (savelog: rm, gzip, mv) no longer alerts; `rm`, `gzip` or `mv` on any other log, or renaming `auth.log` to a dmesg name, still do, and the alert now lists the files.
+- `cs-lin-019`: APT, apt-get, Synaptic and Linux Mint's Update Manager engine (aptkit, only outside a login session) recreating APT's own logs during an update are filtered.
+- The installer no longer reloads unchanged auditd rules (a reload removes and re-adds them, which `cs-lin-021` reports); when it must reload, it notes it in `installer.log`.
+- `--scan` also lists the changes the service recorded in the last 5 minutes, so it no longer says "0 changes" when the service saw the change first.
+- `--top` prints triage states in Portuguese when the language is PT.
+
 ## [4.16.0] - 2026-12-08
 ### Added
 - **Dashboard** (`cybershield --dashboard`, application menu): sensor status lights, quick and full scans and the root self-check through `pkexec`, the most severe detections of a period (aggregated), activities with ATT&CK hypotheses and Navigator export, and the learning card of the selected rule. PT and EN. Refuses to run as root.

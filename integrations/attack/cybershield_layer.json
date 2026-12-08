@@ -696,7 +696,7 @@
       "tactic": "defense-impairment",
       "score": 2,
       "color": "#f9a825",
-      "comment": "Disable or Modify Tools: Clear Linux or Mac System Logs | rules: cs-lin-019 | Linux: samples | labelled samples: 4",
+      "comment": "Disable or Modify Tools: Clear Linux or Mac System Logs | rules: cs-lin-019 | Linux: samples | labelled samples: 6",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [

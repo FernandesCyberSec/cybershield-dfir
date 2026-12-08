@@ -93,7 +93,8 @@ def test_top_aggregates_repeats_in_the_same_second(tmp_path):
     assert "×6" in text and "×4" in text and sum("cs-lin-019" in l for l in lines) == 2
     assert "24 h" in cs.top_report(cfg, 3, 24.0, now=now).splitlines()[0]
     cfg["lang"] = "PT"
-    assert cs.top_report(cfg, 3, 24, now=now).startswith("Top 3 deteções das últimas 24 h")
+    pt = cs.top_report(cfg, 3, 24, now=now)
+    assert pt.startswith("Top 3 deteções das últimas 24 h") and " nova " in pt and " new " not in pt
 
 
 def test_hypotheses_are_per_activity_not_per_day(tmp_path):

@@ -330,10 +330,20 @@ if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_R
         [ -n "$path" ] && echo "-w $path -p r -k cs_honeytoken" >> "$RULES_TMP"
     done < "$HONEY_LIST"
     [ -s "$HONEY_LIST" ] && echo "[OK] $(wc -l < "$HONEY_LIST") decoy credential file(s) watched (list: $HONEY_LIST)."
-    install -o root -g root -m 0640 "$RULES_TMP" /etc/audit/rules.d/cybershield.rules
-    rm -f "$RULES_TMP"
-    AUDIT_WANT="$(grep -c -E '^-[aw] ' /etc/audit/rules.d/cybershield.rules)"
-    AUDIT_OUT="$(augenrules --load 2>&1)" || true
+    AUDIT_WANT="$(grep -c -E '^-[aw] ' "$RULES_TMP")"
+    AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_[a-z]+')" || AUDIT_LOADED=0
+    AUDIT_OUT=""
+    if [ -f /etc/audit/rules.d/cybershield.rules ] && cmp -s "$RULES_TMP" /etc/audit/rules.d/cybershield.rules \
+            && [ "$AUDIT_LOADED" -ge "$AUDIT_WANT" ]; then
+        # Same rules, already loaded: a reload would only remove and re-add them, which cs-lin-021 rightly reports.
+        echo "[OK] auditd rules unchanged and loaded: not reloaded."
+        rm -f "$RULES_TMP"
+    else
+        install -o root -g root -m 0640 "$RULES_TMP" /etc/audit/rules.d/cybershield.rules
+        rm -f "$RULES_TMP"
+        echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) auditd rules reloaded by the installer (expect cs-lin-021 for this reload)" >> /var/log/cybershield/installer.log 2>/dev/null || true
+        AUDIT_OUT="$(augenrules --load 2>&1)" || true
+    fi
     # augenrules can exit non-zero because of another package's rule: what matters is whether ours are loaded.
     AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_[a-z]+')" || AUDIT_LOADED=0
     if [ "$AUDIT_LOADED" -ge "$AUDIT_WANT" ]; then
