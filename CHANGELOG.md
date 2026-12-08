@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.20.0] - 2026-12-08
+### Added
+- **Guided lab exercises**: `cybershield --lab` lists the 18 rules with a lab; `cybershield --lab RULE` (as the normal user) shows the command and its undo, asks for RUN (or `--yes`), runs it, waits up to 120 s for the expected detection in the SIEM export and reports the delay. The undo always runs (also on Ctrl+C or an error). One `LAB` record goes to the vault (start time, result, undo state), and the exercise's queued alerts, including the one raised by the recording's own sudo, are closed as benign with the exercise id. The console's Learn tab shows the command.
+- **Glossary**: `cybershield --glossary [TERM]` with 43 terms (`rules/learn/glossary.json`): definition, where it appears in CyberShield, related provisions. Dashboard windows **Glossary** and **Lab exercises**.
+- `--doctor` **Hardware clock (RTC)** check: warns when the RTC is kept in local time or is more than 60 s away from the system clock.
+
+### Fixed
+- A timestamp token without a TSA name (DigiCert leaves it empty, shown as "unspecified") now names the certificate that signed it ("signed by DigiCert ...").
+- `LAB` records are kept out of the detection lists like other vault records.
+
 ## [4.19.3] - 2026-12-08
 ### Changed
 - DISCLAIMER.md is now the usual short MIT-style notice: provided "as is", without warranty, used at your own risk, no responsibility of the author for any use, misuse, failure, damage or decision; only on systems you own or are authorised to test. The installer, reports, console, README, NOTICE and SECURITY use the same wording. `--disclaimer`, `READ` in the installer and the accepted version's SHA-256 in the vault are kept.

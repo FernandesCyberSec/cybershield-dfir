@@ -290,3 +290,17 @@ def test_disclaimer_is_shown_and_its_version_recorded(tmp_path, monkeypatch):
     assert cs.record_acceptance(cfg, "mint (typed YES)")[0]
     line = open(cfg["vault_log"]).read()
     assert f"DISCLAIMER.md SHA256:{cs.sha256_file(cs.disclaimer_file())}" in line
+
+
+@needs_openssl
+def test_tsa_without_name_shows_its_signer(pki, report, tmp_path):
+    """DigiCert leaves the TSA name empty ('unspecified'); the report then names the certificate that signed."""
+    (tmp_path / "noname.cnf").write_text((pki / "tsa.cnf").read_text().replace("tsa_name = yes", "tsa_name = no"))
+
+    def post(url, query):
+        (tmp_path / "q.tsq").write_bytes(query)
+        _run("ts", "-reply", "-queryfile", str(tmp_path / "q.tsq"), "-config", str(tmp_path / "noname.cnf"), "-section", "tsa1",
+             "-out", str(tmp_path / "r.tsr"))
+        return (tmp_path / "r.tsr").read_bytes()
+    ok, _ = cs.timestamp_report(str(report), {"tsa_url": "http://timestamp.example"}, post=post, record=False)
+    assert ok and cs.tsa_reply_info(str(report) + ".tsr")["tsa"] == "signed by CyberShield Test TSA"

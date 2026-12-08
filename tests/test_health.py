@@ -92,6 +92,7 @@ def test_doctor_all_ok(tmp_path, monkeypatch):
     (tmp_path / "fim-baseline.json").write_text("{}")
     cs.write_heartbeat(cfg, [{}], 1, "yes")
     monkeypatch.setattr(cs, "ntp_status", lambda: "yes")
+    monkeypatch.setattr(cs, "rtc_check", lambda now=None: ("OK", "Hardware clock (RTC)", "kept in UTC, 0 s from the system clock"))
     monkeypatch.setattr(cs, "watch_paths", lambda rules, cfg: [str(tmp_path / "auth.log")])
     monkeypatch.setattr(cs, "shutil_which", lambda n: None)
     monkeypatch.setattr(cs, "check_vault", lambda cfg: (0, "[OK] Vault is empty and ready."))

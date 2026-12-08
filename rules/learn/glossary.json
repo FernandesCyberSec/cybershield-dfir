@@ -1,0 +1,312 @@
+{
+ "_comment": "Teaching glossary: not part of the evidence. ref ids point to rules/references.json.",
+ "terms": [
+  {
+   "term": "Alert",
+   "definition": "A detection that reached the queue threshold and waits for triage.",
+   "in_cybershield": "cybershield --list; triage console; the vault keeps every detection, queued or not.",
+   "refs": []
+  },
+  {
+   "term": "Detection rule",
+   "definition": "A condition on log or system events that describes suspicious behaviour, with a score, ATT&CK technique and known false positives.",
+   "in_cybershield": "rules/sigma/ (Sigma format), compiled to sigma_rules.json; cybershield --explain RULE.",
+   "refs": [
+    "ISO27001-A.8.16"
+   ]
+  },
+  {
+   "term": "Sigma",
+   "definition": "An open, tool-neutral format for writing detection rules that can be converted to many SIEMs.",
+   "in_cybershield": "Every CyberShield rule is written in Sigma; tools/sigma_compile.py builds the engine's rules.",
+   "refs": []
+  },
+  {
+   "term": "False positive",
+   "definition": "A detection fired by legitimate activity. Every rule lists the ones known; ruling them out is part of triage.",
+   "in_cybershield": "Report section F, 'Alternative explanations'.",
+   "refs": [
+    "ISO27042-8.3"
+   ]
+  },
+  {
+   "term": "Triage",
+   "definition": "Deciding quickly whether an alert is real, how urgent it is and what to do first.",
+   "in_cybershield": "Triage console; --ack, --close, --reopen with a verdict and note.",
+   "refs": [
+    "CSF-RS.MA-02"
+   ]
+  },
+  {
+   "term": "Severity / score",
+   "definition": "How urgent a detection is, on the CVSS v3.1 0-10 scale and its bands (low, medium, high, critical). A rule's score is a risk estimate, not a CVSS assessment of a vulnerability.",
+   "in_cybershield": "Score column; queue and auto-open thresholds.",
+   "refs": []
+  },
+  {
+   "term": "MITRE ATT&CK",
+   "definition": "A public knowledge base of adversary tactics (the goal, e.g. Persistence) and techniques (the how, e.g. T1053 Scheduled Task).",
+   "in_cybershield": "Each rule's technique; --actors compares an activity with known groups; matches are hypotheses, not attribution.",
+   "refs": []
+  },
+  {
+   "term": "TTP",
+   "definition": "Tactics, techniques and procedures: how an adversary operates. Harder for an attacker to change than an IP address or a file hash.",
+   "in_cybershield": "ATT&CK mapping of each detection.",
+   "refs": []
+  },
+  {
+   "term": "IoC",
+   "definition": "Indicator of compromise: an observable such as an IP address, domain, hash or account name that points to malicious activity.",
+   "in_cybershield": "Indicators extracted into report section E.",
+   "refs": []
+  },
+  {
+   "term": "Activity",
+   "definition": "Detections on the same machine with no more than 30 minutes between them, treated as one episode.",
+   "in_cybershield": "--actors --activity ACT-...; dashboard activities table.",
+   "refs": []
+  },
+  {
+   "term": "Persistence",
+   "definition": "Anything an intruder sets up to survive a reboot or a logout: cron jobs, services, SSH keys, shell profiles.",
+   "in_cybershield": "Rules cs-lin-013 to cs-lin-015; FIM categories.",
+   "refs": []
+  },
+  {
+   "term": "Privilege escalation",
+   "definition": "Gaining more rights than you were given, typically becoming root.",
+   "in_cybershield": "sudo and su rules (cs-lin-001, cs-lin-011).",
+   "refs": []
+  },
+  {
+   "term": "Log tampering",
+   "definition": "Deleting or editing logs to hide activity (ATT&CK T1070).",
+   "in_cybershield": "cs-lin-019 (auditd key cs_logwipe); the HMAC vault makes its own tampering visible.",
+   "refs": []
+  },
+  {
+   "term": "Honeytoken / decoy",
+   "definition": "A fake credential no legitimate process should read; any access is a strong signal.",
+   "in_cybershield": "~/.aws/credentials decoy, cs-lin-024.",
+   "refs": []
+  },
+  {
+   "term": "auditd",
+   "definition": "The Linux audit daemon: kernel-level records of file access, program execution and system calls, by rule key.",
+   "in_cybershield": "/etc/audit/rules.d/cybershield.rules; ausearch -k cs_...",
+   "refs": [
+    "ISO27001-A.8.15"
+   ]
+  },
+  {
+   "term": "FIM",
+   "definition": "File integrity monitoring: comparing hashes of important files with a baseline to see what changed.",
+   "in_cybershield": "FIM categories (accounts, sudoers, cron, APT, history...).",
+   "refs": [
+    "CSF-DE.CM-09"
+   ]
+  },
+  {
+   "term": "SIEM",
+   "definition": "Security information and event management: a central system that collects and correlates logs from many machines.",
+   "in_cybershield": "SIEM export (JSON lines) and the Wazuh rules in integrations/.",
+   "refs": []
+  },
+  {
+   "term": "IDS",
+   "definition": "Intrusion detection system: inspects network traffic (e.g. Suricata) or host events for attacks.",
+   "in_cybershield": "Suricata alerts read by the engine.",
+   "refs": [
+    "CSF-DE.CM-01"
+   ]
+  },
+  {
+   "term": "Audit vault",
+   "definition": "CyberShield's append-only log, each entry chained to the previous one with an HMAC, so a change or deletion breaks the chain.",
+   "in_cybershield": "sudo cybershield --verify.",
+   "refs": [
+    "ISO27001-A.8.15"
+   ]
+  },
+  {
+   "term": "HMAC",
+   "definition": "A keyed hash: only who holds the key can produce a valid value, so an attacker cannot recompute the chain after editing it.",
+   "in_cybershield": "Vault entries (HMAC-SHA256); the key is root-only.",
+   "refs": []
+  },
+  {
+   "term": "Hash (SHA-256)",
+   "definition": "A fixed-size fingerprint of data; any change to a file changes it. Used to prove that evidence did not change.",
+   "in_cybershield": "Every exhibit, report and rule set.",
+   "refs": [
+    "CSF-RS.AN-07"
+   ]
+  },
+  {
+   "term": "MD5 / SHA-1",
+   "definition": "Older hash functions, broken for collision resistance. Kept only to compare with tools that still use them; never the reference.",
+   "in_cybershield": "--extra-hashes md5,sha1.",
+   "refs": []
+  },
+  {
+   "term": "Live acquisition",
+   "definition": "Collecting evidence from a running system. It changes the system a little, so every command and its impact are recorded.",
+   "in_cybershield": "Report section C, 'Impact of live acquisition'.",
+   "refs": [
+    "ISO27042-7.2"
+   ]
+  },
+  {
+   "term": "Order of volatility",
+   "definition": "Collect what disappears first first: memory and network state, then processes, then disk.",
+   "in_cybershield": "RFC 3227 order of the volatile-state report.",
+   "refs": [
+    "RFC3227-2.1"
+   ]
+  },
+  {
+   "term": "Exhibit",
+   "definition": "An item of evidence with its own identifier (EX-01, EX-02...), so every reference to it is unambiguous.",
+   "in_cybershield": "Report sections D, E, G and ACQUISITION.log.",
+   "refs": [
+    "ISO27037-5.4.3"
+   ]
+  },
+  {
+   "term": "Chain of custody",
+   "definition": "The record of who held the evidence, when, why and how its integrity was checked at each transfer.",
+   "in_cybershield": "Report section H and the custody report.",
+   "refs": [
+    "ISO27037-6.1",
+    "RFC3227-4.1"
+   ]
+  },
+  {
+   "term": "Sealing",
+   "definition": "Recording a report's SHA-256 in the audit vault at export, so a later edit of the report is detectable.",
+   "in_cybershield": "--seal-report, --verify-report.",
+   "refs": [
+    "ISO27001-A.5.28"
+   ]
+  },
+  {
+   "term": "RFC 3161 timestamp",
+   "definition": "A token signed by an independent time-stamping authority proving that data with a given hash existed at that time.",
+   "in_cybershield": "--tsa, --timestamp-report; the .tsr next to a report.",
+   "refs": []
+  },
+  {
+   "term": "CMS signature",
+   "definition": "A digital signature (RFC 5652) that binds a file's exact bytes to a certificate.",
+   "in_cybershield": "--sign-report; the .p7s next to a report.",
+   "refs": []
+  },
+  {
+   "term": "Peer review",
+   "definition": "A second examiner checks the report; the outcome is recorded, never written into the original.",
+   "in_cybershield": "--review-report; section K.",
+   "refs": [
+    "SWGDE-18-Q-002"
+   ]
+  },
+  {
+   "term": "Supplementary report",
+   "definition": "A new report that corrects or adds to an earlier one, naming it and its hash; the original is never edited.",
+   "in_cybershield": "--supplement.",
+   "refs": [
+    "ISO27042-9.2"
+   ]
+  },
+  {
+   "term": "CASE/UCO",
+   "definition": "Open JSON-LD ontologies to exchange digital-forensic data (exhibits, hashes, actions) between tools.",
+   "in_cybershield": "The .case.jsonld next to every report.",
+   "refs": []
+  },
+  {
+   "term": "Repeatability / reproducibility",
+   "definition": "The same examiner (repeatability) or another one (reproducibility) gets the same result with the same method and tools.",
+   "in_cybershield": "Tool version and rule hashes in section C.",
+   "refs": [
+    "ISO27037-5.3.3",
+    "ISO27037-5.3.4"
+   ]
+  },
+  {
+   "term": "Tool validation",
+   "definition": "Showing that a method or tool is suitable and gives correct results before relying on it.",
+   "in_cybershield": "Test suite and the method table in section C.",
+   "refs": [
+    "ISO27041",
+    "SWGDE-18-Q-001"
+   ]
+  },
+  {
+   "term": "TLP",
+   "definition": "Traffic Light Protocol: who may receive a document (CLEAR, GREEN, AMBER, AMBER+STRICT, RED).",
+   "in_cybershield": "TLP marking on every report page.",
+   "refs": []
+  },
+  {
+   "term": "UTC",
+   "definition": "Coordinated Universal Time: one time scale for all evidence, so events from different machines and time zones line up.",
+   "in_cybershield": "All report times; CLOCK_JUMP events.",
+   "refs": []
+  },
+  {
+   "term": "NTP",
+   "definition": "Network Time Protocol: keeps the system clock correct. Without it, every time in the evidence may be wrong.",
+   "in_cybershield": "--doctor Clock (NTP); report section B.",
+   "refs": [
+    "ISO27001-A.8.17"
+   ]
+  },
+  {
+   "term": "RTC",
+   "definition": "The hardware (real-time) clock that keeps time while the machine is off. Kept in UTC on Linux; in local time it jumps at daylight-saving changes.",
+   "in_cybershield": "--doctor Hardware clock (RTC).",
+   "refs": []
+  },
+  {
+   "term": "Incident response",
+   "definition": "The process of preparing for, detecting, analysing, containing, eradicating and recovering from incidents.",
+   "in_cybershield": "Report method; NIST SP 800-61r3.",
+   "refs": [
+    "SP80061"
+   ]
+  },
+  {
+   "term": "Containment",
+   "definition": "Limiting an incident's spread or damage (e.g. blocking an address, isolating a host) while preserving evidence.",
+   "in_cybershield": "Recommended actions in section F (never performed by the report); --block.",
+   "refs": [
+    "CSF-RS.MA-02"
+   ]
+  },
+  {
+   "term": "Significant incident (NIS2)",
+   "definition": "An incident that caused or can cause severe disruption or financial loss, or considerable damage to others; it triggers the 24 h / 72 h / one-month reporting steps for entities in scope.",
+   "in_cybershield": "Notification notes in section F.",
+   "refs": [
+    "NIS2-23-3",
+    "NIS2-23-4-a"
+   ]
+  },
+  {
+   "term": "Personal data breach (GDPR)",
+   "definition": "A security breach leading to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of or access to personal data.",
+   "in_cybershield": "Notification notes in section F (72 h to the authority when there is a risk).",
+   "refs": [
+    "GDPR-4-12",
+    "GDPR-33-1"
+   ]
+  },
+  {
+   "term": "Lab exercise",
+   "definition": "Running a harmless command that a rule is designed to catch, to see the detection end to end; recorded in the vault as an exercise, not an incident.",
+   "in_cybershield": "cybershield --lab RULE.",
+   "refs": []
+  }
+ ]
+}

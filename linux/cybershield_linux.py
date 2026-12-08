@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.19.3"
+__version__ = "4.20.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -941,6 +941,33 @@ HEALTH_INTERVAL_SEC = 300        # NTP state is checked every 5 min
 NTP_GRACE_SEC = 900              # no alert while the machine has been up less than 15 min (NTP still starting)
 CLOCK_JUMP_SEC = 120             # wall clock moving this much against the boot clock is reported
 HEARTBEAT_SEC = 900              # one heartbeat record in the SIEM export every 15 min
+
+
+RTC_EPOCH = "/sys/class/rtc/rtc0/since_epoch"
+RTC_MAX_DRIFT_SEC = 60
+
+
+def rtc_check(runner=None, epoch_path=RTC_EPOCH, now=None):
+    """(status, check, detail) for the hardware clock (RTC). Kept in local time it jumps at every daylight-saving
+    change and on dual boot, and a large drift shows up after every boot until NTP corrects it (CLOCK_JUMP)."""
+    name = "Hardware clock (RTC)"
+    runner = runner or command_output
+    local = runner(["timedatectl", "show", "-p", "LocalRTC", "--value"]).strip().lower()
+    if local == "yes":
+        return ("WARN", name, "kept in local time: times jump at daylight-saving changes and dual boot. "
+                "If Windows is not installed alongside: sudo timedatectl set-local-rtc 0")
+    try:
+        with open(epoch_path, "r", encoding="ascii") as f:
+            rtc = int(f.read().strip())
+    except (OSError, ValueError):
+        return ("OK" if local == "no" else "WARN", name,
+                "kept in UTC" if local == "no" else "state unknown (no timedatectl or no /sys/class/rtc)")
+    drift = rtc - int(now or time.time())
+    if abs(drift) > RTC_MAX_DRIFT_SEC:
+        return ("WARN", name, f"kept in UTC but {abs(drift)} s {'ahead of' if drift > 0 else 'behind'} the system clock: "
+                "every boot starts with the wrong time until NTP corrects it. With NTP synchronised: sudo hwclock --systohc "
+                "(package util-linux-extra on recent Debian/Ubuntu/Mint), or reboot after NTP sync")
+    return ("OK", name, f"kept in UTC, {abs(drift)} s from the system clock")
 
 
 def ntp_status():
@@ -2432,6 +2459,22 @@ def tsa_post(url, query, timeout=20):
         return resp.read()
 
 
+def tsa_signer(tsr_path):
+    """Subject (CN) of the certificate that signed a timestamp token: the one in the token that issued no other.
+    Many TSAs (DigiCert, for one) leave the optional TSA name field empty."""
+    code, token, _ = _openssl(["ts", "-reply", "-in", tsr_path, "-token_out"])
+    if code != 0 or not token:
+        return ""
+    code, out, _ = _openssl(["pkcs7", "-inform", "DER", "-print_certs", "-noout"], data=token)
+    if code != 0:
+        return ""
+    certs = re.findall(r"subject=\s*(.+)\n\s*issuer=\s*(.+)", out.decode("utf-8", "replace"))
+    issuers = {i.strip() for _, i in certs}
+    leaf = next((sub.strip() for sub, _ in certs if sub.strip() not in issuers), certs[0][0].strip() if certs else "")
+    cn = re.search(r"CN\s*=\s*([^,/]+)", leaf)
+    return cn.group(1).strip() if cn else leaf
+
+
 def tsa_reply_info(tsr_path):
     """What a timestamp token says: status, hash algorithm, imprint (hex), time, serial, TSA and policy."""
     code, out, err = _openssl(["ts", "-reply", "-in", tsr_path, "-text"])
@@ -2456,6 +2499,9 @@ def tsa_reply_info(tsr_path):
                 info[key] = s[len(label):].strip()
         if s.startswith("Message data:"):
             collecting = True
+    if info["status"].startswith("Granted") and info["tsa"] in ("", "unspecified"):
+        signer = tsa_signer(tsr_path)
+        info["tsa"] = f"signed by {signer}" if signer else ""
     return info
 
 
@@ -3130,7 +3176,7 @@ def triage_metrics(alerts, states, now=None):
     return per
 
 
-RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED", "CONFIG"}
+RECORD_SEVERITIES = {"TRIAGE", "SEALED", "ACCEPTED", "CONTAINED", "CONFIG", "LAB"}
 
 
 def all_detections_report(cfg, limit=10):
@@ -3248,6 +3294,160 @@ def record_acceptance(cfg, who):
     append_tamper_evident_log(cfg, 0.0, "ACCEPTED", "-", f"Terms accepted by {who} for CyberShield DFIR {__version__}: "
                               f"{LICENSE_TERMS}{stamp}", queue=False)
     return True, f"[OK] Acceptance of the terms recorded in the audit vault ({who}, {__version__})."
+
+
+# --------------------------------------------------------------------------- glossary and lab exercises (teaching)
+
+GLOSSARY_PATHS = ["/etc/cybershield/glossary.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "glossary.json")]
+
+
+def load_glossary(paths=None):
+    """Teaching glossary (rules/learn/glossary.json): term, definition, where it appears in CyberShield, provisions."""
+    for p in paths or GLOSSARY_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f).get("terms", [])
+        except (OSError, ValueError, AttributeError):
+            continue
+    return []
+
+
+def glossary_text(query="", juris="EU", terms=None):
+    """All terms, or those whose name or definition contains `query` (case-insensitive). Not part of the evidence."""
+    terms = load_glossary() if terms is None else terms
+    q = str(query or "").strip().lower()
+    hits = [e for e in terms if not q or q in e["term"].lower() or q in e["definition"].lower()]
+    if not hits:
+        return f"No glossary term matches {query!r}. cybershield --glossary lists them all."
+    out = [f"CYBERSHIELD GLOSSARY ({len(hits)} term{'s' if len(hits) != 1 else ''})", ""]
+    for e in sorted(hits, key=lambda e: e["term"].lower()):
+        out += [e["term"].upper(), "  " + e["definition"], "  In CyberShield: " + e["in_cybershield"]]
+        if e.get("refs"):
+            out.append("  See: " + "; ".join(f"{label} ({title})" for label, title, _, _ in related_provisions(e["refs"], juris)))
+        out.append("")
+    out.append("Teaching notes: not part of the evidence. MIT License | Educational & lab use only (no warranties).")
+    return "\n".join(out)
+
+
+LAB_TIMEOUT_SEC = 120            # wait this long for the detection after the lab command ends
+LAB_RECORD_RE = re.compile(r"^(END)\|(cs-[a-z]{3}-\d{3})\|(LAB-\d{8}-\d{6})\|(\d{9,11})\|([A-Za-z0-9 .,:=()_-]{0,120})$")
+
+
+def lab_cards(cards=None):
+    """{rule_id: (title, lab)} for every rule whose teaching card has a lab."""
+    cards = load_learn() if cards is None else cards
+    titles = {r.get("id"): r.get("title", "") for r in load_sigma_rules("linux")}
+    return {rid: (titles.get(rid, card.get("title", "")), card["lab"]) for rid, card in sorted(cards.items())
+            if isinstance(card, dict) and isinstance(card.get("lab"), dict) and card["lab"].get("cmd")}
+
+
+def lab_list(cards=None):
+    labs = lab_cards(cards)
+    if not labs:
+        return "No lab exercises found (rules/learn/linux.json)."
+    out = ["Lab exercises: each runs a harmless command that the rule is built to catch, waits for the detection,",
+           "undoes what it created and records the exercise in the audit vault. Run as your normal user:",
+           "  cybershield --lab RULE", ""]
+    for rid, (title, lab) in labs.items():
+        out.append(f"  {rid}  {title}{'  (uses sudo)' if 'sudo' in lab['cmd'] else ''}")
+    out += ["", "Teaching exercises on your own system only. MIT License | Educational & lab use only (no warranties)."]
+    return "\n".join(out)
+
+
+def _lab_record_cmd(spec):
+    return ["sudo", sys.executable, os.path.abspath(__file__), "--lab-record", spec]
+
+
+def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, run=subprocess.run, ask=input,
+            detections=None, sleep=time.sleep, now=time.time, out=print):
+    """Guided lab: shows the command, runs it, waits for `expect` to be detected, always runs the cleanup (also on
+    Ctrl+C or an error), records start and end in the vault (through sudo) and closes the exercise's queued alerts as
+    benign. Returns the exit code: 0 detected, 1 not detected, 2 not run."""
+    if os.geteuid() == 0:
+        out("Run the lab as your normal user (it calls sudo where needed): commands with ~ would act on root's home.")
+        return 2
+    labs = lab_cards(cards)
+    if rule not in labs:
+        out(f"No lab for {rule!r}.\n\n" + lab_list(cards))
+        return 2
+    title, lab = labs[rule]
+    expect, cleanup = lab.get("expect", rule), lab.get("cleanup", "")
+    out(f"LAB {rule}: {title}\n\n  Command:  {lab['cmd']}\n  Cleanup:  {cleanup or '(nothing to undo)'}\n"
+        f"  Expected: {expect} within {timeout} s\n\nIt runs on this machine, as you, with sudo where the command says so.")
+    if not assume_yes and ask("Type RUN to start (anything else cancels): ").strip().upper() != "RUN":
+        out("Cancelled; nothing was run.")
+        return 2
+    t0 = int(now())
+    lab_id = time.strftime("LAB-%Y%m%d-%H%M%S", time.gmtime(t0))
+    # One vault record at the end (start time, result, cleanup): a sudo call before the command would itself trigger
+    # the sudo rule and could be mistaken for the exercise's detection.
+    detected_after, cleanup_state, rec = None, "none", None
+    detections = detections or (lambda: recent_detections(cfg, hours=1))
+    try:
+        out(f"\n[{lab_id}] Running the command...")
+        r = run(["bash", "-c", lab["cmd"]], check=False)
+        if getattr(r, "returncode", 1) != 0:
+            out(f"[WARN] The command ended with code {r.returncode}; the rule may still fire.")
+        out(f"Waiting for {expect} (the daemon reads new events every few seconds)...")
+        deadline = now() + timeout
+        while now() < deadline:
+            hit = next((d for d in detections() if d.get("rule_id") == expect and _utc_epoch(d.get("timestamp")) >= t0 - 1), None)
+            if hit:
+                detected_after = max(0, _utc_epoch(hit["timestamp"]) - t0)
+                out(f"[OK] DETECTED: {expect} at {hit['timestamp']} ({detected_after} s after the start), "
+                    f"score {hit.get('cvss', '?')}: {hit.get('title', '')}")
+                break
+            sleep(3)
+        else:
+            out(f"[!!] NOT DETECTED within {timeout} s. Check: cybershield --doctor; cybershield --explain {expect}")
+    except KeyboardInterrupt:
+        out("\nInterrupted: undoing the exercise...")
+    finally:
+        if cleanup:
+            c = run(["bash", "-c", cleanup], check=False)
+            cleanup_state = "OK" if getattr(c, "returncode", 1) == 0 else "FAILED"
+            out(f"Cleanup: {cleanup_state}" + ("" if cleanup_state == "OK" else f" — undo it by hand: {cleanup}"))
+            sleep(6)                                     # let the daemon see the cleanup, so its alerts are closed too
+        result = f"detected after {detected_after} s" if detected_after is not None else "not detected"
+        out("Recording the exercise in the audit vault (sudo)...")
+        rec = run(_lab_record_cmd(f"END|{rule}|{lab_id}|{t0}|result={result} cleanup={cleanup_state}"), check=False)
+    if getattr(rec, "returncode", 1) == 0:
+        out(f"\nRecorded in the vault as exercise {lab_id}; its queued alerts are closed as benign (lab exercise).")
+    else:
+        out(f"\n[WARN] Exercise {lab_id} not recorded (sudo refused): close its alerts by hand with --close N --verdict benign.")
+    out("Teaching exercise, not an incident. See: cybershield --explain " + expect)
+    return 0 if detected_after is not None else 1
+
+
+def _utc_epoch(ts):
+    try:
+        return int(datetime.strptime(str(ts), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return 0
+
+
+def lab_record(cfg, spec, settle=5, sleep=time.sleep):
+    """Root, called by run_lab through sudo: records the start or end of an exercise in the vault; at the end, closes
+    the alerts of the expected rule queued since the start as benign, with the exercise id in the note."""
+    if os.geteuid() != 0:
+        return False, "Recording a lab exercise needs root."
+    m = LAB_RECORD_RE.match(str(spec))
+    if not m:
+        return False, "Invalid lab record."
+    rule, lab_id, t0, detail = m.group(2), m.group(3), int(m.group(4)), m.group(5)
+    started = iso_utc(datetime.fromtimestamp(t0, timezone.utc))
+    append_tamper_evident_log(cfg, 0.0, "LAB", "-", f"Lab exercise {lab_id} (started {started}) {rule}"
+                              + (f" {detail}" if detail else "") + f" by {sanitize_field(_acting_user(), 40)}", queue=False)
+    sleep(settle)                                        # the sudo running this record is detected a moment later
+    closed = 0
+    states = alert_states(cfg)
+    for a in all_alerts(cfg):
+        ours = a.get("id") == rule or any("--lab-record" in str(v) for v in a.values())   # also the sudo of this record
+        if (ours and _utc_epoch(a.get("timestamp")) >= t0 - 1
+                and states.get(a.get("entry_digest"), {"state": "new"})["state"] != "closed"):
+            ok, _ = triage_alert(cfg, a["entry_digest"], "close", "benign", f"lab exercise {lab_id}")
+            closed += ok
+    return True, f"Lab {lab_id} recorded" + (f"; {closed} alert(s) closed as benign." if closed else ".")
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -3915,6 +4115,7 @@ def doctor(cfg, runner=command_output, now=None):
     ntp = ntp_status()
     add({"yes": "OK", "no": "FAIL"}.get(ntp, "WARN"), "Clock (NTP)",
         {"yes": "synchronised", "no": "NOT synchronised: evidence times may be wrong (timedatectl status)"}.get(ntp, "timedatectl not available"))
+    add(*rtc_check(now=now))
 
     try:
         where = vault_paths(cfg)["dir"]
@@ -4146,7 +4347,8 @@ DASH_TEXT = {
            "notq": "This detection is below the queue threshold, so it has no triage record; showing its teaching card.",
            "none": "No detections in this period.", "updated": "Updated {t}",
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
-           "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports"},
+           "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports", "glossary": "Glossary",
+           "labs": "Lab exercises"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -4409,6 +4611,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
                button(actions, t["quick"], lambda: run_privileged("quick"), True),
                button(actions, t["reports"], lambda: result_window(t["reports"], reports_overview(cfg) + "\n\n" + "-" * 78
                                                                      + "\n\n" + report_guide_text(jurisdiction(cfg)))),
+               button(actions, t["glossary"], lambda: result_window(t["glossary"], glossary_text("", jurisdiction(cfg)))),
+               button(actions, t["labs"], lambda: result_window(t["labs"], lab_list())),
                button(actions, t["refresh"], lambda: (draw_lights(), refresh()))]
     for b in buttons:
         b.pack(side="right", padx=(6, 0))
@@ -4572,7 +4776,9 @@ def launch_triage_gui(alert_data, cfg=None):
         if lcard.get("lab"):
             lab = lcard["lab"]
             code_step(tabs[3], t["l_lab"] + "  (" + t["l_expect"].format(rid=lab["expect"]) + ")",
-                      lab["cmd"] + (f"\n# {t['l_undo']}\n{lab['cleanup']}" if lab.get("cleanup") else ""))
+                      lab["cmd"] + (f"\n# {t['l_undo']}\n{lab['cleanup']}" if lab.get("cleanup") else "")
+                      + f"\n# Guided (waits for the detection, always undoes, records it as an exercise):"
+                      f"\ncybershield --lab {alert_data.get('id', '')}")
         rule_refs = alert_data.get("refs") or next((r.get("refs") for r in load_sigma_rules("linux")
                                                     if r.get("id") == alert_data.get("id")), [])
         provisions = related_provisions(rule_refs, jurisdiction(cfg))
@@ -4782,6 +4988,9 @@ def main(argv=None):
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
+    g.add_argument("--glossary", nargs="?", const="", metavar="TERM", help="teaching glossary (all terms, or those matching TERM)")
+    g.add_argument("--lab", nargs="?", const="", metavar="RULE", help="guided lab exercise for a rule (no RULE: list them); run as your user")
+    g.add_argument("--lab-record", metavar="SPEC", help=argparse.SUPPRESS)  # used by --lab through sudo
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
@@ -4790,6 +4999,7 @@ def main(argv=None):
     ap.add_argument("--cert", metavar="PEM", help="with --sign-report: the examiner's certificate")
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
+    ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
     ap.add_argument("--reason", default="", help="with --supplement: why the supplementary report is issued")
     ap.add_argument("--activity", metavar="ACT-ID", help="with --actors: only this activity (ids are shown by --actors)")
     ap.add_argument("--layer", metavar="FILE", help="with --actors: also write the activity's ATT&CK Navigator layer (JSON)")
@@ -4896,6 +5106,15 @@ def main(argv=None):
     if a.disclaimer:
         print(disclaimer_text())
         return 0
+    if a.glossary is not None:
+        print(glossary_text(a.glossary, jurisdiction(cfg)))
+        return 0
+    if a.lab is not None:
+        return run_lab(a.lab, cfg, a.yes) if a.lab else (print(lab_list()) or 0)
+    if a.lab_record:
+        ok, msg = lab_record(cfg, a.lab_record)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.report_guide:
         print(report_guide_text())
         return 0
