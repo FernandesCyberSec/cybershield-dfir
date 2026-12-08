@@ -23,7 +23,7 @@ detection:
     condition: selection_fim and selection_cat and selection_event
 falsepositives:
     - The user clearing their own history on purpose
-    - HISTSIZE trimming the file
+    - "The shell trimming its history to HISTFILESIZE lines: since v4.16.2 recorded as TRIMMED (only the oldest lines removed, compared by per-line hashes) and not alerted"
 level: high
 cybershield:
     id: cs-lin-020

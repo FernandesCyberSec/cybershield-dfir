@@ -766,7 +766,7 @@
     "note": "Look at what else happened in that session (auth.log, last, process list) around that time.",
     "falsepositives": [
       "The user clearing their own history on purpose",
-      "HISTSIZE trimming the file"
+      "The shell trimming its history to HISTFILESIZE lines: since v4.16.2 recorded as TRIMMED (only the oldest lines removed, compared by per-line hashes) and not alerted"
     ],
     "sigma_id": "82b15f64-efe8-4339-9eef-c715ed23686d",
     "tags": [

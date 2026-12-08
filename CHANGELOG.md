@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.16.2] - 2026-12-08
+### Fixed
+- `cs-lin-019` path judgement, from the real boot of the author's machine: a relative file name is completed with the folder of the operation (auditd's PARENT item), not the process's working folder (`gzip` removing `dmesg.0`), and files that were not there (`nametype=UNKNOWN`, a failed `rm` of an old rotation) count as files of the event.
+- `cs-lin-020` no longer fires when the shell trims its own history at `HISTFILESIZE`: the baseline keeps a 12-character hash of each history line (never the commands), and a shrink that only removed the oldest lines (and maybe appended new ones) is recorded as `TRIMMED`. Emptying the file, or removing lines from the middle or the end, still alerts.
+
 ## [4.16.1] - 2026-12-08
 ### Fixed
 - **APT files and the package time window:** a source, key or hook created or changed within 3 minutes of package activity was taken as the package's, so the lab exercise right after an install (and anyone acting then) did not alert. APT files now count as the package's only if a package owns them (`dpkg -S`); otherwise the line says `context=package-script` and `cs-lin-034`/`cs-lin-035` still alert (e.g. an install script adding its own repository). Other categories keep the time window.

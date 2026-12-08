@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.16.1"
+__version__ = "4.16.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -705,7 +705,8 @@ def fim_snapshot(targets=FIM_TARGETS, previous=None, attrs=ATTR_TARGETS):
                                       "owner": st.st_uid, "link": link}
                     elif os.path.isfile(path):
                         old = previous.get(path) or {}
-                        if old.get("size") == st.st_size and old.get("mtime") == st.st_mtime_ns and old.get("sha256"):
+                        same = old.get("size") == st.st_size and old.get("mtime") == st.st_mtime_ns and old.get("sha256")
+                        if same:
                             digest = old["sha256"]
                         elif category == "downloads" and st.st_size > DOWNLOAD_HASH_MAX:
                             digest = f"large:{st.st_size}:{st.st_mtime_ns}"
@@ -713,11 +714,43 @@ def fim_snapshot(targets=FIM_TARGETS, previous=None, attrs=ATTR_TARGETS):
                             digest = sha256_file(path)
                         snap[path] = {"category": category, "sha256": digest, "size": st.st_size, "owner": st.st_uid,
                                       "link": "", "mtime": st.st_mtime_ns, "mode": stat.S_IMODE(st.st_mode)}
+                        if category == "history":
+                            snap[path]["lines"] = old["lines"] if same and "lines" in old else history_fingerprint(path)
                 except OSError:
                     continue
     if attrs:
         snap.update(attr_snapshot(attrs))
     return snap
+
+
+HISTORY_MAX = 4 * 2**20       # larger histories are not fingerprinted (every shrink then alerts, as before v4.16.2)
+
+
+def history_fingerprint(path, max_bytes=HISTORY_MAX):
+    """Short hashes of each line of a shell history (never the commands themselves), to tell the shell trimming its
+    own history from someone removing lines. None if unreadable or too large."""
+    try:
+        if os.path.getsize(path) > max_bytes:
+            return None
+        with open(path, "rb") as f:
+            return [hashlib.sha256(l).hexdigest()[:12] for l in f.read().splitlines()]
+    except OSError:
+        return None
+
+
+def history_trimmed(old_lines, new_lines):
+    """True if the new history is the old one with lines removed only from the start (bash/zsh keep the last
+    HISTFILESIZE/SAVEHIST lines) and possibly new lines appended at the end. Removing lines from the middle or the end,
+    or emptying the file, is not a trim."""
+    if not old_lines or not new_lines:
+        return False
+    first = new_lines[0]
+    for k in range(1, len(old_lines)):
+        if old_lines[k] == first:
+            kept = old_lines[k:]
+            if new_lines[:len(kept)] == kept:
+                return True
+    return False
 
 
 def ai_indicators(path, max_bytes=AI_SCAN_MAX):
@@ -809,9 +842,11 @@ def fim_diff(old, new, package_context=False, owned=None):
             event = "CREATED"
         elif a["sha256"] != b["sha256"]:
             event = "TRUNCATED" if cat == "history" and b["size"] < a["size"] else "MODIFIED"
+            if event == "TRUNCATED" and history_trimmed(a.get("lines"), b.get("lines")):
+                event = "TRIMMED"                          # the shell keeping its last N lines: recorded, not an alert
         else:
             continue
-        if cat == "history" and event not in ("TRUNCATED", "DELETED"):
+        if cat == "history" and event not in ("TRUNCATED", "TRIMMED", "DELETED"):
             continue
         sizes = f"{a['size'] if a else '-'}->{b['size'] if b else '-'}"
         hashes = f"{a['sha256'][:12] if a else '-'}->{b['sha256'][:12] if b else '-'}"
@@ -1021,7 +1056,11 @@ class AuditEventAssembler:
             ev["cwd"] = _audit_value(m.group(1)) if m else ""
         elif line.startswith("type=PATH"):
             fields = dict((k, v) for k, v in AUDIT_FIELD_RE.findall(line))
-            if fields.get("nametype", "NORMAL") in ("NORMAL", "DELETE", "CREATE") and "name" in fields:
+            kind = fields.get("nametype", "NORMAL")
+            if kind == "PARENT" and "name" in fields:
+                ev.setdefault("parents", []).append(_audit_value(fields["name"]))
+            elif kind in ("NORMAL", "DELETE", "CREATE", "UNKNOWN") and "name" in fields:
+                # UNKNOWN: the file was not there (a failed rm of an old rotation); its name still says what was aimed at
                 ev["names"].append(_audit_value(fields["name"]))
         elif line.startswith(("type=PROCTITLE", "type=EOE")):
             return self._decide(s)
@@ -1040,7 +1079,11 @@ class AuditEventAssembler:
         ev = self.pending.pop(s, None)
         if not ev:
             return []
-        paths = [os.path.normpath(n if n.startswith("/") else os.path.join(ev["cwd"] or "/", n)) for n in ev["names"]]
+        # A relative name is relative to the folder of the operation (unlinkat/renameat with a directory handle), which
+        # auditd records as the PARENT item, not to the process's working folder; the latter only when no parent is known.
+        parents = [p for p in ev.get("parents", []) if p.startswith("/")]
+        base = parents[0] if len(set(map(os.path.normpath, parents))) == 1 else (ev["cwd"] or "/")
+        paths = [os.path.normpath(n if n.startswith("/") else os.path.join(base, n)) for n in ev["names"]]
         out = []
         for al in ev["alerts"]:
             pats = [_compiled(p) for p in al.get("path_exclude") or []]
