@@ -108,7 +108,7 @@ Windows: install the agent from the official MSI, append `agent-localfile-window
 python3 ~/cybershield-dfir/integrations/wazuh/logtest.py --compose-dir ~/wazuh-docker/single-node
 ```
 
-Each of the 38 test events is passed through `wazuh-logtest`; every line should say `PASS` and the last line `38/38 passed`. A `FAIL` with `got None` usually means the rules file was not loaded (step 2).
+Each of the 45 test events is passed through `wazuh-logtest`; every line should say `PASS` and the last line `45/45 passed`. A `FAIL` with `got None` usually means the rules file was not loaded (step 2).
 
 ## 5. See it end to end
 

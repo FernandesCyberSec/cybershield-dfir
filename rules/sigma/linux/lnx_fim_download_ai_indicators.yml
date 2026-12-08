@@ -1,0 +1,37 @@
+title: Downloaded File Embeds AI API Keys or Calls AI APIs
+id: 8f0b2d61-5e9c-4a37-a1d4-2c6e8b3f9a05
+status: experimental
+description: "A new file in a Downloads folder contains an API key of an AI provider, or is an executable or script that calls an AI model API. LLM-enabled malware carries its key and prompts inside, which gives it away before it runs."
+references:
+    - https://attack.mitre.org/techniques/T1105/
+    - https://www.sentinelone.com/labs/labscon25-replay-llm-enabled-malware-in-the-wild/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.command-and-control
+    - attack.t1105
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: AI_INDICATORS'
+    selection_verdict:
+        - 'verdict=key'
+        - 'verdict=exec-endpoint'
+    condition: selection_fim and selection_verdict
+falsepositives:
+    - Your own scripts or example code from an AI SDK
+    - A configuration file with your own key (keys belong in a password manager, not in Downloads)
+level: medium
+cybershield:
+    id: cs-lin-033
+    cvss: 5.6
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:L/A:N
+    tactic: TA0011 Command and Control
+    mitre: T1105 Ingress Tool Transfer
+    cwe: CWE-798 (Use of Hard-coded Credentials)
+    sensor: CyberShield file integrity monitor (Downloads, content scan)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.7 (Protection against malware)
+    note: "The alert names the provider and whether the file is executable, never the key. Do not run the file; make a forensic report and check its hash on VirusTotal."

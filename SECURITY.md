@@ -12,6 +12,9 @@
 ## Command-line Recording (v4.13)
 When auditd is installed, CyberShield asks it to record the command line of every program started by a logged-in user (rules `cs-lin-025`/`026`). The records stay in `/var/log/audit` (root only) and are rotated by auditd; remove `/etc/audit/rules.d/cybershield.rules` and run `sudo augenrules --load` to stop it.
 
+## Downloads Scanning (v4.14)
+Files up to 20 MB that appear in `~/Downloads` are read locally to look for AI API keys and endpoints. Nothing is sent anywhere; the log records only the provider name and whether the file is executable, never the key.
+
 ## Verifying a Release
 From v4.12.0 every release installer is built by the release workflow and signed through Sigstore: `gh attestation verify cybershield-dfir-linux-<version>.run -R FernandesCyberSec/cybershield-dfir`. Its CycloneDX SBOM (`.cdx.json`) lists every bundled file with its SHA-256. A file that fails verification must not be installed.
 

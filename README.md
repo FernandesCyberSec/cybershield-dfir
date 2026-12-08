@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.13 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR v4.14 — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.13.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.13.1.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.13.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.13.1.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.14.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.14.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.14.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.14.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.13.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.14.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -116,6 +116,7 @@ sudo cybershield --verify-report REPORT.pdf # was the report changed after it wa
 cybershield --coverage           # MITRE ATT&CK coverage and how each detection was validated
 sudo cybershield --doctor        # self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk
 sudo cybershield --set-auto-open 9   # the console opens by itself only for scores >= 9 (critical); 'off' to disable
+sudo cybershield --opensnitch-logging  # let OpenSnitch log connection events for cs-lin-027/028
 cybershield --notify             # desktop notifications (autostarted at login)
 ```
 After installing, log out and back in (or reboot) so the `cybershield` group and notifications take effect.
@@ -170,6 +171,13 @@ tests/samples/*.jsonl (labelled real log lines) ───┘  every sample must 
 | `cs-lin-024` Decoy Credential File Read (Honeytoken) (auditd, decoy) | high | 8.4 | T1552.001 | 1 | — |
 | `cs-lin-025` Rapid Automated Discovery in One Session (auditd, correlation) | medium | 5.5 | T1082 | 1 | — |
 | `cs-lin-026` AI Coding Agent Run With Its Confirmations Disabled (auditd) | medium | 6.6 | T1699 | 1 | — |
+| `cs-lin-027` AI API Contacted by an Unexpected Program (OpenSnitch) (OpenSnitch) | medium | 5.4 | T1102 | 2 | — |
+| `cs-lin-028` Program Repeatedly Blocked Calling Out (OpenSnitch) (OpenSnitch, correlation) | medium | 4.3 | T1071.001 | 1 | — |
+| `cs-lin-029` AppArmor Denied an Action (auditd/AppArmor) | low | 3.3 | — (no technique) | 1 | — |
+| `cs-lin-030` Sandboxed Program Killed for a Forbidden System Call (seccomp) (auditd/seccomp) | high | 7.5 | T1611 | 1 | — |
+| `cs-lin-031` Immutable or Append-Only Attribute Removed (FIM, attributes) | high | 7.9 | T1222.002 | 1 | — |
+| `cs-lin-032` Immutable or Append-Only Attribute Set Where Malware Hides (FIM, attributes) | medium | 5.5 | T1222.002 | 1 | — |
+| `cs-lin-033` Downloaded File Embeds AI API Keys or Calls AI APIs (FIM, Downloads) | medium | 5.6 | T1105 | 2 | — |
 | `cs-win-1102` Security Audit Log Cleared | high | 8.5 | T1685.005 | 1 | — |
 | `cs-win-4625` Windows Logon Brute Force From One Source (correlation) | medium | 6.5 | T1110.001 | 2 | — |
 | `cs-win-4672` Special Privileges Assigned to a Human Logon | high | 7.2 | T1078 | 1 | — |
@@ -213,6 +221,25 @@ AI agents now run whole intrusions at machine speed, malware asks language model
 All three rules were checked on **real auditd 3.1.2 records from a 6.x kernel** (`tests/samples/auditd_real_v4.13.log`).
 
 **Privacy:** to see programs started in login sessions, auditd records the command line of every program run by a logged-in user (`key=cs_exec`). It stays on the machine, in `/var/log/audit` (root only), rotated by auditd. The installer stops the service while it reloads the rules and checks the decoys, so a reinstall does not raise alerts against itself.
+
+---
+
+## 🧱 Working with a layered Linux desktop (v4.14)
+
+CyberShield does not replace the firewall, the sandbox or the IDS: it reads what they record, scores it (CVSS v3.1, MITRE ATT&CK) and keeps the evidence.
+
+```text
+ UFW (in) · OpenSnitch (out) ──────► connection events (syslog) ─┐
+ Suricata ─────────────────────────► fast.log ───────────────────┤
+ Firejail (seccomp) · AppArmor ────► auditd ─────────────────────┤──► CyberShield DFIR ──► vault (HMAC chain) · reports
+ chattr +i on /root /home /boot ───► file attributes (FIM) ──────┤        │
+ ~/Downloads ──────────────────────► FIM + AI-indicator scan ────┘        └──► cybershield-siem.jsonl ──► Wazuh agent
+```
+
+* **OpenSnitch** knows which program opened each outbound connection, which an IDS cannot see. With its connection events in syslog (`sudo cybershield --opensnitch-logging`, asked by the installer; the original configuration is kept as `default-config.json.antes-cybershield`), `cs-lin-027` flags a program other than a browser or editor calling an **AI model API** (LLM-enabled malware asks the model for its next command), and `cs-lin-028` a program blocked ten times in a minute.
+* **AppArmor and Firejail** already report to auditd: `cs-lin-029` records policy denials (once per profile every 10 minutes) and `cs-lin-030` raises a sandboxed program killed for a forbidden system call (a sandbox escape attempt).
+* **Immutable attributes:** if you protect folders with `chattr +i`, `cs-lin-031` alerts when the attribute is **removed** (except during package updates, e.g. an apt hook for `/boot`), and `cs-lin-032` when it **appears** where malware protects itself (`/tmp`, `/dev/shm`, cron, SSH keys, account files).
+* **Downloads:** every new file in `~/Downloads` is recorded; files up to 20 MB are scanned **locally** for AI API keys (Anthropic, OpenAI, Hugging Face, Google, Groq) and AI API endpoints. `cs-lin-033` fires on a key, or on an executable or script that calls an AI API. Only the provider name is logged, never the key. Files over 200 MB are tracked by size and time, not hashed.
 
 ---
 

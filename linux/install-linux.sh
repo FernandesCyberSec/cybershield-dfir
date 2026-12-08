@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.13 — Linux installer
+# CyberShield DFIR v4.14 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -69,7 +69,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.13 — Installer (Linux)"
+echo "  CyberShield DFIR v4.14 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -224,6 +224,17 @@ EOF_DESKTOP
     command -v notify-send >/dev/null || echo "[WARN] notify-send not found: sudo apt install libnotify-bin"
 fi
 
+# OpenSnitch (if installed): its connection events feed cs-lin-027/028. Only with consent; the original is kept.
+if [ -f /etc/opensnitchd/default-config.json ]; then
+    OSN_STATE="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import cybershield_linux as c; print(c.opensnitch_logging())' "$LIB_DIR" 2>/dev/null)" || OSN_STATE=""
+    if [ "$OSN_STATE" = "off" ]; then
+        OSN="y"; [ "$ASSUME_YES" -eq 1 ] || read -r -p "Let OpenSnitch log its connection events to syslog for CyberShield? [Y/n]: " OSN
+        if [[ "${OSN,,}" != "n" ]]; then
+            python3 "$LIB_DIR/cybershield_linux.py" --opensnitch-logging || echo "[WARN] Could not change the OpenSnitch configuration."
+        fi
+    fi
+fi
+
 # --- service: detection only, no GUI; sandboxed --------------------------------
 RW_PATHS="$VAULT_DIR /var/log/cybershield"
 CAPS="CAP_DAC_READ_SEARCH"
@@ -320,7 +331,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.13 detection daemon (educational)
+Description=CyberShield DFIR v4.14 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -363,7 +374,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.13 installed.
+[OK] CyberShield DFIR v4.14 installed.
   sudo cybershield --verify     verify the audit vault
   cybershield --list            list recent alerts      (members of '$GROUP')
   cybershield --triage          open the triage console (as your normal user)

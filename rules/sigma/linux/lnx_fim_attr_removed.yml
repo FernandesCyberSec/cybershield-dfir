@@ -1,0 +1,36 @@
+title: Immutable or Append-Only Attribute Removed
+id: 0e6d3b98-4f2a-41c7-9a85-c7d1e0b4f263
+status: experimental
+description: "The immutable (i) or append-only (a) attribute was removed from a system folder or sensitive file that had it. Whoever wants to drop files into a protected /root, /boot or /home, or to edit a locked file, has to remove it first."
+references:
+    - https://attack.mitre.org/techniques/T1222/002/
+    - https://man7.org/linux/man-pages/man1/chattr.1.html
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.defense-impairment
+    - attack.t1222.002
+logsource:
+    product: linux
+    service: cybershield_fim
+detection:
+    selection_fim:
+        - 'cybershield-fim: ATTR_REMOVED'
+    filter_package:
+        - 'context=package-manager'
+    condition: selection_fim and not filter_package
+falsepositives:
+    - The administrator removing the attribute on purpose
+    - Package updates (filtered, e.g. the /boot hook during a kernel update)
+level: high
+cybershield:
+    id: cs-lin-031
+    cvss: 7.9
+    sla: 1 h (High)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:C/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: "T1222.002 File and Directory Permissions Modification: Linux and Mac Permissions"
+    cwe: CWE-732 (Incorrect Permission Assignment for Critical Resource)
+    sensor: CyberShield file integrity monitor (file attributes)
+    compliance: ISO/IEC 27001 A.8.9 (Configuration management) | NIS2 Art. 21
+    note: "Check who did it: sudo ausearch -x chattr -i --start today. Put it back with sudo chattr +i PATH if it was not you."

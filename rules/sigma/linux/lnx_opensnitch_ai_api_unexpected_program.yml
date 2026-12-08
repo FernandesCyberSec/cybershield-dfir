@@ -1,0 +1,55 @@
+title: AI API Contacted by an Unexpected Program (OpenSnitch)
+id: 4e8a1c27-9b3f-4d60-a2e5-7f1b0c9d3e84
+status: experimental
+description: "A program other than a web browser or code editor connected to the API of an AI model provider. Malware that asks a language model for its next command (LameHug/PROMPTSTEAL, PromptLock) does exactly this, as do legitimate AI tools: check which program it was."
+references:
+    - https://attack.mitre.org/techniques/T1102/
+    - https://github.com/evilsocket/opensnitch/wiki/SIEM-integration
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.command-and-control
+    - attack.t1102
+logsource:
+    product: linux
+    service: opensnitch
+detection:
+    selection_event:
+        - 'CONNECTION - ['
+    selection_host:
+        - 'DSTHOST="api.openai.com"'
+        - 'DSTHOST="api.anthropic.com"'
+        - 'DSTHOST="generativelanguage.googleapis.com"'
+        - 'DSTHOST="api-inference.huggingface.co"'
+        - 'DSTHOST="router.huggingface.co"'
+        - 'DSTHOST="api.mistral.ai"'
+        - 'DSTHOST="api.groq.com"'
+        - 'DSTHOST="api.deepseek.com"'
+        - 'DSTHOST="openrouter.ai"'
+        - 'DSTHOST="api.together.xyz"'
+        - 'DSTHOST="api.cohere.com"'
+        - 'DSTHOST="api.x.ai"'
+    filter_browser:
+        - 'PATH="/usr/lib/firefox/firefox-bin"'
+        - 'PATH="/usr/lib/firefox-esr/firefox-esr"'
+        - 'PATH="/opt/google/chrome/chrome"'
+        - 'PATH="/usr/lib/chromium/chromium"'
+        - 'PATH="/opt/brave.com/brave/brave"'
+        - 'PATH="/usr/share/code/code"'
+    condition: selection_event and selection_host and not filter_browser
+falsepositives:
+    - AI tools you use on purpose (Claude Code, aider, an IDE plugin): add their PATH to the filter
+level: medium
+cybershield:
+    id: cs-lin-027
+    cvss: 5.4
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N
+    tactic: TA0011 Command and Control
+    mitre: T1102 Web Service
+    cwe: CWE-912 (Hidden Functionality)
+    sensor: OpenSnitch connection events (syslog, rfc5424)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    group_by: path
+    suppress_sec: 600
+    note: "PATH, CMDLINE and PROCTREE in the event say which program connected and who started it. An unknown program in /tmp, ~/Downloads or ~/.cache calling an AI API is the pattern of LLM-enabled malware."

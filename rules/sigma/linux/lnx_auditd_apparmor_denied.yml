@@ -1,0 +1,33 @@
+title: AppArmor Denied an Action
+id: 9a4e7c21-6d3b-4f08-8e15-3b2f0a7c9d46
+status: experimental
+description: "An AppArmor profile blocked a program from doing something outside its policy. Recorded for context (one alert per profile every 10 minutes); repeated denials of the same program trying files or capabilities it should not need deserve a look."
+references:
+    - https://gitlab.com/apparmor/apparmor/-/wikis/AppArmor_Failures
+author: Joao Fernandes
+date: 2026-12-08
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=AVC'
+    selection_denied:
+        - 'apparmor="DENIED"'
+    condition: selection_type and selection_denied
+falsepositives:
+    - Profiles that are a little too strict after an application update
+level: low
+cybershield:
+    id: cs-lin-029
+    cvss: 3.3
+    sla: 7 days (Low)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:N
+    tactic: '-'
+    mitre: '-'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: auditd (AppArmor AVC records)
+    compliance: ISO/IEC 27001 A.8.16 (Monitoring activities)
+    group_by: profile
+    suppress_sec: 600
+    note: "operation=, name= and requested_mask= say what was refused. See them all with: sudo ausearch -m AVC -i --start today"

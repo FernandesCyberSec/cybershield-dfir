@@ -103,6 +103,25 @@
       ]
     },
     {
+      "techniqueID": "T1071.001",
+      "tactic": "command-and-control",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Application Layer Protocol: Web Protocols | rules: cs-lin-028 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-028"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1078",
       "tactic": "privilege-escalation",
       "score": 2,
@@ -293,6 +312,44 @@
       ]
     },
     {
+      "techniqueID": "T1102",
+      "tactic": "command-and-control",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Web Service | rules: cs-lin-027 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-027"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1105",
+      "tactic": "command-and-control",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Ingress Tool Transfer | rules: cs-lin-033 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-033"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1110.001",
       "tactic": "credential-access",
       "score": 3,
@@ -365,6 +422,25 @@
         {
           "name": "rules",
           "value": "cs-lin-004"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1222.002",
+      "tactic": "defense-impairment",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "File and Directory Permissions Modification: Linux and Mac Permissions | rules: cs-lin-031, cs-lin-032 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-031, cs-lin-032"
         }
       ]
     },
@@ -502,6 +578,25 @@
       ]
     },
     {
+      "techniqueID": "T1611",
+      "tactic": "privilege-escalation",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Escape to Host | rules: cs-lin-030 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-030"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1685.004",
       "tactic": "defense-impairment",
       "score": 2,
@@ -602,6 +697,12 @@
       "showSubtechniques": true
     },
     {
+      "techniqueID": "T1071",
+      "tactic": "command-and-control",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
       "techniqueID": "T1078",
       "tactic": "persistence",
       "enabled": true,
@@ -622,6 +723,12 @@
     {
       "techniqueID": "T1136",
       "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1222",
+      "tactic": "defense-impairment",
       "enabled": true,
       "showSubtechniques": true
     },

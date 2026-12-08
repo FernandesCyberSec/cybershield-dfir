@@ -4,6 +4,22 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.14.0] - 2026-12-08
+### Added (integration with a layered desktop, built from the author's real logs)
+- **OpenSnitch**: connection events read from syslog (rfc5424; `--opensnitch-logging` adds the logger, the installer asks, the original configuration is kept). `cs-lin-027` AI model API contacted by a program other than a browser or editor (T1102, once per program every 10 min); `cs-lin-028` program blocked 10 times in a minute (T1071.001, correlation grouped by program). Checked on real OpenSnitch 1.7.2 events.
+- **AppArmor / Firejail via auditd**: `cs-lin-029` AppArmor denial (context, once per profile every 10 min); `cs-lin-030` sandboxed program killed by seccomp (T1611 Escape to Host).
+- **File attributes**: the integrity monitor reads the immutable and append-only flags (ioctl, no extra tools) of top-level folders, temporary folders, cron, account files and SSH keys. `cs-lin-031` attribute removed (T1222.002, not during package updates), `cs-lin-032` attribute set where malware hides.
+- **Downloads**: new files recorded; files up to 20 MB scanned locally for AI API keys and endpoints; `cs-lin-033` (T1105) on a key or on an executable that calls an AI API. The key itself is never logged.
+- `--doctor` reports whether OpenSnitch logs its connections.
+- Correlation and suppression can be grouped by program (`PATH`), AppArmor profile or executable.
+
+### Changed
+- The integrity monitor reuses the hash of files whose size and modification time did not change (cheaper scans), and does not hash downloads over 200 MB.
+
+### Not in this version
+- AIDE scheduling (its daily check had not run since 3 December on the author's machine because the PC is off at 03:00): see the README; reading its report is planned with the artefact collection.
+- Unicode clean-up of attacker-controlled text and pre-approved automatic containment move to v4.15.
+
 ## [4.13.1] - 2026-12-08
 ### Fixed
 - **The installer stopped on the author's machine and left the service stopped.** `/root/.aws` was a link to a folder that does not exist, and planting the decoy through it failed (`install: cannot change owner ... No such file or directory`); with `set -e` the installer ended there, after it had stopped the service for the audit rule reload.

@@ -39,11 +39,13 @@ LOGSOURCES = {
     ("linux", "auditd"): ("linux", "/var/log/audit/audit.log"),
     ("linux", "cybershield_fim"): ("linux", "/var/log/cybershield/fim.log"),     # written by the engine's file integrity monitor
     ("linux", "cybershield_health"): ("linux", "/var/log/cybershield/health.log"),  # written by the engine's health monitor (clock)
+    ("linux", "opensnitch"): ("linux", "/var/log/syslog"),        # OpenSnitch connection events (Server.Loggers, syslog)
     ("windows", "security"): ("windows", None),
 }
 FIELD_OPS = {None: "equals", "contains": "contains", "startswith": "startswith", "endswith": "endswith"}
 GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName": "user", "User": "user", "user": "user",
-            "ses": "session"}                                          # auditd login session
+            "ses": "session",                                          # auditd login session
+            "PATH": "path", "profile": "profile"}                      # OpenSnitch program, AppArmor profile
 DISTINCT = {"exe": "exe"}                                     # value_count correlations: distinct auditd executables
 METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "compliance", "group_by", "suppress_sec", "note", "skip_during_shutdown"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",

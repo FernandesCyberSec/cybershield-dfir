@@ -1,0 +1,27 @@
+title: Outbound Connection Denied by OpenSnitch
+id: 7b2d5e90-3a1c-4f8e-9d64-0e5c2b7a1f39
+name: cs_lnx_opensnitch_denied
+status: experimental
+description: "OpenSnitch refused an outbound connection. One refusal is the firewall doing its job; many from the same program are not (see the correlation)."
+references:
+    - https://attack.mitre.org/techniques/T1071/001/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.command-and-control
+    - attack.t1071.001
+logsource:
+    product: linux
+    service: opensnitch
+detection:
+    selection_event:
+        - 'CONNECTION - ['
+    selection_action:
+        - 'ARG1="deny"'
+        - 'ARG1="reject"'
+    condition: selection_event and selection_action
+falsepositives:
+    - Every single refusal is expected; only the correlation alerts
+level: informational
+cybershield:
+    id: cs-lin-028

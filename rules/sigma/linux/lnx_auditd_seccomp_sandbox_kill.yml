@@ -1,0 +1,37 @@
+title: Sandboxed Program Killed for a Forbidden System Call (seccomp)
+id: 5c1f8b36-0d7e-4a92-bc43-8f6e2a9d0c17
+status: experimental
+description: "The kernel killed a program because its seccomp filter (Firejail, systemd, a browser sandbox) forbids the system call it made. Exploits that break out of a sandbox need exactly these calls (ptrace, mount, kernel modules, namespaces)."
+references:
+    - https://attack.mitre.org/techniques/T1611/
+    - https://firejail.wordpress.com/documentation-2/seccomp-guide/
+author: Joao Fernandes
+date: 2026-12-08
+tags:
+    - attack.privilege-escalation
+    - attack.t1611
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SECCOMP'
+    selection_kill:
+        - 'sig=31'
+    condition: selection_type and selection_kill
+falsepositives:
+    - A program update that starts using a system call the sandbox profile forbids
+level: high
+cybershield:
+    id: cs-lin-030
+    cvss: 7.5
+    sla: 1 h (High)
+    vector: CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:N
+    tactic: TA0004 Privilege Escalation
+    mitre: T1611 Escape to Host
+    cwe: CWE-693 (Protection Mechanism Failure)
+    sensor: auditd (SECCOMP records, Firejail and other sandboxes)
+    compliance: NIS2 Art. 21 | ISO/IEC 27001 A.8.16 (Monitoring activities)
+    group_by: exe
+    suppress_sec: 300
+    note: "syscall= is the forbidden call (look it up with: ausyscall NUMBER), comm= and exe= the program. If it repeats for a browser, something in a web page may be trying to escape the sandbox."

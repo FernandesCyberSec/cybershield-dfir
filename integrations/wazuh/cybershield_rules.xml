@@ -284,6 +284,73 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100241" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-027$</field>
+    <description>CyberShield cs-lin-027: AI API Contacted by an Unexpected Program (OpenSnitch) on $(host) (score 5.4)</description>
+    <mitre>
+      <id>T1102</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100242" level="5">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-028$</field>
+    <description>CyberShield cs-lin-028: Program Repeatedly Blocked Calling Out (OpenSnitch) on $(host) (score 4.3)</description>
+    <mitre>
+      <id>T1071.001</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100243" level="4">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-029$</field>
+    <description>CyberShield cs-lin-029: AppArmor Denied an Action on $(host) (score 3.3)</description>
+    <group>linux,sigma,low,</group>
+  </rule>
+
+  <rule id="100244" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-030$</field>
+    <description>CyberShield cs-lin-030: Sandboxed Program Killed for a Forbidden System Call (seccomp) on $(host) (score 7.5)</description>
+    <mitre>
+      <id>T1611</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100245" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-031$</field>
+    <description>CyberShield cs-lin-031: Immutable or Append-Only Attribute Removed on $(host) (score 7.9)</description>
+    <mitre>
+      <id>T1222.002</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100246" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-032$</field>
+    <description>CyberShield cs-lin-032: Immutable or Append-Only Attribute Set Where Malware Hides on $(host) (score 5.5)</description>
+    <mitre>
+      <id>T1222.002</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100247" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-033$</field>
+    <description>CyberShield cs-lin-033: Downloaded File Embeds AI API Keys or Calls AI APIs on $(host) (score 5.6)</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

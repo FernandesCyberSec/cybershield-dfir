@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CyberShield DFIR v4.13 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
+CyberShield DFIR v4.14 — Detection daemon, tamper-evident audit vault and DFIR triage console (Linux)
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 Usage (the installer creates the `cybershield` wrapper):
@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -37,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.13.1"
+__version__ = "4.14.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -403,7 +404,7 @@ def evaluate_sigma_line(line, rules, source=None):
         return None
     al = dict(best)
     al["details"] = sanitize_field(line, 240)
-    if best.get("threshold"):
+    if best.get("threshold") or best.get("group_by"):
         al["_line"] = line[:4096]                   # full line for the correlator (session, executable); never stored
     return al
 
@@ -437,6 +438,10 @@ class AlertCorrelator:
         if group_by == "session":                       # auditd login session (ses=N), unset sessions are not grouped
             m = re.search(r"\bses=(\d+)", alert.get("_line") or alert.get("details", ""))
             return m.group(1) if m and m.group(1) != "4294967295" else "-"
+        if group_by in ("path", "profile", "exe"):     # OpenSnitch PATH="..." / AppArmor profile="..." / auditd exe="..."
+            key = {"path": "PATH", "profile": "profile", "exe": "exe"}[group_by]
+            m = re.search(rf'\b{key}="([^"]+)"', alert.get("_line") or alert.get("details", ""))
+            return m.group(1) if m else "-"
         iocs = extract_iocs(alert.get("details", ""))
         if group_by == "ip":
             return iocs["ips"][0] if iocs["ips"] else "-"
@@ -615,14 +620,72 @@ FIM_TARGETS = (  # (category, glob patterns)
                  "/etc/systemd/system/*.wants/*", "/etc/systemd/system/*.d/*.conf")),
     ("preload", ("/etc/ld.so.preload",)),
     ("history", ("/root/.bash_history", "/root/.zsh_history", "/home/*/.bash_history", "/home/*/.zsh_history")),
+    ("downloads", ("/home/*/Downloads/*", "/root/Downloads/*")),
+)
+# Immutable (i) and append-only (a) attributes: removed from a protected folder, or set where malware hides (v4.14)
+ATTR_TARGETS = ("/*", "/tmp/*", "/var/tmp/*", "/dev/shm/*", "/etc/cron.d/*", "/etc/ld.so.preload", "/etc/passwd",
+                "/etc/shadow", "/etc/sudoers", "/etc/sudoers.d/*", "/root/.ssh/*", "/home/*/.ssh/*", "/home/*")
+FS_IOC_GETFLAGS = 0x80086601
+ATTR_FLAGS = {0x10: "i", 0x20: "a"}
+DOWNLOAD_HASH_MAX = 200 * 2**20      # larger downloads are tracked by size and time only
+AI_SCAN_MAX = 20 * 2**20             # files scanned for AI API keys and endpoints
+AI_KEY_PATTERNS = (
+    ("anthropic", re.compile(rb"sk-ant-(?:api|admin)\d{2}-[A-Za-z0-9_\-]{20,}")),
+    ("openai", re.compile(rb"sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}|\bsk-[A-Za-z0-9]{48}\b")),
+    ("huggingface", re.compile(rb"\bhf_[A-Za-z0-9]{30,}\b")),
+    ("google", re.compile(rb"\bAIza[0-9A-Za-z_\-]{35}\b")),
+    ("groq", re.compile(rb"\bgsk_[A-Za-z0-9]{40,}\b")),
+)
+AI_ENDPOINTS = (
+    ("openai", b"api.openai.com/v1"), ("anthropic", b"api.anthropic.com/v1"), ("google", b"generativelanguage.googleapis.com"),
+    ("huggingface", b"api-inference.huggingface.co"), ("huggingface", b"router.huggingface.co"),
+    ("ollama", b"localhost:11434/api/"), ("ollama", b"127.0.0.1:11434/api/"), ("openrouter", b"openrouter.ai/api/v1"),
+    ("mistral", b"api.mistral.ai/v1"), ("deepseek", b"api.deepseek.com"),
 )
 PACKAGE_LOGS = ("/var/log/dpkg.log", "/var/log/apt/history.log")
 PACKAGE_WINDOW_SEC = 180
 
 
-def fim_snapshot(targets=FIM_TARGETS):
-    """{path: {"category", "sha256", "size", "owner", "link"}} for every file matching the targets (symlinks by target)."""
+def file_attributes(path):
+    """'i', 'a', 'ia' or '' (ext2/3/4, btrfs, xfs flags via FS_IOC_GETFLAGS); None where the filesystem has none."""
+    import fcntl
+    import struct
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return None
+    try:
+        flags = struct.unpack("i", fcntl.ioctl(fd, FS_IOC_GETFLAGS, struct.pack("i", 0)))[0]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return "".join(ch for bit, ch in ATTR_FLAGS.items() if flags & bit)
+
+
+def attr_snapshot(patterns=ATTR_TARGETS):
+    """{"attr:" + path: entry} for regular files and folders that carry the i or a attribute."""
     import glob as _glob
+    snap = {}
+    for pattern in patterns:
+        for path in sorted(_glob.glob(pattern)):
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode) or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                continue
+            flags = file_attributes(path)
+            if flags:
+                snap["attr:" + path] = {"category": "attr", "sha256": flags, "size": 0, "owner": st.st_uid, "link": "", "flags": flags}
+    return snap
+
+
+def fim_snapshot(targets=FIM_TARGETS, previous=None, attrs=ATTR_TARGETS):
+    """{path: {"category", "sha256", "size", "owner", "link", "mtime"}} for every file matching the targets (symlinks by
+    target). A file whose size and modification time did not change keeps its previous hash, so a scan stays cheap."""
+    import glob as _glob
+    previous = previous or {}
     snap = {}
     for category, patterns in targets:
         for pattern in patterns:
@@ -634,10 +697,49 @@ def fim_snapshot(targets=FIM_TARGETS):
                         snap[path] = {"category": category, "sha256": hashlib.sha256(link.encode()).hexdigest(), "size": 0,
                                       "owner": st.st_uid, "link": link}
                     elif os.path.isfile(path):
-                        snap[path] = {"category": category, "sha256": sha256_file(path), "size": st.st_size, "owner": st.st_uid, "link": ""}
+                        old = previous.get(path) or {}
+                        if old.get("size") == st.st_size and old.get("mtime") == st.st_mtime_ns and old.get("sha256"):
+                            digest = old["sha256"]
+                        elif category == "downloads" and st.st_size > DOWNLOAD_HASH_MAX:
+                            digest = f"large:{st.st_size}:{st.st_mtime_ns}"
+                        else:
+                            digest = sha256_file(path)
+                        snap[path] = {"category": category, "sha256": digest, "size": st.st_size, "owner": st.st_uid,
+                                      "link": "", "mtime": st.st_mtime_ns}
                 except OSError:
                     continue
+    if attrs:
+        snap.update(attr_snapshot(attrs))
     return snap
+
+
+def ai_indicators(path, max_bytes=AI_SCAN_MAX):
+    """(verdict, indicators, executable) for a file: AI API keys and endpoints embedded in it, never the key itself.
+    verdict: 'key' (a key is present), 'exec-endpoint' (an executable or script that calls an AI API) or ''."""
+    try:
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes or st.st_size == 0:
+            return "", [], False
+        with open(path, "rb") as f:
+            data = f.read(max_bytes)
+    except OSError:
+        return "", [], False
+    executable = bool(st.st_mode & 0o111) or data[:4] == b"\x7fELF" or data[:2] == b"#!" or data[:2] == b"MZ" or \
+        path.lower().endswith((".sh", ".py", ".js", ".mjs", ".pl", ".rb", ".ps1", ".bat", ".exe", ".appimage", ".desktop"))
+    found = []
+    for name, rx in AI_KEY_PATTERNS:
+        if rx.search(data):
+            found.append(f"key:{name}")
+    for name, needle in AI_ENDPOINTS:
+        if needle in data and f"endpoint:{name}" not in found:
+            found.append(f"endpoint:{name}")
+    if any(f.startswith("key:") for f in found):
+        verdict = "key"
+    elif found and executable:
+        verdict = "exec-endpoint"
+    else:
+        verdict = ""
+    return verdict, found, executable
 
 
 def package_manager_active(now=None, logs=PACKAGE_LOGS):
@@ -668,6 +770,16 @@ def fim_diff(old, new, package_context=False):
     for path in sorted(set(old) | set(new)):
         a, b = old.get(path), new.get(path)
         cat = (b or a)["category"]
+        if cat == "attr":                               # attribute lines: what was protected and is not any more
+            fa, fb = (a or {}).get("flags", ""), (b or {}).get("flags", "")
+            removed = "".join(ch for ch in fa if ch not in fb)
+            added = "".join(ch for ch in fb if ch not in fa)
+            real = path[len("attr:"):]
+            for event, flags in (("ATTR_REMOVED", removed), ("ATTR_ADDED", added)):
+                if flags:
+                    lines.append(f"{iso_utc()} {host} cybershield-fim: {event} category=attr path={sanitize_field(real, 200)} "
+                                 f"flags={flags} now={fb or '-'} owner={_owner_name((b or a)['owner'])} context={ctx}")
+            continue
         if a and not b:
             event = "DELETED"
         elif b and not a:
@@ -690,8 +802,8 @@ def fim_diff(old, new, package_context=False):
 class FileIntegrityMonitor:
     """Keeps the baseline in the vault folder (root-only) and appends change lines to the FIM log."""
 
-    def __init__(self, cfg, log_path=FIM_LOG, targets=FIM_TARGETS):
-        self.cfg, self.log_path, self.targets = cfg, log_path, targets
+    def __init__(self, cfg, log_path=FIM_LOG, targets=FIM_TARGETS, attrs=ATTR_TARGETS):
+        self.cfg, self.log_path, self.targets, self.attrs = cfg, log_path, targets, attrs
         self.baseline_path = os.path.join(vault_paths(cfg)["dir"], "fim-baseline.json")
         self.last = 0.0
 
@@ -707,18 +819,34 @@ class FileIntegrityMonitor:
         _write_private(tmp, json.dumps(snap))
         os.replace(tmp, self.baseline_path)
 
+    @staticmethod
+    def _ai_scan(old, new):
+        """New or changed downloads that embed AI API keys, or executables that call AI APIs (LLM-enabled malware)."""
+        host = sanitize_field(os.uname().nodename, 64)
+        out = []
+        for path, entry in sorted(new.items()):
+            if entry.get("category") != "downloads" or (old.get(path) or {}).get("sha256") == entry["sha256"]:
+                continue
+            verdict, found, executable = ai_indicators(path)
+            if verdict:
+                out.append(f"{iso_utc()} {host} cybershield-fim: AI_INDICATORS category=downloads path={sanitize_field(path, 200)} "
+                           f"verdict={verdict} indicators={','.join(found)} exec={'yes' if executable else 'no'} "
+                           f"sha256={entry['sha256'][:16]} owner={_owner_name(entry['owner'])}")
+        return out
+
     def scan(self, force=False):
         """Returns the change lines written (empty on the first run, which only records the baseline)."""
         if not force and time.monotonic() - self.last < FIM_INTERVAL_SEC:
             return []
         self.last = time.monotonic()
-        new = fim_snapshot(self.targets)
         old = self._load()
+        new = fim_snapshot(self.targets, previous=old, attrs=self.attrs)
         os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
         if old is None:
             lines = [f"{iso_utc()} {sanitize_field(os.uname().nodename, 64)} cybershield-fim: BASELINE files={len(new)}"]
         else:
             lines = fim_diff(old, new, package_manager_active())
+            lines += self._ai_scan(old, new)
         if lines:
             _append_private(self.log_path, "\n".join(lines) + "\n")
         self._save(new)
@@ -2031,7 +2159,7 @@ def inspection_commands(alert_data):
 
 UI = {
     "EN": {
-        "title": "CyberShield DFIR v4.13 — SOC & Forensics Triage Console",
+        "title": "CyberShield DFIR v4.14 — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody"],
         "buttons": ["Export Incident Report", "Capture Volatile State & Export", "Seal Evidence & Export"],
@@ -2063,7 +2191,7 @@ UI = {
         "verdicts": {"tp": "True positive", "fp": "False positive", "benign": "Benign (authorised activity)"},
     },
     "PT": {
-        "title": "CyberShield DFIR v4.13 — Consola de Triagem SOC & Forense",
+        "title": "CyberShield DFIR v4.14 — Consola de Triagem SOC & Forense",
         "header": "CENTRO DE OPERAÇÕES DE SEGURANÇA  |  CONSOLA DE TRIAGEM & DFIR",
         "tabs": ["1. Resumo & Contenção", "2. Estado Volátil", "3. Cadeia de Custódia"],
         "buttons": ["Exportar Relatório de Incidente", "Recolher Estado Volátil & Exportar", "Selar Evidências & Exportar"],
@@ -2602,6 +2730,11 @@ def doctor(cfg, runner=command_output, now=None):
         else:
             add("OK", "auditd rules", "auditd installed (run with sudo to check the loaded rules)")
 
+    osn = opensnitch_logging()
+    if osn != "absent":
+        add("OK" if osn == "on" else "WARN", "OpenSnitch events", "connection events logged to syslog (cs-lin-027/028)"
+            if osn == "on" else "OpenSnitch does not log connections: sudo cybershield --opensnitch-logging")
+
     code, msg = check_vault(cfg)
     add({0: "OK", 2: "FAIL"}.get(code, "WARN"), "Audit vault", msg)
 
@@ -2650,6 +2783,53 @@ def doctor(cfg, runner=command_output, now=None):
         add("OK" if os.path.isdir(net) else "WARN", "Remote mirror", f"{net} " + ("mounted" if os.path.isdir(net)
             else "not found (volume not mounted?): entries are caught up when it returns"))
     return res
+
+
+OPENSNITCH_CONFIG = "/etc/opensnitchd/default-config.json"
+OPENSNITCH_LOGGER = {"Name": "syslog", "Server": "", "Protocol": "", "Format": "rfc5424", "Tag": "opensnitch-events"}
+
+
+def opensnitch_logging(path=None):
+    """'absent' (no OpenSnitch), 'on' (connection events go to syslog) or 'off'."""
+    try:
+        with open(path or OPENSNITCH_CONFIG, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        return "absent"
+    except (OSError, ValueError):
+        return "off"
+    loggers = (cfg.get("Server") or {}).get("Loggers") or []
+    return "on" if any(str(l.get("Name", "")).lower() == "syslog" and not l.get("Server") for l in loggers) else "off"
+
+
+def enable_opensnitch_logging(path=None, restart=True):
+    """Root: add a local syslog logger (rfc5424) to OpenSnitch, keeping a copy of the original configuration."""
+    path = path or OPENSNITCH_CONFIG
+    state = opensnitch_logging(path)
+    if state == "absent":
+        return False, f"OpenSnitch is not installed ({path} not found)."
+    if state == "on":
+        return True, "[OK] OpenSnitch already logs its connection events to syslog."
+    if os.geteuid() != 0:
+        return False, "Needs root: sudo cybershield --opensnitch-logging"
+    with open(path, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    backup = path + ".antes-cybershield"
+    if not os.path.exists(backup):
+        shutil.copy2(path, backup)
+    cfg.setdefault("Server", {}).setdefault("Loggers", [])
+    if cfg["Server"]["Loggers"] is None:
+        cfg["Server"]["Loggers"] = []
+    cfg["Server"]["Loggers"].append(dict(OPENSNITCH_LOGGER))
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=4)
+    st = os.stat(path)
+    os.chmod(tmp, st.st_mode & 0o7777)
+    os.replace(tmp, path)
+    if restart:
+        run_safe(["systemctl", "restart", "opensnitch.service"])
+    return True, f"[OK] OpenSnitch now logs connection events to syslog (original kept in {backup})."
 
 
 HONEYTOKEN_LIST = "/etc/cybershield/honeytokens.list"
@@ -2978,6 +3158,7 @@ def main(argv=None):
     g.add_argument("--block", metavar="IP", help="block a public IP with UFW and record it (root)")
     g.add_argument("--seal-report", metavar="FILE", help="record a report's SHA-256 in the audit vault (root)")
     g.add_argument("--record-acceptance", metavar="WHO", help=argparse.SUPPRESS)  # used by the installer
+    g.add_argument("--opensnitch-logging", action="store_true", help="make OpenSnitch log its connection events to syslog (root)")
     g.add_argument("--set-auto-open", metavar="SCORE", help="open the console by itself for alerts >= SCORE (0-10) or 'off' (root)")
     g.add_argument("--verify-report", metavar="FILE", help="check a report against its .sha256 and the vault")
     g.add_argument("--coverage", action="store_true", help="MITRE ATT&CK coverage of the installed rules")
@@ -3027,6 +3208,10 @@ def main(argv=None):
             print("No access to the SIEM export. Ask an administrator to add you to the 'cybershield' group.", file=sys.stderr)
             return 1
         return 0
+    if a.opensnitch_logging:
+        ok, msg = enable_opensnitch_logging()
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.set_auto_open is not None:
         ok, msg = set_auto_open(cfg, a.set_auto_open)
         print(msg, file=sys.stdout if ok else sys.stderr)
