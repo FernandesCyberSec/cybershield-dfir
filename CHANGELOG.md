@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.17.1] - 2026-12-08
+### Fixed
+- `cs-lin-019` still fired twice on every boot (seen on two real boots with v4.17.0), both from the `dmesg` rotation:
+  - `rm -f` of a rotation that did not exist fails with ENOENT and auditd then writes only the folder (PARENT) record. An event that failed because the file was not there deleted nothing and no longer alerts; a failure for any other reason (e.g. permission denied on a real log) still does.
+  - `gzip` opens the folder first, so auditd records PARENT `/` and the bare name `dmesg.0`. A bare name is now resolved from the event's command line (PROCTITLE) only when an absolute argument ends in exactly that name, so the command line can never turn the name into another file.
+
 ## [4.17.0] - 2026-12-08
 ### Changed
 - **International English only.** Every text of the program and of the reports is now in English: terminal output, notifications, the triage console, the dashboard, the Linux PDF and text reports, the Windows console, the learning cards (`rules/learn/linux.json` now holds plain English strings) and the installers. The Portuguese texts and the language prompt are removed; `--lang` (Linux) and `-Lang` (Windows) are still accepted so older unattended scripts keep working, and are ignored with a note. A `lang` key in an existing configuration is ignored, and the installer no longer writes it.

@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.17.0"
+__version__ = "4.17.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1042,7 +1042,11 @@ class AuditEventAssembler:
         s = self.serial(line)
         if s is None:
             return False
-        self.pending.setdefault(s, {"alerts": [], "names": [], "cwd": "", "age": 0})["alerts"].append(alert)
+        ev = self.pending.setdefault(s, {"alerts": [], "names": [], "cwd": "", "age": 0, "argv": []})
+        ev["alerts"].append(alert)
+        if line.startswith("type=SYSCALL"):
+            # success=no exit=-2 (ENOENT): the file was not there, nothing was deleted or emptied
+            ev["absent"] = " success=no " in line and re.search(r"\bexit=(-2|ENOENT)\b", line) is not None
         return True
 
     def observe(self, line):
@@ -1063,6 +1067,14 @@ class AuditEventAssembler:
                 # UNKNOWN: the file was not there (a failed rm of an old rotation); its name still says what was aimed at
                 ev["names"].append(_audit_value(fields["name"]))
         elif line.startswith(("type=PROCTITLE", "type=EOE")):
+            if line.startswith("type=PROCTITLE"):
+                m = re.search(r"\bproctitle=(\S+)", line)
+                if m:
+                    raw = m.group(1)
+                    if raw.startswith('"'):
+                        ev["argv"] = [raw.strip('"')]
+                    elif re.fullmatch(r"[0-9A-Fa-f]+", raw) and len(raw) % 2 == 0:
+                        ev["argv"] = [a for a in bytes.fromhex(raw).decode("utf-8", "replace").split("\x00") if a]
             return self._decide(s)
         return []
 
@@ -1081,9 +1093,22 @@ class AuditEventAssembler:
             return []
         # A relative name is relative to the folder of the operation (unlinkat/renameat with a directory handle), which
         # auditd records as the PARENT item, not to the process's working folder; the latter only when no parent is known.
+        # Some tools (gzip) open the folder first: auditd then records PARENT "/" and the bare name. The command line says
+        # which absolute path that name came from; it is used only when its last part is exactly that name, so it can
+        # never turn the name into another file.
         parents = [p for p in ev.get("parents", []) if p.startswith("/")]
         base = parents[0] if len(set(map(os.path.normpath, parents))) == 1 else (ev["cwd"] or "/")
-        paths = [os.path.normpath(n if n.startswith("/") else os.path.join(base, n)) for n in ev["names"]]
+
+        def resolve(n):
+            if n.startswith("/"):
+                return os.path.normpath(n)
+            for arg in ev.get("argv", []):
+                if arg.startswith("/") and os.path.basename(os.path.normpath(arg)) == n and "/" not in n:
+                    return os.path.normpath(arg)
+            return os.path.normpath(os.path.join(base, n))
+        paths = [resolve(n) for n in ev["names"]]
+        if ev.get("absent") and not paths:
+            return []                                      # a failed rm of a file that did not exist: nothing happened
         out = []
         for al in ev["alerts"]:
             pats = [_compiled(p) for p in al.get("path_exclude") or []]

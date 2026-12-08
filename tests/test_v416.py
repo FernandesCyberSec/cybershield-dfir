@@ -182,13 +182,14 @@ def test_dashboard_texts_are_english_only():
 
 
 # Real Mint 22 boot (dmesg.service runs savelog): raw audit records, as auditd writes them.
-def _event(serial, syscall, comm, exe, cwd, paths, title_hex, ses="4294967295", tty="(none)"):
+def _event(serial, syscall, comm, exe, cwd, paths, title_hex, ses="4294967295", tty="(none)", parent="/var/log/",
+           success="yes", exit_="0"):
     ts = f"1796737991.409:{serial}"
-    lines = [f'type=SYSCALL msg=audit({ts}): arch=c000003e syscall={syscall} success=yes exit=0 a0=ffffff9c a1=5 a2=0 a3=0 '
+    lines = [f'type=SYSCALL msg=audit({ts}): arch=c000003e syscall={syscall} success={success} exit={exit_} a0=ffffff9c a1=5 a2=0 a3=0 '
              f'items={len(paths) + 1} ppid=1687 pid=3364 auid=4294967295 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 '
              f'fsgid=0 tty={tty} ses={ses} comm="{comm}" exe="{exe}" subj=unconfined key="cs_logwipe"ARCH=x86_64 AUID="unset"',
              f'type=CWD msg=audit({ts}): cwd="{cwd}"',
-             f'type=PATH msg=audit({ts}): item=0 name="/var/log/" inode=1 dev=103:06 mode=040775 ouid=0 ogid=104 rdev=00:00 '
+             f'type=PATH msg=audit({ts}): item=0 name="{parent}" inode=1 dev=103:06 mode=040775 ouid=0 ogid=104 rdev=00:00 '
              f'nametype=PARENT cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0']
     for i, (name, nametype) in enumerate(paths, 1):
         lines.append(f'type=PATH msg=audit({ts}): item={i} name={name} inode=2 dev=103:06 mode=0100644 ouid=0 ogid=0 '
@@ -294,3 +295,29 @@ def test_old_baselines_get_history_fingerprints_without_a_change(tmp_path):
     again = cs.fim_snapshot(targets, previous=snap, attrs=())
     assert next(iter(again.values()))["lines"] and cs.fim_diff(snap, again) == []
     assert cs.history_trimmed(None, ["x"]) is False and cs.history_trimmed(["a"], []) is False
+
+
+def _argv_hex(*args):
+    return "\x00".join(args).encode().hex().upper()
+
+
+def test_real_boot_records_of_4_17_0_are_excluded():
+    """The exact shapes seen on the author's machine (v4.17.0, two boots): a failed rm with only a PARENT record, and
+    gzip with PARENT "/" and the bare name. Both are the dmesg rotation."""
+    rules = cs.load_sigma_rules("linux")
+    rm_title = _argv_hex("rm", "-f", "--", "/var/log//dmesg.4", "/var/log//dmesg.4.gz")
+    failed_rm = _event(600, 263, "rm", "/usr/bin/rm", "/", [], rm_title, parent="/var/log//", success="no", exit_="-2")
+    gz = _event(601, 263, "gzip", "/usr/bin/gzip", "/", [('"dmesg.0"', "DELETE")], _argv_hex("gzip", "-f", "-9", "/var/log//dmesg.0"),
+                parent="/")
+    assert _run(failed_rm, rules) == [] and _run(gz, rules) == []
+
+
+def test_the_command_line_never_turns_a_name_into_another_file():
+    rules = cs.load_sigma_rules("linux")
+    # gzip-like removal of auth.log with a decoy argument naming a dmesg file: the name is auth.log -> alert
+    ev = _event(602, 263, "gzip", "/usr/bin/gzip", "/", [('"auth.log"', "DELETE")], _argv_hex("gzip", "/var/log/dmesg.0"), parent="/")
+    assert [a["id"] for a in _run(ev, rules)] == ["cs-lin-019"]
+    # a failed removal for another reason than "not there" (permission denied on a real log) still alerts
+    denied = _event(603, 263, "rm", "/usr/bin/rm", "/", [('"/var/log/auth.log"', "NORMAL")], _argv_hex("rm", "/var/log/auth.log"),
+                    success="no", exit_="-13")
+    assert [a["id"] for a in _run(denied, rules)] == ["cs-lin-019"]
