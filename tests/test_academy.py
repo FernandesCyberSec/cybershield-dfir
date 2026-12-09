@@ -72,7 +72,8 @@ def test_progress(tmp_path):
     prog = str(tmp_path / "p.json")
     cs.mark_progress("cs-lin-014", "read", "2026-12-09T10:00:00Z", prog)
     over = cs.academy_text(prog=cs.load_progress(prog))
-    assert "1/6 read, 0 labs" in over and f"Full lessons: {len(DATA['lessons'])} of 35" in over and "quiz" not in over.lower()
+    total = sum(len(m['lessons']) for m in DATA['modules'])
+    assert "1/6 read, 0 labs" in over and f"Full lessons: {len(DATA['lessons'])} of {total}" in over and "quiz" not in over.lower()
     mod = cs.academy_text("m4", prog=cs.load_progress(prog))
     assert "cs-lin-014  Cron Job Created or Modified  [read]" in mod and "KEY TERMS" in mod and "--lesson ALERT" in mod
 

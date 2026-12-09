@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.27.0] - 2026-12-09 (content 2026.12.09.7)
+### Added
+- **Behaviour monitor**: the daemon follows programs started in login sessions (auditd `cs_exec`) with their parents and writes `/var/log/cybershield/behaviour.log`; replay runs it too.
+- **cs-lin-036** Shell started by a browser, document viewer, office suite or mail client (T1203; packaged helper scripts excluded) and **cs-lin-037** Program run from Downloads (less than an hour after arriving) or from /tmp, /var/tmp, /dev/shm (T1204.002, medium, recorded): Sigma rules, teaching cards, full Academy lessons, a lab for cs-lin-037, corpus samples, Wazuh rules and ATT&CK layer.
+- **CodeQL** code scanning workflow (Python, security-extended, on push, pull requests and weekly; CodeQL Action v4).
+
+### Changed
+- Closing an alert as a false positive suggests an exception already filled in from the alert (path, program, address or account; the note as reason).
+- Academy module M8 is now "Execution: malicious files, agents and automation" (37 lessons).
+
 ## [4.26.1] - 2026-12-09 (content 2026.12.09.6)
 ### Fixed
 - cs-lin-019 alerted twice at 10:18 on AIDE's daily check rotating its own report (`rm`, `gzip`, `mv` of `/var/log/aide/aide.log*` by `_aide`, outside any session; seen on 2026-12-09). Excluded by file, like dmesg and process accounting; any other file in the same event still alerts. The lesson mentions it.

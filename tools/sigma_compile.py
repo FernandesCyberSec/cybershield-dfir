@@ -41,6 +41,7 @@ LOGSOURCES = {
     ("linux", "auditd"): ("linux", "/var/log/audit/audit.log"),
     ("linux", "cybershield_fim"): ("linux", "/var/log/cybershield/fim.log"),     # written by the engine's file integrity monitor
     ("linux", "cybershield_health"): ("linux", "/var/log/cybershield/health.log"),  # written by the engine's health monitor (clock)
+    ("linux", "cybershield_behaviour"): ("linux", "/var/log/cybershield/behaviour.log"),  # engine's behaviour monitor (v4.27)
     ("linux", "opensnitch"): ("linux", "/var/log/syslog"),        # OpenSnitch connection events (Server.Loggers, syslog)
     ("windows", "security"): ("windows", None),
 }

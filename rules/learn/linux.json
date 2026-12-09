@@ -709,5 +709,48 @@
    "https://attack.mitre.org/techniques/T1195/002/",
    "https://wiki.debian.org/DebianRepository/UseThirdParty"
   ]
+ },
+ "cs-lin-036": {
+  "what": "A command shell was started by a browser, a PDF or image viewer, LibreOffice or Thunderbird.",
+  "why": "These programs open untrusted content; a shell started by one of them is how a malicious page, document or attachment gets code running.",
+  "attacker": "Exploitation for client execution (T1203) or a user tricked into running something from a document (T1204.002).",
+  "steps": [
+   {
+    "title": "What did the shell run",
+    "cmd": "sudo grep SHELL_FROM_CONTENT_APP /var/log/cybershield/behaviour.log | tail -5"
+   },
+   {
+    "title": "What had the program just opened",
+    "cmd": "ls -lt ~/Downloads | head; sudo ausearch -k cs_exec -i --start recent | grep proctitle | tail -15"
+   }
+  ],
+  "refs": [
+   "https://attack.mitre.org/techniques/T1203/",
+   "https://attack.mitre.org/techniques/T1204/002/"
+  ]
+ },
+ "cs-lin-037": {
+  "what": "A program or script was started from a temporary folder, or from Downloads within an hour of arriving there.",
+  "why": "Droppers, downloaded tools and LLM-enabled malware are run straight from where they landed; legitimate software is normally installed first.",
+  "attacker": "User execution of a malicious file (T1204.002) after an ingress tool transfer (T1105).",
+  "steps": [
+   {
+    "title": "Which file, how old",
+    "cmd": "sudo grep EXEC_FROM_DOWNLOAD /var/log/cybershield/behaviour.log | tail -5"
+   },
+   {
+    "title": "Look at the file before anything else",
+    "cmd": "sha256sum /tmp/.x/updater; file /tmp/.x/updater"
+   }
+  ],
+  "lab": {
+   "cmd": "printf '#!/bin/sh\\necho cs-lab\\n' > /tmp/cs-lab.sh && chmod +x /tmp/cs-lab.sh && /tmp/cs-lab.sh",
+   "expect": "cs-lin-037",
+   "cleanup": "rm -f /tmp/cs-lab.sh"
+  },
+  "refs": [
+   "https://attack.mitre.org/techniques/T1204/002/",
+   "https://attack.mitre.org/techniques/T1105/"
+  ]
  }
 }

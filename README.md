@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.26.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.26.1.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.26.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.26.1.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-4.27.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-4.27.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-4.27.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-4.27.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.26.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.27.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -263,6 +263,15 @@ Recorded incidents to investigate end to end, safely: `cybershield --replay CASE
 
 **Process trees.** Detections about a process (audit records, OpenSnitch) now carry the chain of parents, e.g. `-bash(9100) > sudo rm -f /var/log/auth.log.1(9150) > rm(9152)`, from `/proc` while the process runs and from auditd's records of programs started in login sessions afterwards. Shown in the triage console and on the incident report's summary page.
 
+### Behaviour detections (v4.27)
+
+A behaviour monitor follows every program started in a login session (auditd, key `cs_exec`) with its parent, and writes `/var/log/cybershield/behaviour.log`, which two rules read:
+
+* **cs-lin-036 Shell started by a browser, document viewer or mail client** (high): Firefox, Chrome/Chromium, Xreader/Evince/Okular, LibreOffice or Thunderbird starting bash/sh/zsh is how a malicious page, document or attachment gets code running (T1203, T1204.002). Packaged helper scripts (xdg-open, /usr/lib, /usr/share) are excluded.
+* **cs-lin-037 Program run from Downloads or a temporary folder** (medium, recorded): from /tmp, /var/tmp, /dev/shm, or from Downloads less than an hour after it arrived; scripts are judged by the script, not by the interpreter. Lab: `cybershield --lab cs-lin-037`.
+
+Both come with full Academy lessons (module M8, now "Execution: malicious files, agents and automation"), playbook and process tree. Closing an alert as a false positive now suggests an exception filled in from the alert (its path, program, address or account, and your note as the reason). The repository also runs **CodeQL** code scanning (security-extended queries) on every push and weekly.
+
 ### Quarantine (v4.26)
 
 ```bash
@@ -290,7 +299,7 @@ Packs are built reproducibly with `tools/content_pack.py` and signed with `opens
 
 ### CyberShield Academy (v4.23)
 
-A learning path built on this machine's own rules, logs and exercises: 9 modules (foundations, accounts, privilege, persistence, defence impairment, credential access, network, automated/AI activity, response and reporting) covering all 35 Linux rules.
+A learning path built on this machine's own rules, logs and exercises: 9 modules (foundations, accounts, privilege, persistence, defence impairment, credential access, network, execution of malicious files and automated/AI activity, response and reporting) covering all 37 Linux rules.
 
 ```bash
 cybershield --academy              # modules, levels and your progress
@@ -300,7 +309,7 @@ cybershield --lesson 1             # the same lesson applied to alert 1 of --lis
 cybershield --lab cs-lin-014       # practise: a real detection on your machine, undone afterwards
 ```
 
-Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, the lab, the playbook and the references. **Applied to a real alert** (`--lesson ALERT`, and the triage console's Learn tab), the lesson quotes that alert's whole log line, shows the value of every field it explains as recorded, and adapts the investigation commands to the alert's own path, address or account. Progress (lessons read, labs detected, cases studied) is kept in `~/.local/share/cybershield`. All 35 Linux rules have full lessons (M2-M3 arrived as signed content pack 2026.12.09.2, M6-M8 as 2026.12.09.3). Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
+Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, the lab, the playbook and the references. **Applied to a real alert** (`--lesson ALERT`, and the triage console's Learn tab), the lesson quotes that alert's whole log line, shows the value of every field it explains as recorded, and adapts the investigation commands to the alert's own path, address or account. Progress (lessons read, labs detected, cases studied) is kept in `~/.local/share/cybershield`. All 37 Linux rules have full lessons. Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
 
 CyberShield is a professional tool and a teaching tool, kept in separate layers: the vault, the forensic reports and the SIEM export hold only facts and method; the explanations live in the console and the command line, and are marked "not part of the evidence".
 

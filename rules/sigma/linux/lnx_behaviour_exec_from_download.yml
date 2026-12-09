@@ -1,0 +1,34 @@
+title: Program Run From Downloads or a Temporary Folder
+id: bd01d7ba-a909-45b8-a0ba-f8afe7d21cf4
+status: experimental
+description: "A program or script was started from /tmp, /var/tmp, /dev/shm, or from a Downloads folder less than an hour after it arrived there. Droppers, downloaded tools and LLM-enabled malware are run this way; legitimate software is installed first (CyberShield behaviour monitor, from auditd's records of programs started in login sessions)."
+references:
+    - https://attack.mitre.org/techniques/T1204/002/
+    - https://attack.mitre.org/techniques/T1105/
+author: Joao Fernandes
+date: 2026-12-09
+tags:
+    - attack.execution
+    - attack.t1204.002
+logsource:
+    product: linux
+    service: cybershield_behaviour
+detection:
+    selection:
+        - 'cybershield-behaviour: EXEC_FROM_DOWNLOAD'
+    condition: selection
+falsepositives:
+    - "Installers and AppImages you downloaded and ran on purpose"
+    - "Build and test tools that run scripts from /tmp (pip, compilers, test suites)"
+level: medium
+cybershield:
+    id: cs-lin-037
+    cvss: 6.0
+    sla: 4 h
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L
+    tactic: TA0002 Execution
+    mitre: 'T1204.002 User Execution: Malicious File'
+    cwe: CWE-494 (Download of Code Without Integrity Check)
+    sensor: CyberShield behaviour monitor (auditd cs_exec)
+    references: [ISO27001-A.8.7, CSF-DE.CM-09]
+    note: "Recorded in the vault; queued only if your queue threshold is 6.0 or lower. Check the file (sha256sum, file, AI indicators from cs-lin-033) and where it came from before running it again."

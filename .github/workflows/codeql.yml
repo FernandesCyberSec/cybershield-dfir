@@ -1,0 +1,30 @@
+name: CodeQL (code scanning)
+
+# GitHub's semantic code analysis for security bugs in the Python engine and tools (injection, path traversal,
+# unsafe deserialisation...). Results appear under the repository's Security > Code scanning tab.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '17 4 * * 1'      # weekly, also catches new CodeQL queries
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: python
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:python"

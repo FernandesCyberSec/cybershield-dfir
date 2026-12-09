@@ -445,6 +445,44 @@
       ]
     },
     {
+      "techniqueID": "T1203",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Exploitation for Client Execution | rules: cs-lin-036 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-036"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1204.002",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "User Execution: Malicious File | rules: cs-lin-037 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-037"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1222.002",
       "tactic": "defense-impairment",
       "score": 2,
@@ -544,7 +582,7 @@
       "tactic": "privilege-escalation",
       "score": 3,
       "color": "#2e7d32",
-      "comment": "Sudo and Sudo Caching | rules: cs-lin-001, cs-lin-007 | Linux: emulated | labelled samples: 10 | emulated: lin-T1136.001-6, lin-T1548.003-3, lin-T1548.003-5",
+      "comment": "Sudo and Sudo Caching | rules: cs-lin-001, cs-lin-007 | Linux: emulated | labelled samples: 11 | emulated: lin-T1136.001-6, lin-T1548.003-3, lin-T1548.003-5",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -786,6 +824,12 @@
     {
       "techniqueID": "T1195",
       "tactic": "initial-access",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1204",
+      "tactic": "execution",
       "enabled": true,
       "showSubtechniques": true
     },

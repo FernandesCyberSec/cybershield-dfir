@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.26.1"
+__version__ = "4.27.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1260,7 +1260,12 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 if deduper.duplicate(line):
                     continue
                 if source == AUDIT_LOG:
-                    lineage.observe(line)
+                    started = lineage.observe(line)
+                    if started:
+                        try:
+                            write_behaviour(behaviour_events(lineage, started))    # read back on the next poll
+                        except OSError as e:
+                            warn(f"behaviour log: {e}")
                 if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
                     persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):
@@ -3146,8 +3151,12 @@ def triage_alert(cfg, ref, action, verdict=None, note=""):
     done = {"ack": "acknowledged", "close": f"closed as {VERDICTS.get(verdict, '')}", "reopen": "reopened"}[action]
     hint = ""
     if action == "close" and verdict == "fp":
-        hint = (f"\nIf this activity is legitimate and will recur, add a time-limited exception instead of closing it every time:"
-                f"\n  sudo cybershield --except {alert.get('id')} --match 'TEXT FROM THE LOG LINE' --reason 'WHY' --days 30")
+        vals = alert_values(alert)
+        match = next((vals[k] for k in ("path", "exe", "ip", "user") if vals.get(k)), "")
+        hint = (f"\nIf this activity is legitimate and will recur, add a time-limited exception instead of closing it every time"
+                f"{'' if match else ' (choose a text of the log line that identifies it)'}:"
+                f"\n  sudo cybershield --except {alert.get('id')} --match {shlex.quote(match) if match else 'TEXT'} "
+                f"--reason {shlex.quote(note) if note and len(note) >= 10 else 'WHY'} --days 30")
     return True, f"[OK] Alert {target[:12]} ({alert.get('id')}) {done}; recorded in the audit vault." + hint
 
 
@@ -4402,7 +4411,11 @@ class ProcessLineage:
         elif line.startswith("type=PROCTITLE"):
             m = re.search(r"msg=audit\([0-9.]+:(\d+)\): proctitle=(\S+)", line)
             if m and m.group(1) in self.serials:
-                self.procs.get(self.serials.pop(m.group(1)), {})["title"] = _decode_proctitle(m.group(2))
+                pid = self.serials.pop(m.group(1))
+                if pid in self.procs:
+                    self.procs[pid]["title"] = _decode_proctitle(m.group(2))
+                    return pid                    # the program's start is complete (with its command line)
+        return None
 
     def _live(self, pid):
         try:
@@ -4466,6 +4479,67 @@ def alert_pid(alert, line=None):
     return int(m.group(1)) if m else None
 
 
+# --------------------------------------------------------------------------- behaviour detections (v4.27)
+
+BEHAVIOUR_LOG = "/var/log/cybershield/behaviour.log"
+SHELLS = {"bash", "sh", "dash", "zsh", "fish", "ksh"}
+# Desktop programs that open untrusted content: a shell started by one of them is how a malicious page, document
+# or e-mail gets code running (T1203 / T1204). Matched on the parent's program file name.
+CONTENT_APPS = {"firefox", "firefox-bin", "firefox-esr", "chrome", "chromium", "chromium-browser", "brave", "opera", "vivaldi-bin",
+                "evince", "xreader", "atril", "okular", "soffice.bin", "thunderbird", "thunderbird-bin", "eog", "xviewer"}
+BENIGN_APP_SHELL = re.compile(r"/usr/bin/xdg-|/usr/share/|/usr/lib/|/usr/libexec/")
+DOWNLOAD_DIRS = re.compile(r"^(/home/[^/]+/Downloads/|/root/Downloads/|/tmp/|/var/tmp/|/dev/shm/)")
+RECENT_DOWNLOAD_SEC = 3600
+
+
+def _parent_info(lineage, ppid, proc="/proc"):
+    """(name, exe) of a parent process: from /proc while it runs, else from the audit records."""
+    try:
+        exe = os.readlink(f"{proc}/{ppid}/exe")
+        return os.path.basename(exe.replace(" (deleted)", "")), exe
+    except OSError:
+        p = lineage.procs.get(ppid) or {}
+        return os.path.basename(p.get("exe") or p.get("comm") or ""), p.get("exe", "")
+
+
+def behaviour_events(lineage, pid, proc="/proc", now=None, host=None):
+    """Behaviour lines (for behaviour.log) about a program that has just been started in a login session."""
+    p = lineage.procs.get(pid)
+    if not p:
+        return []
+    host = host or sanitize_field(os.uname().nodename, 64)
+    stamp = iso_utc()
+    out = []
+    exe, title = p.get("exe", ""), p.get("title", "")
+    pname, pexe = _parent_info(lineage, p.get("ppid"), proc)
+    common = f'pid={pid} ppid={p.get("ppid")} parent="{sanitize_field(pexe or pname, 200)}" exe="{sanitize_field(exe, 200)}" ' \
+             f'cmd="{sanitize_field(title, 300)}"'
+    if os.path.basename(exe) in SHELLS and pname in CONTENT_APPS and not BENIGN_APP_SHELL.search(title):
+        out.append(f"{stamp} {host} cybershield-behaviour: SHELL_FROM_CONTENT_APP app={pname} {common}")
+    args = title.split()
+    target = exe if DOWNLOAD_DIRS.match(exe) else next((a for a in args[1:3] if DOWNLOAD_DIRS.match(a)), "")
+    if target:
+        try:
+            age = int((now or time.time()) - os.stat(target).st_mtime)
+        except OSError:
+            age = -1
+        temporary = not target.startswith(("/home/", "/root/"))
+        if temporary or 0 <= age <= RECENT_DOWNLOAD_SEC:
+            out.append(f"{stamp} {host} cybershield-behaviour: EXEC_FROM_DOWNLOAD path=\"{sanitize_field(target, 200)}\" "
+                       f"where={'temporary' if temporary else 'downloads'} age={age if age >= 0 else '?'}s {common}")
+    return out
+
+
+def write_behaviour(lines, path=BEHAVIOUR_LOG):
+    if not lines:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        for line in lines:
+            f.write(line + "\n")
+
+
 # --------------------------------------------------------------------------- replay and case studies (v4.25)
 
 CASES_PATHS = ["/etc/cybershield/cases.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "cases.json")]
@@ -4523,10 +4597,16 @@ def replay(lines, rules=None):
             if tree:
                 al["lineage"] = tree
             out.append(al)
-    for item in lines:
+    queue = list(lines)
+    while queue:
+        item = queue.pop(0)
         source, line = item["source"], item["line"]
         t["now"] = line_epoch(line) or t["now"]
-        lineage.observe(line)
+        started = lineage.observe(line) if source == AUDIT_LOG else None
+        if started:
+            stamp = datetime.fromtimestamp(t["now"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            queue[0:0] = [{"source": BEHAVIOUR_LOG, "line": re.sub(r"^\S+", stamp, b)}
+                          for b in behaviour_events(lineage, started, proc="/nonexistent", now=t["now"], host="oem")]
         for al in evaluate_sigma_alerts(line, rules, source):
             if al.get("path_exclude") and assembler.hold(line, al):
                 continue

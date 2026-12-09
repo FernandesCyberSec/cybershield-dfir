@@ -1,0 +1,35 @@
+title: Shell Started by a Browser, Document Viewer or Mail Client
+id: 8248c683-4f9f-410f-9829-7fe2bbb3ca98
+status: experimental
+description: "A command shell (bash, sh, dash, zsh) was started by a program that opens untrusted content: a web browser, a PDF or image viewer, LibreOffice or Thunderbird. Malicious pages, documents and attachments that exploit these programs, or trick them into running a script, show up exactly like this (CyberShield behaviour monitor, from auditd's records of programs started in login sessions)."
+references:
+    - https://attack.mitre.org/techniques/T1203/
+    - https://attack.mitre.org/techniques/T1204/002/
+author: Joao Fernandes
+date: 2026-12-09
+tags:
+    - attack.execution
+    - attack.t1203
+    - attack.t1204.002
+logsource:
+    product: linux
+    service: cybershield_behaviour
+detection:
+    selection:
+        - 'cybershield-behaviour: SHELL_FROM_CONTENT_APP'
+    condition: selection
+falsepositives:
+    - "Helpers the applications start through a shell script installed by a package (xdg-open and scripts under /usr/lib, /usr/share): excluded by the behaviour monitor"
+    - "A browser extension or document macro you installed on purpose that runs local commands"
+level: high
+cybershield:
+    id: cs-lin-036
+    cvss: 7.8
+    sla: 30 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H
+    tactic: TA0002 Execution
+    mitre: 'T1203 Exploitation for Client Execution'
+    cwe: CWE-94 (Improper Control of Generation of Code)
+    sensor: CyberShield behaviour monitor (auditd cs_exec)
+    references: [ISO27001-A.8.7, CSF-DE.CM-09, NIS2-21-2-b]
+    note: "Read cmd= (what the shell was asked to run) and the process tree. Then look at what the browser or viewer had just opened (Downloads, the browser history, the mail)."

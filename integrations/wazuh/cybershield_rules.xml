@@ -371,6 +371,26 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100250" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-036$</field>
+    <description>CyberShield cs-lin-036: Shell Started by a Browser, Document Viewer or Mail Client on $(host) (score 7.8)</description>
+    <mitre>
+      <id>T1203</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100251" level="8">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-037$</field>
+    <description>CyberShield cs-lin-037: Program Run From Downloads or a Temporary Folder on $(host) (score 6.0)</description>
+    <mitre>
+      <id>T1204.002</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

@@ -1546,6 +1546,76 @@
     ]
   },
   {
+    "id": "cs-lin-036",
+    "title": "Shell Started by a Browser, Document Viewer or Mail Client",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/behaviour.log",
+    "keyword_groups": [
+      [
+        "cybershield-behaviour: SHELL_FROM_CONTENT_APP"
+      ]
+    ],
+    "cvss": 7.8,
+    "severity": "HIGH",
+    "sla": "30 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1203 Exploitation for Client Execution",
+    "cwe": "CWE-94 (Improper Control of Generation of Code)",
+    "sensor": "CyberShield behaviour monitor (auditd cs_exec)",
+    "compliance": "ISO/IEC 27001:2022 A.8.7 | NIST CSF 2.0 DE.CM-09 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "ISO27001-A.8.7",
+      "CSF-DE.CM-09",
+      "NIS2-21-2-b"
+    ],
+    "note": "Read cmd= (what the shell was asked to run) and the process tree. Then look at what the browser or viewer had just opened (Downloads, the browser history, the mail).",
+    "falsepositives": [
+      "Helpers the applications start through a shell script installed by a package (xdg-open and scripts under /usr/lib, /usr/share): excluded by the behaviour monitor",
+      "A browser extension or document macro you installed on purpose that runs local commands"
+    ],
+    "sigma_id": "8248c683-4f9f-410f-9829-7fe2bbb3ca98",
+    "tags": [
+      "attack.execution",
+      "attack.t1203",
+      "attack.t1204.002"
+    ]
+  },
+  {
+    "id": "cs-lin-037",
+    "title": "Program Run From Downloads or a Temporary Folder",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/behaviour.log",
+    "keyword_groups": [
+      [
+        "cybershield-behaviour: EXEC_FROM_DOWNLOAD"
+      ]
+    ],
+    "cvss": 6.0,
+    "severity": "MEDIUM",
+    "sla": "4 h",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1204.002 User Execution: Malicious File",
+    "cwe": "CWE-494 (Download of Code Without Integrity Check)",
+    "sensor": "CyberShield behaviour monitor (auditd cs_exec)",
+    "compliance": "ISO/IEC 27001:2022 A.8.7 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.7",
+      "CSF-DE.CM-09"
+    ],
+    "note": "Recorded in the vault; queued only if your queue threshold is 6.0 or lower. Check the file (sha256sum, file, AI indicators from cs-lin-033) and where it came from before running it again.",
+    "falsepositives": [
+      "Installers and AppImages you downloaded and ran on purpose",
+      "Build and test tools that run scripts from /tmp (pip, compilers, test suites)"
+    ],
+    "sigma_id": "bd01d7ba-a909-45b8-a0ba-f8afe7d21cf4",
+    "tags": [
+      "attack.execution",
+      "attack.t1204.002"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",
