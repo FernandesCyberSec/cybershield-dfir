@@ -403,7 +403,7 @@
     ],
     [
      "size=96->193",
-     "it grew by about one key line"
+     "size before -> after, in bytes: one SSH key line is about 100 bytes or more"
     ],
     [
      "sha256=7d1a..->a90c..",
@@ -466,7 +466,7 @@
     ],
     [
      "size=-->24",
-     "one library path"
+     "size before -> after, in bytes ('-' = the file did not exist)"
     ],
     [
      "context=interactive",
@@ -672,7 +672,7 @@
    "fields": [
     [
      "syscall=263",
-     "unlinkat: delete (on x86-64; arch=c000003e). 82 rename, 76/77 truncate"
+     "the call, by number on x86-64 (arch=c000003e): 263 unlinkat = delete, 82 rename, 76/77 truncate"
     ],
     [
      "auid=1000 ses=3 tty=pts0",
@@ -684,7 +684,7 @@
     ],
     [
      "comm/exe",
-     "rm, /usr/bin/rm"
+     "the program that did it, by name and by file"
     ],
     [
      "items=2",
@@ -894,7 +894,7 @@
     ],
     [
      "path=/tmp/...",
-     "a temporary folder: nothing there should need protecting"
+     "the file; in a temporary folder nothing should need protecting"
     ]
    ],
    "walkthrough": [
@@ -1144,7 +1144,7 @@
     ],
     [
      "user=root",
-     "the target: root"
+     "the target account"
     ],
     [
      "tty=/dev/pts/1",
@@ -1345,7 +1345,7 @@
     ],
     [
      "comm/exe",
-     "sed, /usr/bin/sed: not an account tool"
+     "the program that wrote the file: an account tool (useradd, usermod, passwd, chpasswd) is expected; anything else (sed, tee, an editor) is not"
     ],
     [
      "auid=1000 ses=3",
@@ -1615,11 +1615,11 @@
     ],
     [
      "comm/exe",
-     "the sandboxed program (here the document viewer)"
+     "the sandboxed program that was stopped"
     ],
     [
      "syscall=59",
-     "the forbidden call: 59 is execve on x86-64 (start a program)"
+     "the forbidden call's number on x86-64 (59 execve: start a program; 57 fork; 101 ptrace); ausyscall followed by the number names it"
     ],
     [
      "code=0x0",
@@ -1793,7 +1793,7 @@
     ],
     [
      "{TCP} src:port -> dst:port",
-     "direction: here from the internet to this machine's port 8080"
+     "the protocol and the direction: source address:port -> destination address:port"
     ]
    ],
    "walkthrough": [
@@ -1925,7 +1925,7 @@
     ],
     [
      "PATH=\"/tmp/.x/updater\"",
-     "the program: a hidden folder in /tmp"
+     "the program that made the connection (a hidden or temporary folder, as in the lesson's example, is a warning sign)"
     ],
     [
      "CMDLINE=",
@@ -2085,7 +2085,7 @@
     ],
     [
      "verdict=key",
-     "an API key is embedded (exec-endpoint: an executable calling an AI endpoint)"
+     "what kind of finding: key = an API key is embedded; exec-endpoint = an executable that calls an AI endpoint"
     ],
     [
      "indicators=",
@@ -2142,7 +2142,7 @@
     ],
     [
      "app=xreader",
-     "the application that started the shell (here Linux Mint's document viewer)"
+     "the application that started the shell: a browser, document viewer, office suite or mail client"
     ],
     [
      "parent=",
@@ -2154,7 +2154,7 @@
     ],
     [
      "cmd=",
-     "what the shell was asked to run: here download a script and run it"
+     "what the shell was asked to run"
     ],
     [
      "pid=8812 ppid=8790",

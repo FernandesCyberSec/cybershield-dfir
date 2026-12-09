@@ -1,0 +1,138 @@
+"""The graphical console and dashboard, opened on a display (Xvfb in CI): each tab shows what it should.
+
+Skipped when tkinter or a display is missing, unless CYBERSHIELD_GUI_TESTS=1 (as in CI), where that is a failure."""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from linux import cybershield_linux as cs  # noqa: E402
+
+try:
+    import tkinter as tk
+    tk.Tk().destroy()
+    GUI = True
+except Exception:  # noqa: BLE001 - no tkinter or no display
+    GUI = False
+if not GUI and os.environ.get("CYBERSHIELD_GUI_TESTS") == "1":
+    raise RuntimeError("CYBERSHIELD_GUI_TESTS=1 but tkinter or the display is not available")
+pytestmark = pytest.mark.skipif(not GUI, reason="needs tkinter and a display (run under xvfb-run)")
+
+SU = ("Dec  9 11:19:45 oem su: pam_unix(su-l:auth): authentication failure; logname=mint uid=1000 euid=0 tty=/dev/pts/1 "
+      "ruser=mint rhost=  user=root")
+CRON = ('type=SYSCALL msg=audit(1796825000.100:7): arch=c000003e syscall=257 success=yes exit=3 auid=1000 uid=0 ses=3 '
+        'comm="tee" exe="/usr/bin/tee" key="cs_persist" name="/etc/cron.d/backup-nas"')
+
+
+def texts(w):
+    """Every text a widget and its children show, in order."""
+    out = []
+    cls = w.winfo_class()
+    if cls in ("Label", "Button", "Menubutton"):
+        out.append(str(w.cget("text")))
+    elif cls == "Text":
+        out.append(w.get("1.0", "end"))
+    for c in w.winfo_children():
+        out += texts(c)
+    return out
+
+
+def copy_icons(w):
+    n = 1 if w.winfo_class() == "Canvas" and int(w.cget("width")) == 16 else 0
+    return n + sum(copy_icons(c) for c in w.winfo_children())
+
+
+def find(w, cls):
+    if w.winfo_class() == cls:
+        return w
+    for c in w.winfo_children():
+        hit = find(c, cls)
+        if hit is not None:
+            return hit
+    return None
+
+
+@pytest.fixture
+def capture(monkeypatch, tmp_path):
+    """Opens a window, runs `look(root)` instead of waiting for the user, then closes it."""
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    seen = {}
+
+    def install(look):
+        def mainloop(self, *a):
+            self.update()
+            seen["result"] = look(self)
+            self.destroy()
+        monkeypatch.setattr(tk.Tk, "mainloop", mainloop)
+        return seen
+    return install
+
+
+def _cfg(tmp_path):
+    os.makedirs(tmp_path / "v", exist_ok=True)
+    return {"vault_log": str(tmp_path / "v" / "a.log")}
+
+
+def console_tabs(root):
+    nb = find(root, "TNotebook")
+    return [nb.nametowidget(t) for t in nb.tabs()]
+
+
+def test_console_learn_tab_answers_the_questions_with_copyable_steps(capture, tmp_path):
+    seen = capture(lambda root: [(texts(t), copy_icons(t)) for t in console_tabs(root)])
+    alert = {"id": "cs-lin-011", "title": "Local Password Authentication Failure", "details": SU, "evidence": SU,
+             "timestamp": "2026-12-09 11:19:45", "cvss": 4.0, "severity": "MEDIUM", "entry_digest": "ab" * 32}
+    cs.launch_triage_gui(alert, _cfg(tmp_path))
+    tabs = seen["result"]
+    assert len(tabs) == 6 and all(t[0] for t in tabs)
+    learn, icons = "\n".join(tabs[3][0]), tabs[3][1]
+    for q in ("1. WHAT HAPPENED?", "2. WHAT IS IT?", "3. WHY DID IT HAPPEN?", "4. WHY DOES IT MATTER?", "5. WHAT TO DO?",
+              "6. THEN RESPOND, AND WHY"):
+        assert q in learn, q
+    assert SU in learn and "service su-l" in learn and "service sudo" not in learn
+    assert icons >= 8                                     # every investigation and response step can be copied
+    assert not cs.PLACEHOLDER_RE.search(learn)
+    assert "loginctl list-sessions" in learn and "awk -v t=pts/1" in learn    # the session on this alert's terminal
+    assert "RESPONSE PLAYBOOK" in "\n".join(tabs[5][0])
+
+
+def test_console_fills_steps_from_a_file_alert(capture, tmp_path):
+    seen = capture(lambda root: "\n".join(texts(console_tabs(root)[3])))
+    cs.launch_triage_gui({"id": "cs-lin-014", "title": "Cron Job Created or Modified", "details": CRON, "cvss": 7.2,
+                          "severity": "HIGH"}, _cfg(tmp_path))
+    learn = seen["result"]
+    assert "sudo cat /etc/cron.d/backup-nas" in learn and not cs.PLACEHOLDER_RE.search(learn)
+
+
+def test_console_unknown_rule(capture, tmp_path):
+    seen = capture(lambda root: "\n".join(texts(console_tabs(root)[3])))
+    cs.launch_triage_gui({"id": "cs-lin-999", "title": "x", "details": "x"}, _cfg(tmp_path))
+    assert cs.UI["EN"]["l_none"] in seen["result"]
+
+
+def test_dashboard_learn_menu_opens_its_three_windows(capture, tmp_path):
+    def look(root):
+        mb = next(w for w in root.winfo_children() for w in [w] + list(_walk(w))
+                  if w.winfo_class() == "Menubutton" and "Learn" in str(w.cget("text")))
+        menu = root.nametowidget(mb.cget("menu"))
+        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+        before = set(str(w) for w in root.winfo_children())
+        for i in range(len(labels)):
+            menu.invoke(i)
+            root.update()
+        new = [w for w in root.winfo_children() if str(w) not in before and w.winfo_class() == "Toplevel"]
+        return labels, ["\n".join(texts(w)) for w in new]
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    labels, windows = seen["result"]
+    assert len(labels) == 3 and len(windows) == 3
+    assert all(len(w) > 200 for w in windows)
+    assert "M1" in windows[0] and "cs-lin-037" in windows[1]
+
+
+def _walk(w):
+    for c in w.winfo_children():
+        yield c
+        yield from _walk(c)

@@ -10,7 +10,8 @@
    },
    {
     "title": "See what each user may do with sudo",
-    "cmd": "sudo -l -U $USER; sudo grep -rv '^#' /etc/sudoers.d/"
+    "cmd": "sudo -l -U {user}; sudo grep -rv '^#' /etc/sudoers.d/",
+    "without": "sudo -l -U \"$USER\"; sudo grep -rv '^#' /etc/sudoers.d/"
    }
   ],
   "lab": {
@@ -56,7 +57,8 @@
    },
    {
     "title": "Block the IP, if it is public",
-    "cmd": "sudo cybershield --block <IP>"
+    "cmd": "sudo cybershield --block {ip}",
+    "without": "sudo grep -oE 'from [0-9a-f.:]+ port' /var/log/auth.log | sort | uniq -c | sort -rn | head"
    }
   ],
   "lab": null,
@@ -75,7 +77,8 @@
    },
    {
     "title": "Look up the signature SID in the rules",
-    "cmd": "sudo grep -r 'sid:<SID>;' /var/lib/suricata/rules/ | head -3"
+    "cmd": "sudo grep -r 'sid:{sid};' /var/lib/suricata/rules/ | head -3",
+    "without": "sudo grep -oE '\\[1:[0-9]+:[0-9]+\\]' /var/log/suricata/fast.log | sort | uniq -c | tail -5"
    }
   ],
   "lab": null,
@@ -217,7 +220,8 @@
    },
    {
     "title": "See whether the account got locked",
-    "cmd": "sudo faillock --user $USER"
+    "cmd": "sudo faillock --user {user}",
+    "without": "sudo faillock"
    }
   ],
   "lab": null,
@@ -259,7 +263,8 @@
    },
    {
     "title": "See the new file's content",
-    "cmd": "sudo cat /etc/cron.d/<FILE>"
+    "cmd": "sudo cat {path}; sudo stat {path}",
+    "without": "sudo ls -la --time-style=full-iso /etc/cron.d /var/spool/cron/crontabs"
    }
   ],
   "lab": {
@@ -278,7 +283,8 @@
   "steps": [
    {
     "title": "See the file and what it runs",
-    "cmd": "systemctl cat <NAME>.service"
+    "cmd": "systemctl cat $(basename {path}) 2>/dev/null || sudo cat {path}",
+    "without": "systemctl list-unit-files --type=service --state=enabled --no-pager"
    },
    {
     "title": "See recently enabled services",
@@ -455,7 +461,8 @@
    },
    {
     "title": "See what else that session did",
-    "cmd": "sudo ausearch -k cs_exec --session <SESSION> -i | grep proctitle | tail -30"
+    "cmd": "sudo ausearch -k cs_exec --session {session} -i | grep proctitle | tail -30",
+    "without": "sudo ausearch -k cs_honeytoken -i --start today | grep -oE 'ses=[0-9]+' | sort -u"
    }
   ],
   "lab": {
@@ -474,7 +481,8 @@
   "steps": [
    {
     "title": "See every command of that session",
-    "cmd": "sudo ausearch -k cs_exec --session <SESSION> -i | grep proctitle"
+    "cmd": "sudo ausearch -k cs_exec --session {session} -i | grep proctitle",
+    "without": "sudo ausearch -k cs_exec -i --start recent | grep proctitle | tail -30"
    }
   ],
   "lab": {
@@ -512,11 +520,13 @@
   "steps": [
    {
     "title": "See that program's connections",
-    "cmd": "sudo grep 'opensnitch' /var/log/syslog | grep 'PATH=\"<PROGRAM>\"' | tail -5"
+    "cmd": "sudo grep -F 'CONNECTION - [' /var/log/syslog | grep -F {program} | tail -5",
+    "without": "sudo grep -F 'CONNECTION - [' /var/log/syslog | tail -5"
    },
    {
     "title": "See the process and who started it",
-    "cmd": "ps -o pid,ppid,user,cmd -C <NAME>"
+    "cmd": "ps -o pid,ppid,user,lstart,cmd -C \"$(basename {program})\"",
+    "without": "ps -eo pid,ppid,user,lstart,cmd --sort=start_time | tail -15"
    }
   ],
   "lab": {
@@ -568,8 +578,9 @@
     "cmd": "sudo ausearch -m SECCOMP -i --start today | tail -5"
    },
    {
-    "title": "Translate the call number",
-    "cmd": "ausyscall <NUMBER>"
+    "title": "Translate the call number into its name",
+    "cmd": "ausyscall {syscall}",
+    "without": "sudo ausearch -m SECCOMP -i --start today | grep -oE 'syscall=[a-z0-9_]+' | sort | uniq -c"
    }
   ],
   "lab": null,
@@ -607,7 +618,8 @@
   "steps": [
    {
     "title": "See the file and its attributes",
-    "cmd": "lsattr <PATH>; ls -la <PATH>"
+    "cmd": "sudo lsattr {path}; sudo ls -la {path}",
+    "without": "sudo lsattr -d /tmp /var/tmp /dev/shm /etc/cron.d /root/.ssh 2>/dev/null; sudo lsattr /etc/cron.d /tmp 2>/dev/null | grep -- '-i-'"
    }
   ],
   "lab": {
@@ -626,11 +638,13 @@
   "steps": [
    {
     "title": "Do not run the file; compute its hash",
-    "cmd": "sha256sum <PATH>"
+    "cmd": "sha256sum {path}",
+    "without": "ls -lt --time-style=full-iso ~/Downloads /tmp | head -20"
    },
    {
     "title": "See its first lines without running it",
-    "cmd": "head -20 <PATH>"
+    "cmd": "head -20 {path}",
+    "without": "ls -lt --time-style=full-iso ~/Downloads /tmp | head -20"
    }
   ],
   "lab": {
@@ -649,7 +663,8 @@
   "steps": [
    {
     "title": "Read the file: every Invoke line is a command root will run",
-    "cmd": "cat /etc/apt/apt.conf.d/<NAME>"
+    "cmd": "cat {path}",
+    "without": "ls -la --time-style=full-iso /etc/apt/apt.conf.d"
    },
    {
     "title": "See every hook APT has right now",
@@ -689,7 +704,8 @@
    },
    {
     "title": "Show the key fingerprint and compare it with the one on the vendor's site",
-    "cmd": "gpg --show-keys /etc/apt/keyrings/<NAME>.gpg"
+    "cmd": "gpg --show-keys {path}",
+    "without": "for f in /etc/apt/keyrings/* /etc/apt/trusted.gpg.d/*; do echo \"== $f\"; gpg --show-keys \"$f\" 2>/dev/null | head -3; done"
    },
    {
     "title": "See who added it (commands run with sudo)",

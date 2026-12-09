@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.27.1"
+__version__ = "4.28.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3707,7 +3707,10 @@ def exceptions_check(cfg, now=None):
 
 PLAYBOOK_PATHS = ["/etc/cybershield/playbooks.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "playbooks.json")]
 STEP_RESULTS = ("done", "skipped", "not-applicable")
-PLAYBOOK_VARS = ("path", "ip", "user", "exe", "rule")
+PLAYBOOK_VARS = ("path", "ip", "user", "exe", "rule", "tty", "session", "sid", "syscall", "program")
+VAR_LABELS = {"path": "file path", "ip": "IP address", "user": "account", "exe": "program", "rule": "rule", "tty": "terminal",
+              "session": "audit session number", "sid": "signature id (SID)", "syscall": "system call number",
+              "program": "program path"}
 
 
 def load_playbooks(paths=None):
@@ -3749,6 +3752,22 @@ def alert_values(alert):
     m = re.search(r'\bexe="([^"]+)"', text)
     if m:
         vals["exe"] = m.group(1)
+    m = re.search(r"\btty=(?:/dev/)?(pts/?\d+|tty\d+)\b", text)
+    if m:
+        vals["tty"] = re.sub(r"^pts(\d)", r"pts/\1", m.group(1))
+    m = re.search(r"\bses=(\d+)\b", text)
+    if m and m.group(1) != "4294967295":
+        vals["session"] = m.group(1)
+    m = re.search(r"\[1:(\d+):\d+\]", text)
+    if m:
+        vals["sid"] = m.group(1)
+    m = re.search(r"\btype=SECCOMP\b.*?\bsyscall=(\d+)\b", text)
+    if m:
+        vals["syscall"] = m.group(1)
+    m = re.search(r'\bPATH="(/[^"]+)"', text)
+    vals_program = vals.get("exe") or (m.group(1) if m else None)
+    if vals_program:
+        vals["program"] = vals_program
     return vals
 
 
@@ -3757,6 +3776,40 @@ def fill_command(cmd, vals):
     import shlex
     return re.sub(r"\{(" + "|".join(PLAYBOOK_VARS) + r")\}",
                   lambda m: shlex.quote(vals[m.group(1)]) if vals.get(m.group(1)) else f"<{m.group(1).upper()}>", cmd)
+
+
+def step_vars(cmd):
+    return list(dict.fromkeys(re.findall(r"\{(" + "|".join(PLAYBOOK_VARS) + r")\}", cmd or "")))
+
+
+PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z_]*>|\b(?:SESSION_ID|FILE|NAME|SID|NUMBER|PROGRAM)\b(?!=)")
+
+
+def step_problems(step):
+    """Why a step's commands could not be copied and run as shown: placeholders to edit by hand, or a value from the
+    alert with no 'without' command for alerts whose line lacks it."""
+    out = []
+    for field in ("cmd", "without"):
+        if PLACEHOLDER_RE.search(step.get(field) or ""):
+            out.append(f"has a placeholder to edit by hand in its {field}")
+    needs = [v for v in step_vars(step.get("cmd")) if v != "rule"]
+    if needs and not step.get("without"):
+        out.append(f"needs {', '.join(needs)} from the alert but has no 'without' command")
+    if [v for v in step_vars(step.get("without")) if v != "rule"]:
+        out.append("its 'without' command needs a value from the alert")
+    return out
+
+
+def fill_step(step, vals, from_alert=True):
+    """(command, note) for a playbook or card step: its command filled from the alert; when the alert's line lacks a
+    value the command needs, the step's 'without' command instead (it finds the value), and a note saying so."""
+    cmd = step.get("cmd", "")
+    missing = [v for v in step_vars(cmd) if not vals.get(v)]
+    if missing and step.get("without"):
+        names = " and ".join(VAR_LABELS.get(v, v) for v in missing)
+        why = f"This alert's log line has no {names}" if from_alert else f"Without an alert there is no {names} to fill in"
+        return fill_command(step["without"], vals), why + ": this command finds it."
+    return fill_command(cmd, vals), ""
 
 
 def response_records(cfg, digest):
@@ -3795,7 +3848,9 @@ def playbook_text(alert, cfg=None, data=None):
         mark = " [CHANGES]" if s.get("changes_system") else ""
         rec = done.get(n)
         status = f"   ✓ {rec[0]} by {rec[1]} at {rec[2]}" + (f": {rec[3]}" if rec[3] else "") if rec else ""
-        out += [f"{n}. {s['phase'].upper()}: {s['title']}{mark}{status}", f"   {s['why']}", f"   $ {fill_command(s['cmd'], vals)}", ""]
+        cmd, note = fill_step(s, vals, from_alert=bool(alert.get("details") or alert.get("log")))
+        out += [f"{n}. {s['phase'].upper()}: {s['title']}{mark}{status}", f"   {s['why']}"] + ([f"   {note}"] if note else [])
+        out += [f"   $ {cmd}", ""]
     if alert.get("entry_digest"):
         out.append(f"Record each step (root): sudo cybershield --playbook {alert['entry_digest'][:12]} --step N --result "
                    f"{'|'.join(STEP_RESULTS)} --note TEXT")
@@ -3929,6 +3984,63 @@ def evidence_fields(lesson, line):
     return rows
 
 
+PAM_SERVICES = {
+    "sudo": "sudo, one command run as another user (usually root)",
+    "su": "su, switching to another user in the same terminal",
+    "su-l": "su -l (or su -), switching to another user with a full login shell",
+    "login": "a login on a text console",
+    "sshd": "a remote login over SSH",
+    "polkit-1": "the graphical administrator prompt (PolicyKit)",
+    "cinnamon-screensaver": "unlocking the Cinnamon screen lock",
+    "lightdm": "the graphical login screen (LightDM)",
+    "gdm-password": "the graphical login screen (GDM)",
+    "cron": "a scheduled task starting",
+    "systemd-user": "the start of a user's background session",
+    "passwd": "a password change",
+    "chfn": "a change of account details",
+}
+
+
+def _field_tokens(text):
+    return [t for t in re.split(r'[=():\[\]\s"/,;]+', text or "") if t]
+
+
+def explain_field(value, sample_value, meaning):
+    """A field's explanation for this line: the lesson's words, with the example's values that differ replaced by this
+    line's (pam_unix(sudo:auth) explained as 'service sudo' becomes 'service su-l' for su -l), and the PAM service named."""
+    out = meaning
+    if sample_value and value != sample_value:
+        a, b = _field_tokens(sample_value), _field_tokens(value)
+        if len(a) == len(b):
+            for x, y in zip(a, b):
+                if x != y and len(x) >= 3 and not x.isdigit() and not re.search(rf"(?<![\w-]){re.escape(y)}(?![\w-])", out):
+                    out = re.sub(rf"(?<![\w-]){re.escape(x)}(?![\w-])", lambda m, y=y: y, out)
+    m = re.match(r"[\w.-]+\(([\w.-]+):", value or "")
+    if m and m.group(1) in PAM_SERVICES:
+        out += f". Here: {PAM_SERVICES[m.group(1)]}"
+    m = re.search(r"\buid=(\d+)\b.*\beuid=(\d+)\b", value or "")
+    if m:
+        who = lambda u: "root" if u == "0" else f"user id {u}"
+        out += f". Here: started by {who(m.group(1))}, running with the rights of {who(m.group(2))}"
+    return out
+
+
+def evidence_explained(lesson, line):
+    """(value found in the line, its explanation for this line) for each field the lesson explains and the line has."""
+    sample = {k: v for k, v, _ in evidence_fields(lesson, lesson.get("sample", ""))}
+    svc = lambda text: (re.search(r"\bpam_unix\(([\w.-]+):", text or "") or re.search(r"^\S+ +\d+ [\d:]+ \S+ ([\w.-]+)[\[:]", text or ""))
+    was, now = svc(lesson.get("sample", "")), svc(line)
+    rows = []
+    for key, value, meaning in evidence_fields(lesson, line):
+        if not value:
+            continue
+        text = explain_field(value, sample.get(key), meaning)
+        if was and now and was.group(1) != now.group(1):      # a remark about the example's service does not apply here
+            text = re.sub(rf" ?\([^()]*(?<![\w-]){re.escape(was.group(1))}(?![\w-])[^()]*\)", "", text)
+        rows.append((key, value, text))
+    return rows
+
+
 def _real_commands(cmd, sample, real):
     """A lesson command with the sample's path, address, account and program replaced by the real alert's."""
     import shlex
@@ -3960,7 +4072,9 @@ def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
     real = str((alert or {}).get("evidence") or (alert or {}).get("details") or "")
     if lesson and real:
         out += ["YOUR EVIDENCE (the log line of this alert, as recorded)", "  " + real, ""]
-        for key, value, meaning in evidence_fields(lesson, real):
+        found = {k: (v, m) for k, v, m in evidence_explained(lesson, real)}
+        for key, _, meaning in evidence_fields(lesson, real):
+            value, meaning = found.get(key, (None, meaning))
             out.append(f"  {key:<24} {('-> ' + value) if value else '(not in this line)'}")
             out.append(f"  {'':<24} {meaning}")
         out += ["", "  The lesson's own example, for comparison:", "  " + lesson["sample"], ""]
@@ -3979,7 +4093,8 @@ def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
     else:
         out.append("INVESTIGATION")
         for n, s in enumerate(card.get("steps", []), 1):
-            out += [f"  {n}. {s['title']}", f"     $ {s['cmd']}"]
+            cmd, note = fill_step(s, alert_values({"id": rid, "details": real}), from_alert=bool(real))
+            out += [f"  {n}. {s['title']}"] + ([f"     {note}"] if note else []) + [f"     $ {cmd}"]
         out += ["", "  (A full lesson, with example output and indicators, is planned for this rule.)", ""]
     if card.get("lab"):
         out += ["PRACTICE", f"  cybershield --lab {rid}   (runs a harmless trigger, waits for the detection, undoes it)", ""]
@@ -4012,7 +4127,7 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
            f"Rule {rid} ({rule.get('title') or alert.get('title', '')}) matched this log line"
            + (f" at {alert['timestamp']}" if alert.get("timestamp") else "") + ":", "", "  " + (real[:1500] or "(no log line recorded)")]
     if lesson and real:
-        rows = [(k, v, m) for k, v, m in evidence_fields(lesson, real) if v]
+        rows = evidence_explained(lesson, real)
         if rows:
             txt += ["", "Reading the line, field by field:"]
             for key, value, meaning in rows:
@@ -4049,7 +4164,8 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
                            + f"\n\nWhy, and how to read it: {w['interpret']}"))
     else:
         for n, s in enumerate(card.get("steps", []), 1):
-            blocks.append(("step", f"Step {n}: {s['title']}", s["cmd"]))
+            cmd, note = fill_step(s, alert_values({"id": rid, "details": real}), from_alert=bool(real))
+            blocks.append(("step", f"Step {n}: {s['title']}" + (f"\n{note}" if note else ""), cmd))
 
     pid, pb = playbook_for(rid, books)
     vals = alert_values({"id": rid, "details": real})
@@ -4057,8 +4173,9 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
                            "CHANGES THE SYSTEM alter this machine: preserve the evidence first. Record each step in tab 6. Response."))
     for n, s in enumerate(pb["steps"], 1):
         mark = "   [CHANGES THE SYSTEM]" if s.get("changes_system") else ""
-        blocks.append(("step", f"{s['phase']} {n}: {s['title']}{mark}", fill_command(s["cmd"], vals)))
-        blocks.append(("card", "Why: " + s["why"]))
+        cmd, note = fill_step(s, vals, from_alert=bool(real))
+        blocks.append(("step", f"{s['phase']} {n}: {s['title']}{mark}", cmd))
+        blocks.append(("card", "Why: " + s["why"] + (f"\n{note}" if note else "")))
 
     if card.get("lab"):
         lab = card["lab"]
@@ -4232,6 +4349,15 @@ def validate_content(d):
         for step in case.get("analysis", []):
             if any(not isinstance(k, int) or not 1 <= k <= n_logs for k in step.get("evidence", [])):
                 problems.append(f"case {case.get('id')}: step '{step.get('title')}' cites a line that does not exist")
+    steps = [(f"playbook {pid}", st) for pid, b in books.get("playbooks", {}).items() for st in b.get("steps", [])]
+    steps += [(f"card {rid}", st) for rid, c in cards.items() if isinstance(c, dict) for st in c.get("steps", [])]
+    for rid, lesson in academy.get("lessons", {}).items():
+        problems += [f"lesson {rid}: '{w.get('title')}' has a placeholder to edit by hand" for w in lesson.get("walkthrough", [])
+                     if PLACEHOLDER_RE.search(w.get("cmd", ""))]
+    for where, st in steps:
+        problems += [f"{where}: '{st.get('title')}' {p}" for p in step_problems(st)]
+        if st.get("without"):
+            commands.append((where, st["without"]))
     for where, cmd in commands:
         if any(p.search(cmd) for p in DANGEROUS_COMMAND_RES):
             problems.append(f"{where}: dangerous command refused: {cmd[:80]}")
@@ -5421,13 +5547,15 @@ def explain_rule(rid, lang="EN", learn=None, rules=None, juris="EU"):
     head = f"{rid} — {rule.get('title', '?')}"
     if rule:
         mitre = rule.get("mitre", "-")
-        head += f"\nScore {rule.get('cvss', '?')} ({rule.get('severity', '?')}) | MITRE ATT&CK®: {mitre if mitre != '-' else t['no_technique']}"
+        head += f"\nScore {rule.get('cvss', '?')} ({rule.get('severity', '?')}) | MITRE ATT&CK®: {mitre if mitre != '-' else REPORT_TEXT['EN']['no_technique']}"
     if not card:
         return f"{head}\n\n{t['l_none']}"
     out = [head, "", t["l_what"], "  " + card["what"], "", t["l_why"], "  " + card["why"], "",
            t["l_attacker"], "  " + card["attacker"], ""]
     for n, step in enumerate(card.get("steps", []), 1):
-        out += [t["l_step"].format(n=n, title=step["title"]), "  $ " + step["cmd"].replace("\n", "\n  $ "), ""]
+        cmd, note = fill_step(step, {"rule": rid}, from_alert=False)
+        out += [t["l_step"].format(n=n, title=step["title"])] + ([f"  {note}"] if note else [])
+        out += ["  $ " + cmd.replace("\n", "\n  $ "), ""]
     lab = card.get("lab")
     if lab:
         out += [t["l_lab"], "  $ " + lab["cmd"], "  -> " + t["l_expect"].format(rid=lab["expect"])]

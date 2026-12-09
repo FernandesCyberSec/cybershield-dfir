@@ -31,6 +31,11 @@ jobs:
           python -m pyflakes linux/ tests/ tools/ emulation/ integrations/
       - name: Run tests
         run: python -m pytest -q tests/
+      - name: GUI tests (console and dashboard on a virtual display)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb python3-tk python3-pytest
+          CYBERSHIELD_GUI_TESTS=1 xvfb-run -a /usr/bin/python3 -m pytest -q -p no:cacheprovider tests/test_gui.py
       - name: Build the single-file Linux installer
         run: |
           bash tools/build_linux_installer.sh dist

@@ -1,5 +1,5 @@
 {
- "_comment": "Response playbooks (NIST SP 800-61r3 phases). Teaching and guidance: commands are shown, never run by CyberShield. {path} {ip} {user} {exe} {rule} are filled from the alert.",
+ "_comment": "Response playbooks (NIST SP 800-61r3 phases). Teaching and guidance: commands are shown, never run by CyberShield. {path} {ip} {user} {exe} {rule} {tty} {session} {sid} {syscall} {program} are filled from the alert; when the alert's line lacks one, the step's 'without' command is shown instead (it finds the value).",
  "preserve": {
   "phase": "Preserve",
   "title": "Keep the evidence before changing anything",
@@ -19,28 +19,32 @@
      "title": "Read the job",
      "cmd": "sudo cat {path}; sudo stat {path}",
      "why": "A job that downloads, decodes or runs something from /tmp, /dev/shm or a home folder is persistence.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ls -la --time-style=full-iso /etc/cron.d /etc/cron.daily /var/spool/cron/crontabs"
     },
     {
      "phase": "Analyse",
      "title": "Who wrote it",
      "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
      "why": "auditd records the program, user and login session that wrote the file.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ausearch -k cs_persist -i --start recent | grep -E 'name=/etc/cron|name=/var/spool/cron' | tail -20"
     },
     {
      "phase": "Analyse",
      "title": "Is it from a package",
      "cmd": "dpkg -S {path} || echo 'not shipped by any package'",
      "why": "Package jobs are normal; a job no package owns needs an owner and a reason.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "for f in /etc/cron.d/*; do dpkg -S \"$f\" >/dev/null 2>&1 || echo \"not from a package: $f\"; done"
     },
     {
      "phase": "Contain",
      "title": "Disable it, keeping a copy",
      "cmd": "sudo cybershield --quarantine {path} --reason 'unknown cron job, incident {rule}'",
      "why": "Out of /etc/cron.d the job no longer runs; the quarantine keeps it compressed, hashed and recorded in the vault (undo: --restore).",
-     "changes_system": true
+     "changes_system": true,
+     "without": "for f in /etc/cron.d/*; do dpkg -S \"$f\" >/dev/null 2>&1 || echo \"not from a package: $f\"; done"
     },
     {
      "phase": "Eradicate",
@@ -69,35 +73,40 @@
      "title": "Read the unit",
      "cmd": "sudo systemctl cat $(basename {path}); sudo stat {path}",
      "why": "ExecStart shows what runs and as which user.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "systemctl list-unit-files --state=enabled --no-pager; ls -la --time-style=full-iso /etc/systemd/system ~/.config/systemd/user 2>/dev/null"
     },
     {
      "phase": "Analyse",
      "title": "Who wrote it",
      "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
      "why": "Program, user and session that created the unit.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ausearch -k cs_persist -i --start recent | grep -E 'name=.*systemd' | tail -20"
     },
     {
      "phase": "Analyse",
      "title": "Is it from a package",
      "cmd": "dpkg -S {path} || echo 'not shipped by any package'",
      "why": "Units in /etc/systemd/system are usually local; packages ship theirs in /lib/systemd/system.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "for f in /etc/systemd/system/*.service; do dpkg -S \"$f\" >/dev/null 2>&1 || echo \"not from a package: $f\"; done"
     },
     {
      "phase": "Contain",
      "title": "Stop and disable it",
      "cmd": "sudo systemctl disable --now $(basename {path})",
      "why": "Stops the service now and at boot.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "for f in /etc/systemd/system/*.service; do dpkg -S \"$f\" >/dev/null 2>&1 || echo \"not from a package: $f\"; done"
     },
     {
      "phase": "Eradicate",
      "title": "Move the unit out, keeping a copy",
      "cmd": "sudo cybershield --quarantine {path} --reason 'unknown systemd unit, incident {rule}' && sudo systemctl daemon-reload",
      "why": "systemd forgets it after the reload; the quarantine keeps it for analysis.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "for f in /etc/systemd/system/*.service; do dpkg -S \"$f\" >/dev/null 2>&1 || echo \"not from a package: $f\"; done"
     },
     {
      "phase": "Recover",
@@ -119,14 +128,16 @@
      "title": "List the keys and their fingerprints",
      "cmd": "sudo ssh-keygen -lf {path}; sudo cat {path}",
      "why": "Each line is a key that can log in as this user without a password.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do sudo test -f \"$f\" && echo \"== $f\" && sudo ssh-keygen -lf \"$f\"; done"
     },
     {
      "phase": "Analyse",
      "title": "Who wrote it",
      "cmd": "sudo ausearch -k cs_persist -i -f {path} 2>/dev/null | tail -20; sudo ausearch -k cs_exec -i --start today | grep -E 'authorized_keys|ssh-copy-id' | tail -20",
      "why": "auditd watches /root/.ssh directly (cs_persist); for other accounts, the commands run in login sessions (cs_exec). A shell redirection (echo >> file) leaves only the FIM record.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ausearch -k cs_exec -i --start today | grep -E 'authorized_keys|ssh-copy-id' | tail -20"
     },
     {
      "phase": "Analyse",
@@ -140,7 +151,8 @@
      "title": "Remove the unknown key",
      "cmd": "sudo cp -a {path} /root/authorized_keys.$(date +%s) && sudoedit {path}",
      "why": "Keep a copy, then delete only the line you do not recognise.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do sudo test -f \"$f\" && echo \"== $f\" && sudo ssh-keygen -lf \"$f\"; done"
     },
     {
      "phase": "Recover",
@@ -199,28 +211,32 @@
      "title": "Read it",
      "cmd": "sudo cat {path}; sudo stat {path}",
      "why": "A source decides where root installs from; a hook runs as root on every apt run; a key decides what is trusted.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "ls -la --time-style=full-iso /etc/apt/sources.list.d /etc/apt/keyrings /etc/apt/trusted.gpg.d /etc/apt/apt.conf.d"
     },
     {
      "phase": "Analyse",
      "title": "Who wrote it and is it from a package",
      "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40; dpkg -S {path} || echo 'not shipped by any package'",
      "why": "A third-party installer adding its repository is normal; check you ran one at that time.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ausearch -k cs_persist -i --start recent | grep -E 'name=/etc/apt' | tail -20"
     },
     {
      "phase": "Analyse",
      "title": "For a key: who it belongs to",
      "cmd": "gpg --show-keys {path} 2>/dev/null || sudo file {path}",
      "why": "Compare the key owner and fingerprint with the vendor's published one.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "for f in /etc/apt/keyrings/* /etc/apt/trusted.gpg.d/*; do echo \"== $f\"; gpg --show-keys \"$f\" 2>/dev/null | head -3; done"
     },
     {
      "phase": "Contain",
      "title": "Remove it, keeping a copy",
      "cmd": "sudo cybershield --quarantine {path} --reason 'unknown APT source, key or hook, incident {rule}' && sudo apt update",
      "why": "apt stops using it; the update shows nothing else is broken.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "ls -la --time-style=full-iso /etc/apt/sources.list.d /etc/apt/keyrings /etc/apt/trusted.gpg.d /etc/apt/apt.conf.d"
     },
     {
      "phase": "Recover",
@@ -245,7 +261,8 @@
      "title": "Look at the account",
      "cmd": "getent passwd {user}; id {user}; sudo chage -l {user}",
      "why": "UID 0, a login shell on a service account or a password set by hand are what attackers do.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "awk -F: '$3 >= 1000 && $3 < 65534 {print $1, $3, $6, $7}' /etc/passwd; sudo ausearch -k cs_identity -i --start recent | tail -20"
     },
     {
      "phase": "Analyse",
@@ -266,21 +283,24 @@
      "title": "Lock the account and end its sessions",
      "cmd": "sudo usermod -L -e 1 {user} && sudo pkill -KILL -u {user}",
      "why": "Locked password and expired account: it can no longer log in. Its files stay for analysis.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "awk -F: '$3 >= 1000 && $3 < 65534 {print $1, $3, $6, $7}' /etc/passwd; sudo ausearch -k cs_identity -i --start recent | tail -20"
     },
     {
      "phase": "Eradicate",
      "title": "Remove it after the evidence is kept",
      "cmd": "sudo userdel {user}",
      "why": "Only once the incident report is exported; use -r to remove the home folder only after copying it.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "awk -F: '$3 >= 1000 && $3 < 65534 {print $1, $3, $6, $7}' /etc/passwd; sudo ausearch -k cs_identity -i --start recent | tail -20"
     },
     {
      "phase": "Recover",
      "title": "Check its other footholds",
      "cmd": "sudo ls -la /etc/sudoers.d; sudo find / -xdev -user {user} -newer /etc/hostname 2>/dev/null | head -50",
      "why": "Sudo rights, SSH keys and files the account created.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "awk -F: '$3 >= 1000 && $3 < 65534 {print $1, $3, $6, $7}' /etc/passwd; sudo ausearch -k cs_identity -i --start recent | tail -20"
     }
    ]
   },
@@ -295,21 +315,24 @@
      "title": "See the attempts",
      "cmd": "sudo grep -E 'Failed password|authentication failure' /var/log/auth.log | grep -F '{ip}' | tail -30",
      "why": "Source, accounts tried and pace.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo grep -E 'Failed password|authentication failure' /var/log/auth.log | tail -30"
     },
     {
      "phase": "Analyse",
      "title": "Did any attempt succeed",
      "cmd": "sudo grep -E 'Accepted (password|publickey)' /var/log/auth.log | grep -F '{ip}'; last -i | head -20",
      "why": "A success from the same source turns this into a compromise: follow the account playbook.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo grep -E 'Accepted (password|publickey)' /var/log/auth.log | tail -20; last -i | head -20"
     },
     {
      "phase": "Contain",
      "title": "Block the source",
      "cmd": "sudo cybershield --block {ip}",
      "why": "Adds a UFW deny rule for a public address and records it in the vault.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "sudo grep -oE 'from [0-9a-f.:]+ port' /var/log/auth.log | sort | uniq -c | sort -rn | head"
     },
     {
      "phase": "Recover",
@@ -341,7 +364,8 @@
      "title": "Who may use sudo",
      "cmd": "sudo -l -U {user}; getent group sudo; sudo ls -la /etc/sudoers.d",
      "why": "Unexpected NOPASSWD lines or new files in sudoers.d are a backdoor.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "getent group sudo; sudo ls -la /etc/sudoers.d; sudo grep -rv '^#' /etc/sudoers.d/"
     },
     {
      "phase": "Analyse",
@@ -353,9 +377,10 @@
     {
      "phase": "Contain",
      "title": "Remove an unexpected sudo rule",
-     "cmd": "sudo cp -a /etc/sudoers.d /root/sudoers.d.$(date +%s) && sudo visudo -f /etc/sudoers.d/FILE",
-     "why": "Keep a copy, then edit or remove only the unexpected line (replace FILE with the file found above).",
-     "changes_system": true
+     "cmd": "sudo cp -a /etc/sudoers.d /root/sudoers.d.$(date +%s) && sudo visudo -f {path}",
+     "why": "Keep a copy of the folder, then edit or remove only the unexpected line; visudo checks the syntax before saving.",
+     "changes_system": true,
+     "without": "sudo ls -la --time-style=full-iso /etc/sudoers.d && sudo grep -rv '^#' /etc/sudoers.d/ && sudo visudo -c"
     }
    ]
   },
@@ -403,7 +428,8 @@
      "title": "Attributes changed",
      "cmd": "lsattr -d {path} 2>/dev/null; sudo lsattr /tmp /var/tmp /dev/shm 2>/dev/null | grep -- '-i-\\|-a-'",
      "why": "Immutable files in temporary folders are a way to keep malware from being deleted.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo lsattr /tmp /var/tmp /dev/shm 2>/dev/null | grep -- '-i-\\|-a-'"
     }
    ]
   },
@@ -425,14 +451,16 @@
      "title": "Is that program still running",
      "cmd": "ps -ef --forest | grep -v grep | grep -F \"$(basename {exe})\"",
      "why": "Find its parent process and how it started.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ausearch -k cs_honeytoken -i --start today | grep -E 'exe=|proctitle' | tail -10"
     },
     {
      "phase": "Contain",
      "title": "Stop the process",
      "cmd": "sudo pkill -KILL -f {exe}",
      "why": "Only once you know what it is and the report is exported.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "sudo ausearch -k cs_honeytoken -i --start today | grep -E 'exe=|proctitle' | tail -10"
     },
     {
      "phase": "Recover",
@@ -458,14 +486,16 @@
      "title": "Other alerts for this address",
      "cmd": "sudo grep -F '{ip}' /var/log/suricata/fast.log | tail -30",
      "why": "Signature names and direction: is this machine attacking or being attacked?",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo tail -30 /var/log/suricata/fast.log"
     },
     {
      "phase": "Analyse",
      "title": "Is there a live connection",
      "cmd": "sudo ss -tunap | grep -F '{ip}'",
      "why": "The process holding the connection is shown at the end of the line.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo ss -tunap state established"
     },
     {
      "phase": "Analyse",
@@ -479,7 +509,8 @@
      "title": "Block the address",
      "cmd": "sudo cybershield --block {ip}",
      "why": "UFW deny rule for a public address, recorded in the vault.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "sudo tail -30 /var/log/suricata/fast.log"
     }
    ]
   },
@@ -510,21 +541,24 @@
      "title": "For a downloaded file",
      "cmd": "sudo cat {path} | head -50; sha256sum {path}",
      "why": "Look for embedded API keys and endpoints; check the hash on a reputation service.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "ls -lt --time-style=full-iso ~/Downloads /tmp | head -20"
     },
     {
      "phase": "Contain",
      "title": "Quarantine the downloaded file",
      "cmd": "sudo cybershield --quarantine {path} --reason 'AI indicators in a download, incident {rule}'",
      "why": "Removes it from Downloads so nobody runs it, keeping a hashed copy (type, AI indicators and YARA matches recorded).",
-     "changes_system": true
+     "changes_system": true,
+     "without": "ls -lt --time-style=full-iso ~/Downloads /tmp | head -20"
     },
     {
      "phase": "Contain",
      "title": "Stop the agent",
      "cmd": "sudo pkill -KILL -f {exe}",
      "why": "Agents running without confirmations can change the system at machine speed.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "ps -eo pid,ppid,user,lstart,cmd --sort=start_time | tail -15"
     },
     {
      "phase": "Recover",
@@ -610,7 +644,8 @@
      "title": "Decide on containment",
      "cmd": "sudo cybershield --block {ip}",
      "why": "Only if a public address is involved and the activity is not legitimate.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "cybershield --list"
     }
    ]
   },
@@ -626,7 +661,8 @@
      "title": "See the failures",
      "cmd": "sudo grep -E ':auth\\): authentication failure' /var/log/auth.log | grep -F 'user={user}' | tail -20",
      "why": "pam_unix(SERVICE:auth) names the program asking (sudo, su, login, polkit-1, cinnamon-screensaver); tty= the terminal; ruser= who typed. One or two after a typo are normal.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo grep -E ':auth\\): authentication failure' /var/log/auth.log | tail -20"
     },
     {
      "phase": "Analyse",
@@ -640,21 +676,24 @@
      "title": "Was the account locked or did a later attempt succeed",
      "cmd": "sudo faillock --user {user}; sudo grep -E 'session opened for user (root|{user})' /var/log/auth.log | tail -5",
      "why": "faillock lists recent failures (and whether the account is locked); a success right after a series of failures deserves a look at that session.",
-     "changes_system": false
+     "changes_system": false,
+     "without": "sudo faillock; sudo grep -E 'session opened for user' /var/log/auth.log | tail -5"
     },
     {
      "phase": "Contain",
      "title": "End an unknown session",
-     "cmd": "sudo loginctl terminate-session SESSION_ID",
-     "why": "Only for a session you cannot explain (replace SESSION_ID with the number from loginctl).",
-     "changes_system": true
+     "cmd": "S=\"$(loginctl list-sessions --no-legend | awk -v t={tty} '{for (i = 1; i <= NF; i++) if ($i == t) print $1}' | head -1)\" && [ -n \"$S\" ] && loginctl session-status \"$S\" --no-pager | head -8 && read -rp \"End session $S? [y/N] \" a && [ \"$a\" = y ] && sudo loginctl terminate-session \"$S\"",
+     "why": "Only for a session you cannot explain: the command finds the session on this alert's terminal, shows it and asks before ending it.",
+     "changes_system": true,
+     "without": "loginctl list-sessions --no-pager"
     },
     {
      "phase": "Recover",
      "title": "Change the password",
      "cmd": "sudo passwd {user}",
      "why": "If someone else knows or was guessing the password.",
-     "changes_system": true
+     "changes_system": true,
+     "without": "sudo grep -oE ' user=[a-z_][a-z0-9_-]*' /var/log/auth.log | sort | uniq -c | sort -rn | head"
     }
    ]
   }

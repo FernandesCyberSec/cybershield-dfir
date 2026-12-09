@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.28.0] - 2026-12-09 (content 2026.12.09.8)
+### Changed
+- **Commands that run as shown.** No step of a playbook or teaching card has a placeholder to edit by hand any more (`<PATH>`, `<NAME>`, `<SESSION>`, `SESSION_ID`, `FILE`...). Steps take the file, address, account, terminal, audit session, Suricata SID, system call or program from the alert's line; when the line lacks it, the step's new `without` command finds the value instead, with a note saying so. Ending an unknown session finds the session on the alert's terminal, shows it and asks before ending it.
+- **Field explanations for this line's values**: a lesson's words written for its example are adapted to the alert (`pam_unix(su-l:auth)` is explained as su -l, not sudo), each PAM service is named in plain words, `uid`/`euid` say who started the program and with whose rights, and remarks that only fit the example are dropped. Fourteen lesson explanations that described only the example were made general.
+- Content packs are refused if a command has a placeholder or a step needs a value from the alert with no `without` command (engine 4.28.0 or later).
+
+### Added
+- **GUI tests**: the triage console (all six tabs; the Learn tab's questions, copyable steps, real evidence and no placeholders) and the dashboard's Learn menu (Academy, lab exercises, glossary) are opened on a virtual display in CI (`xvfb-run`; `CYBERSHIELD_GUI_TESTS=1` makes a missing display a failure rather than a skip).
+
+### Fixed
+- `cybershield --explain` and the dashboard's rule card failed on rules without an ATT&CK technique (cs-lin-010, 022, 023, 029).
+
 ## [4.27.1] - 2026-12-09 (content 2026.12.09.7)
 ### Changed
 - The console's **Learn** tab is back to cards and copyable commands (4.26.0 had replaced them with one block of text), now as questions and answers about the alert: 1. What happened? (the real log line, field by field, and the process tree) 2. What is it? 3. Why did it happen? (the rule's logic, when it is harmless, when it is an attack, the attacker's side) 4. Why does it matter? 5. What to do? (investigation step by step: command, expected output and how to read it) 6. Then respond, and why (the playbook's steps, each command with its reason) 7. Practise it safely. The tab scrolls; `cybershield --lesson` is unchanged.
