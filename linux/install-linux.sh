@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.23 — Linux installer
+# CyberShield DFIR v4.24 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -76,7 +76,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.23 — Installer (Linux)"
+echo "  CyberShield DFIR v4.24 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -157,13 +157,24 @@ fi
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
 install -d -o root -g root -m 0755 "$LIB_DIR" "$ETC_DIR"
 install -o root -g root -m 0755 "$ENGINE_SRC" "$LIB_DIR/cybershield_linux.py"
-install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
+# Content (rules, references, teaching cards, glossary, playbooks, Academy): kept when a newer signed content pack was
+# applied after this installer was built (cybershield --update-content); the engine and the rest are always updated.
+content_ver() { python3 -c 'import json,sys
+try: print(json.load(open(sys.argv[1]))["content_version"])
+except Exception: print("0")' "$1"; }
+NEW_CONTENT="$(content_ver "$REPO_ROOT/rules/content.json")"
+OLD_CONTENT="$(content_ver "$ETC_DIR/content.json")"
+if [ "$(printf '%s\n%s\n' "$NEW_CONTENT" "$OLD_CONTENT" | sort -V | tail -1)" = "$OLD_CONTENT" ] && [ "$OLD_CONTENT" != "$NEW_CONTENT" ]; then
+    echo "[INFO] Keeping the installed content $OLD_CONTENT (newer than this installer's $NEW_CONTENT, applied with --update-content)."
+else
+    install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
+    for pair in learn/linux.json:learn.json references.json:references.json learn/glossary.json:glossary.json \
+                learn/playbooks.json:playbooks.json learn/academy.json:academy.json content.json:content.json; do
+        src="$REPO_ROOT/rules/${pair%%:*}"
+        [ -f "$src" ] && install -o root -g root -m 0644 "$src" "$ETC_DIR/${pair##*:}"
+    done
+fi
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
-[ -f "$REPO_ROOT/rules/learn/linux.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/linux.json" "$ETC_DIR/learn.json"
-[ -f "$REPO_ROOT/rules/references.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/references.json" "$ETC_DIR/references.json"
-[ -f "$REPO_ROOT/rules/learn/glossary.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/glossary.json" "$ETC_DIR/glossary.json"
-[ -f "$REPO_ROOT/rules/learn/playbooks.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/playbooks.json" "$ETC_DIR/playbooks.json"
-[ -f "$REPO_ROOT/rules/learn/academy.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/rules/learn/academy.json" "$ETC_DIR/academy.json"
 [ -f "$REPO_ROOT/DISCLAIMER.md" ] && install -o root -g root -m 0644 "$REPO_ROOT/DISCLAIMER.md" "$ETC_DIR/DISCLAIMER.md"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
@@ -406,7 +417,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.23 detection daemon (educational)
+Description=CyberShield DFIR v4.24 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -456,7 +467,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.23 installed.
+[OK] CyberShield DFIR v4.24 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

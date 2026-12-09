@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.24.0] - 2026-12-09
+### Added
+- **Signed content updates**: the program's content (rules, references, teaching cards, glossary, playbooks, Academy; `rules/content.json` gives its version) ships as reproducible content packs (`tools/content_pack.py`) signed with Ed25519 and published in the GitHub releases. `cybershield --check-content` / `sudo cybershield --update-content [PACK]` verify the signature against the trusted key, extract only the expected files and check them against the manifest, refuse packs that need a newer engine or are not newer, validate the content (complete rules, resolved references, lesson samples that still trigger their rules, no dangerous commands), show the changes per kind of content and apply only after APPLY, with a vault record and a backup; `sudo cybershield --rollback-content` restores it.
+- `sudo cybershield --trust-content-key FILE.pub` installs the signing key and records its fingerprint in the vault; `--doctor` **Content** check: installed version, key against the vault, references verified more than 365 days ago.
+- Dashboard: **Content updates** window (check only); the learning windows (Academy, Lab exercises, Glossary) are grouped in a **Learn** menu so the header fits 1366-pixel screens.
+
+### Changed
+- The installer keeps content that is newer than its own (applied with `--update-content`) and still updates the engine.
+
 ## [4.23.0] - 2026-12-09
 ### Added
 - **CyberShield Academy** (`rules/learn/academy.json`): 9 modules covering all 35 Linux rules with levels, prerequisites, objectives, concepts and key terms; `cybershield --academy [MODULE]`, `--lesson RULE`, `--quiz RULE`; progress (lessons read, best quiz score, labs detected) kept in the learner's home folder; dashboard **Academy** window; link from the console's Learn tab.
