@@ -73,7 +73,7 @@ def test_content_validation_replays_the_cases(tmp_path):
     pairs = {"rules/sigma_rules.json": "sigma_rules.json", "rules/references.json": "references.json",
              "rules/learn/linux.json": "learn.json", "rules/learn/glossary.json": "glossary.json",
              "rules/learn/playbooks.json": "playbooks.json", "rules/learn/academy.json": "academy.json",
-             "rules/learn/cases.json": "cases.json"}
+             "rules/learn/cases.json": "cases.json", "rules/learn/controls.json": "controls.json"}
     root = os.path.join(os.path.dirname(__file__), "..")
     for src, name in pairs.items():
         shutil.copy(os.path.join(root, src), d / name)

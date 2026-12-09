@@ -1,6 +1,6 @@
 {
  "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance.",
- "verified": "2026-12-08",
+ "verified": "2026-12-09",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
@@ -101,6 +101,41 @@
    "url": "https://training-on-eppo.era.int/EPPO/kiosk/pdf/ACPO_Good_Practice_Guide.pdf",
    "kind": "guidance",
    "short": "ACPO GPG v5"
+  },
+  "CIS": {
+   "name": "CIS Critical Security Controls v8.1",
+   "edition": "Version 8.1, June 2024 (Safeguard numbers as in v8)",
+   "url": "https://www.cisecurity.org/controls/v8-1",
+   "kind": "framework",
+   "short": "CIS Controls v8.1"
+  },
+  "ISO31000": {
+   "name": "ISO 31000:2018, Risk management — Guidelines",
+   "edition": "2nd edition, 2018-02 (confirmed 2023; revision under way)",
+   "url": "https://www.iso.org/standard/65694.html",
+   "kind": "standard",
+   "short": "ISO 31000:2018"
+  },
+  "ISO27005": {
+   "name": "ISO/IEC 27005:2022, Information security, cybersecurity and privacy protection — Guidance on managing information security risks",
+   "edition": "4th edition, 2022-10",
+   "url": "https://www.iso.org/standard/80585.html",
+   "kind": "standard",
+   "short": "ISO/IEC 27005:2022"
+  },
+  "SP80030": {
+   "name": "NIST SP 800-30 Rev. 1, Guide for Conducting Risk Assessments",
+   "edition": "Revision 1, September 2012",
+   "url": "https://doi.org/10.6028/NIST.SP.800-30r1",
+   "kind": "guidance",
+   "short": "NIST SP 800-30r1"
+  },
+  "FAIR": {
+   "name": "Factor Analysis of Information Risk (FAIR) Model, Standard Artifact",
+   "edition": "Version 3.0, January 2025 (FAIR Institute); Open FAIR: The Open Group O-RT 3.0.1 and O-RA 2.0.1",
+   "url": "https://www.fairinstitute.org/",
+   "kind": "framework",
+   "short": "FAIR"
   }
  },
  "refs": {
@@ -516,6 +551,228 @@
    "doc": "ACPO",
    "provision": "Principle 3",
    "title": "An audit trail of all processes applied to digital evidence is created and preserved; an independent third party can repeat them and achieve the same result"
+  },
+  "CIS-2.2": {
+   "doc": "CIS",
+   "provision": "2.2",
+   "title": "Ensure Authorized Software is Currently Supported",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-3.6": {
+   "doc": "CIS",
+   "provision": "3.6",
+   "title": "Encrypt Data on End-User Devices",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-4.1": {
+   "doc": "CIS",
+   "provision": "4.1",
+   "title": "Establish and Maintain a Secure Configuration Process",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-4.3": {
+   "doc": "CIS",
+   "provision": "4.3",
+   "title": "Configure Automatic Session Locking on Enterprise Assets",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-4.5": {
+   "doc": "CIS",
+   "provision": "4.5",
+   "title": "Implement and Manage a Firewall on End-User Devices",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-4.8": {
+   "doc": "CIS",
+   "provision": "4.8",
+   "title": "Uninstall or Disable Unnecessary Services on Enterprise Assets and Software",
+   "note": "Implementation Groups 2 and 3"
+  },
+  "CIS-5.4": {
+   "doc": "CIS",
+   "provision": "5.4",
+   "title": "Restrict Administrator Privileges to Dedicated Administrator Accounts",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-6.3": {
+   "doc": "CIS",
+   "provision": "6.3",
+   "title": "Require MFA for Externally-Exposed Applications",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-6.4": {
+   "doc": "CIS",
+   "provision": "6.4",
+   "title": "Require MFA for Remote Network Access",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-6.5": {
+   "doc": "CIS",
+   "provision": "6.5",
+   "title": "Require MFA for Administrative Access",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-7.3": {
+   "doc": "CIS",
+   "provision": "7.3",
+   "title": "Perform Automated Operating System Patch Management",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-7.4": {
+   "doc": "CIS",
+   "provision": "7.4",
+   "title": "Perform Automated Application Patch Management",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-8.2": {
+   "doc": "CIS",
+   "provision": "8.2",
+   "title": "Collect Audit Logs",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-11.2": {
+   "doc": "CIS",
+   "provision": "11.2",
+   "title": "Perform Automated Backups",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-11.4": {
+   "doc": "CIS",
+   "provision": "11.4",
+   "title": "Establish and Maintain an Isolated Instance of Recovery Data",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-11.5": {
+   "doc": "CIS",
+   "provision": "11.5",
+   "title": "Test Data Recovery",
+   "note": "Implementation Groups 2 and 3"
+  },
+  "CIS-17.2": {
+   "doc": "CIS",
+   "provision": "17.2",
+   "title": "Establish and Maintain Contact Information for Reporting Security Incidents",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CSF-PR.PS-01": {
+   "doc": "CSF",
+   "provision": "PR.PS-01",
+   "title": "Configuration management practices are established and applied"
+  },
+  "CSF-PR.PS-02": {
+   "doc": "CSF",
+   "provision": "PR.PS-02",
+   "title": "Software is maintained, replaced, and removed commensurate with risk"
+  },
+  "CSF-PR.DS-01": {
+   "doc": "CSF",
+   "provision": "PR.DS-01",
+   "title": "The confidentiality, integrity, and availability of data-at-rest are protected"
+  },
+  "CSF-PR.DS-11": {
+   "doc": "CSF",
+   "provision": "PR.DS-11",
+   "title": "Backups of data are created, protected, maintained, and tested"
+  },
+  "CSF-PR.IR-01": {
+   "doc": "CSF",
+   "provision": "PR.IR-01",
+   "title": "Networks and environments are protected from unauthorized logical access and usage"
+  },
+  "CSF-PR.AA-03": {
+   "doc": "CSF",
+   "provision": "PR.AA-03",
+   "title": "Users, services, and hardware are authenticated"
+  },
+  "CSF-PR.AA-05": {
+   "doc": "CSF",
+   "provision": "PR.AA-05",
+   "title": "Access permissions, entitlements, and authorizations are defined in a policy, managed, enforced, and reviewed"
+  },
+  "CSF-ID.RA-01": {
+   "doc": "CSF",
+   "provision": "ID.RA-01",
+   "title": "Vulnerabilities in assets are identified, validated, and recorded"
+  },
+  "CSF-ID.RA-03": {
+   "doc": "CSF",
+   "provision": "ID.RA-03",
+   "title": "Internal and external threats to the organization are identified and recorded"
+  },
+  "CSF-ID.RA-04": {
+   "doc": "CSF",
+   "provision": "ID.RA-04",
+   "title": "Potential impacts and likelihoods of threats exploiting vulnerabilities are identified and recorded"
+  },
+  "CSF-ID.RA-05": {
+   "doc": "CSF",
+   "provision": "ID.RA-05",
+   "title": "Threats, vulnerabilities, likelihoods, and impacts are used to understand inherent risk and inform risk response prioritization"
+  },
+  "CSF-ID.RA-06": {
+   "doc": "CSF",
+   "provision": "ID.RA-06",
+   "title": "Risk responses are chosen, prioritized, planned, tracked, and communicated"
+  },
+  "CSF-GV.RM-01": {
+   "doc": "CSF",
+   "provision": "GV.RM-01",
+   "title": "Risk management objectives are established and agreed to by organizational stakeholders"
+  },
+  "ISO27001-A.8.1": {
+   "doc": "ISO27001",
+   "provision": "A.8.1",
+   "title": "User endpoint devices"
+  },
+  "ISO27001-A.8.8": {
+   "doc": "ISO27001",
+   "provision": "A.8.8",
+   "title": "Management of technical vulnerabilities"
+  },
+  "ISO27001-A.8.13": {
+   "doc": "ISO27001",
+   "provision": "A.8.13",
+   "title": "Information backup"
+  },
+  "ISO27001-A.8.20": {
+   "doc": "ISO27001",
+   "provision": "A.8.20",
+   "title": "Networks security"
+  },
+  "ISO27001-A.8.24": {
+   "doc": "ISO27001",
+   "provision": "A.8.24",
+   "title": "Use of cryptography"
+  },
+  "ISO31000-6.4": {
+   "doc": "ISO31000",
+   "provision": "6.4",
+   "title": "Risk assessment (identification, analysis, evaluation)"
+  },
+  "ISO31000-6.5": {
+   "doc": "ISO31000",
+   "provision": "6.5",
+   "title": "Risk treatment"
+  },
+  "ISO27005-7": {
+   "doc": "ISO27005",
+   "provision": "Clause 7",
+   "title": "Information security risk assessment process"
+  },
+  "ISO27005-8": {
+   "doc": "ISO27005",
+   "provision": "Clause 8",
+   "title": "Information security risk treatment process"
+  },
+  "SP80030-2": {
+   "doc": "SP80030",
+   "provision": "Chapter 2",
+   "title": "The fundamentals: risk models, assessment approaches and analysis approaches"
+  },
+  "FAIR-2.1": {
+   "doc": "FAIR",
+   "provision": "2.1",
+   "title": "Risk: the probable frequency and probable magnitude of future loss"
   }
  }
 }

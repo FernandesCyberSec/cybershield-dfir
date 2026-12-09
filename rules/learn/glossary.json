@@ -332,6 +332,94 @@
    "definition": "Running a harmless command that a rule is designed to catch, to see the detection end to end; recorded in the vault as an exercise, not an incident.",
    "in_cybershield": "cybershield --lab RULE.",
    "refs": []
+  },
+  {
+   "term": "Risk",
+   "definition": "In ISO 31000, the effect of uncertainty on objectives. In information security, the combination of how likely a harmful event is and how bad its consequences would be.",
+   "in_cybershield": "cybershield --controls (what reduces it on this computer); Academy M10.",
+   "refs": [
+    "ISO31000-6.4",
+    "ISO27005-7",
+    "SP80030-2"
+   ]
+  },
+  {
+   "term": "Likelihood and impact",
+   "definition": "The two dimensions of a risk: how probable the event is (often per year), and what it would cost or harm if it happened.",
+   "in_cybershield": "Detections raise the likelihood of the scenarios they belong to; backups and encryption lower the impact. Academy M10.",
+   "refs": [
+    "CSF-ID.RA-04",
+    "SP80030-2"
+   ]
+  },
+  {
+   "term": "Threat and vulnerability",
+   "definition": "A threat is what could cause harm (a criminal, a mistake, a fire); a vulnerability is the weakness it would use (a missing update, a reused password, a backup disk left plugged in).",
+   "in_cybershield": "Rules detect threat activity; cybershield --controls finds vulnerabilities in the configuration.",
+   "refs": [
+    "CSF-ID.RA-01",
+    "CSF-ID.RA-03"
+   ]
+  },
+  {
+   "term": "Security control",
+   "definition": "A measure that reduces risk, by making an event less likely (updates, two-factor sign-in) or less harmful (backups, encryption). A control counts when there is evidence that it works.",
+   "in_cybershield": "cybershield --controls: 15 controls with their evidence, weight and fix.",
+   "refs": [
+    "ISO27005-8",
+    "CIS-7.3"
+   ]
+  },
+  {
+   "term": "Inherent and residual risk",
+   "definition": "Inherent risk is the risk before any control; residual risk is what is left after the controls in place. Residual risk is what is accepted, transferred or treated further.",
+   "in_cybershield": "The posture in cybershield --controls shows how much of the achievable reduction is in place.",
+   "refs": [
+    "CSF-ID.RA-05"
+   ]
+  },
+  {
+   "term": "Risk treatment",
+   "definition": "Deciding what to do with a risk: reduce it (controls), avoid it (stop the activity), transfer it (insurance, contract) or accept it knowingly.",
+   "in_cybershield": "The PRIORITIES list of cybershield --controls orders the reductions by risk removed.",
+   "refs": [
+    "ISO31000-6.5",
+    "ISO27005-8",
+    "CSF-ID.RA-06"
+   ]
+  },
+  {
+   "term": "CIS Implementation Group 1",
+   "definition": "The first set of CIS Controls Safeguards, described by CIS as essential cyber hygiene: the minimum every organisation should apply against the most common attacks.",
+   "in_cybershield": "Most controls in cybershield --controls are IG1 Safeguards (marked IG1).",
+   "refs": [
+    "CIS-3.6",
+    "CIS-11.2"
+   ]
+  },
+  {
+   "term": "Posture (control self-assessment)",
+   "definition": "How much of the risk reduction that the assessed controls could give is actually in place, weighted by the importance of each control.",
+   "in_cybershield": "Posture line of cybershield --controls; controls not assessed are left out and listed.",
+   "refs": [
+    "CSF-GV.RM-01"
+   ]
+  },
+  {
+   "term": "Cyber insurance",
+   "definition": "Insurance that pays some costs of a cyber incident (recovery, lost income, liability). It transfers financial loss, not the incident itself, and insurers set terms by the controls in place.",
+   "in_cybershield": "Each control names the related control that cyber insurers commonly ask about.",
+   "refs": [
+    "ISO31000-6.5"
+   ]
+  },
+  {
+   "term": "FAIR",
+   "definition": "Factor Analysis of Information Risk: a model that expresses risk as the probable frequency and probable magnitude of future loss, usually in money per year.",
+   "in_cybershield": "Academy M10; the coming risk register uses its ideas.",
+   "refs": [
+    "FAIR-2.1"
+   ]
   }
  ]
 }

@@ -169,7 +169,7 @@ if [ "$(printf '%s\n%s\n' "$NEW_CONTENT" "$OLD_CONTENT" | sort -V | tail -1)" = 
 else
     install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
     for pair in learn/linux.json:learn.json references.json:references.json learn/glossary.json:glossary.json \
-                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json content.json:content.json; do
+                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json learn/controls.json:controls.json content.json:content.json; do
         src="$REPO_ROOT/rules/${pair%%:*}"
         [ -f "$src" ] && install -o root -g root -m 0644 "$src" "$ETC_DIR/${pair##*:}"
     done

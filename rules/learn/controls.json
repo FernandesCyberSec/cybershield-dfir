@@ -1,0 +1,358 @@
+{
+ "_comment": "Control self-assessment for a home Linux computer (educational; not an audit, insurance or certification opinion). 'check' names the engine's test (or 'declared': answered by the user in cybershield --risk-profile); 'weight' (1-3) is the risk reduction used for priorities; 'insurer' names the related control that cyber insurers commonly ask about; 'refs' resolve in references.json.",
+ "controls": [
+  {
+   "id": "CTL-UPDATES",
+   "title": "Security updates installed",
+   "check": "updates",
+   "weight": 3,
+   "insurer": "patching and vulnerability management",
+   "why": "Most attacks on home computers use flaws that already have a fix. An update not installed leaves a known, documented way in; attackers scan for it within days of the fix being published.",
+   "evidence": "apt-get -s upgrade | grep -c -- '-security'",
+   "fix": [
+    {
+     "title": "Install the pending updates now",
+     "cmd": "sudo apt update && sudo apt upgrade"
+    },
+    {
+     "title": "Restart if the system asks for it (a new kernel or core library is only used after a restart)",
+     "cmd": "test -f /var/run/reboot-required && cat /var/run/reboot-required.pkgs"
+    }
+   ],
+   "refs": [
+    "CIS-7.3",
+    "CIS-7.4",
+    "CSF-PR.PS-02",
+    "CSF-ID.RA-01",
+    "ISO27001-A.8.8"
+   ]
+  },
+  {
+   "id": "CTL-AUTOUPDATE",
+   "title": "Updates applied automatically",
+   "check": "autoupdate",
+   "weight": 2,
+   "insurer": "patching and vulnerability management",
+   "why": "Updates installed by hand depend on remembering. Automation closes the gap between a fix being published and it being on the machine, which CIS asks to be at most a month.",
+   "evidence": "ls -l /var/lib/linuxmint/mintupdate-automatic-upgrades-enabled; grep -rh Unattended-Upgrade /etc/apt/apt.conf.d/",
+   "fix": [
+    {
+     "title": "Turn on Linux Mint's automatic updates (Update Manager > Edit > Preferences > Automation does the same)",
+     "cmd": "sudo mintupdate-automation upgrade enable"
+    }
+   ],
+   "refs": [
+    "CIS-7.3",
+    "CIS-7.4",
+    "CSF-PR.PS-02",
+    "ISO27001-A.8.8"
+   ]
+  },
+  {
+   "id": "CTL-EOL",
+   "title": "Operating system still supported",
+   "check": "eol",
+   "weight": 3,
+   "insurer": "replacing or isolating end-of-life systems",
+   "why": "A system past its end of life receives no more security fixes: every flaw found afterwards stays open for good. Insurers treat end-of-life systems as a separate, higher risk.",
+   "evidence": "grep -E '^(NAME|VERSION_ID)=' /etc/os-release",
+   "fix": [
+    {
+     "title": "See the supported upgrade path for your release",
+     "cmd": "xdg-open https://linuxmint-user-guide.readthedocs.io/en/latest/upgrade-to-mint-22.html"
+    }
+   ],
+   "refs": [
+    "CIS-2.2",
+    "CSF-PR.PS-02",
+    "ISO27001-A.8.8"
+   ],
+   "eol": {
+    "Linux Mint 22": "2029-04-30",
+    "Linux Mint 21": "2027-04-30",
+    "Linux Mint 20": "2025-04-30",
+    "LMDE 7": "2030-06-30",
+    "LMDE 6": "2026-01-01"
+   }
+  },
+  {
+   "id": "CTL-ENCRYPTION",
+   "title": "Disk encrypted",
+   "check": "encryption",
+   "weight": 2,
+   "insurer": "encrypted, tested backups kept away from the computer",
+   "why": "A stolen or lost laptop, or a disk thrown away, gives everything on it to whoever holds it: documents, saved passwords, browser sessions. Encryption makes the disk unreadable without the passphrase. Theft and fire are property losses; encryption keeps them from becoming data breaches.",
+   "evidence": "findmnt -no SOURCE /; lsblk -s -o NAME,TYPE \"$(findmnt -no SOURCE /)\"",
+   "fix": [
+    {
+     "title": "Encryption is chosen when installing (Advanced features > Encrypt the new installation). Back up first, then reinstall with it; this shows what you have now",
+     "cmd": "lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS"
+    }
+   ],
+   "refs": [
+    "CIS-3.6",
+    "CSF-PR.DS-01",
+    "ISO27001-A.8.24",
+    "ISO27001-A.8.1"
+   ]
+  },
+  {
+   "id": "CTL-FIREWALL",
+   "title": "Firewall on, blocking incoming connections",
+   "check": "firewall",
+   "weight": 2,
+   "insurer": "hardening, including closing remote desktop",
+   "why": "On a café or hotel network, every other device can try to reach the services this computer offers. A firewall that refuses incoming connections by default removes that whole route.",
+   "evidence": "grep ENABLED /etc/ufw/ufw.conf; grep DEFAULT_INPUT_POLICY /etc/default/ufw",
+   "fix": [
+    {
+     "title": "Refuse incoming connections and turn the firewall on (outgoing traffic is unaffected)",
+     "cmd": "sudo ufw default deny incoming && sudo ufw enable && sudo ufw status verbose"
+    }
+   ],
+   "refs": [
+    "CIS-4.5",
+    "CSF-PR.IR-01",
+    "ISO27001-A.8.20"
+   ]
+  },
+  {
+   "id": "CTL-REMOTE",
+   "title": "No remote access open with passwords",
+   "check": "remote",
+   "weight": 3,
+   "insurer": "hardening, including closing remote desktop",
+   "why": "Remote desktop (RDP, VNC) and SSH with passwords are the most attacked doors on the internet: automated tools try thousands of passwords a day. Insurers commonly ask whether remote desktop is closed or protected, because ransomware so often starts there.",
+   "evidence": "ss -H -tln; grep -ri '^PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/",
+   "fix": [
+    {
+     "title": "If you do not use SSH from other machines, stop and disable it",
+     "cmd": "sudo systemctl disable --now ssh"
+    },
+    {
+     "title": "If you do, allow keys only (after copying your key with ssh-copy-id) and check the result",
+     "cmd": "echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-cybershield-keys-only.conf && sudo sshd -t && sudo systemctl reload ssh"
+    }
+   ],
+   "refs": [
+    "CIS-4.8",
+    "CIS-6.4",
+    "CSF-PR.IR-01",
+    "CSF-PR.AA-03",
+    "ISO27001-A.8.20",
+    "ISO27001-A.8.5"
+   ]
+  },
+  {
+   "id": "CTL-BACKUP",
+   "title": "Automatic backups",
+   "check": "backup",
+   "weight": 3,
+   "insurer": "encrypted, tested backups kept away from the computer",
+   "why": "Ransomware, a failed disk, a theft or a fire all end the same way without a backup: the data is gone. Automatic backups remove the need to remember. Timeshift alone protects the system, not your personal files (it leaves /home out by default).",
+   "evidence": "grep -E '\"schedule_(boot|hourly|daily|weekly|monthly)\"' /etc/timeshift/timeshift.json; gsettings get org.gnome.DejaDup periodic",
+   "fix": [
+    {
+     "title": "Open Linux Mint's Backup Tool to save your personal files (and Timeshift for the system)",
+     "cmd": "mintbackup"
+    },
+    {
+     "title": "Or Déjà Dup, which backs up your files on a schedule",
+     "cmd": "sudo apt install deja-dup && deja-dup --backup"
+    }
+   ],
+   "refs": [
+    "CIS-11.2",
+    "CSF-PR.DS-11",
+    "ISO27001-A.8.13"
+   ]
+  },
+  {
+   "id": "CTL-OFFLINE",
+   "title": "A backup copy kept offline or off-site",
+   "check": "declared",
+   "weight": 3,
+   "insurer": "encrypted, tested backups kept away from the computer",
+   "question": "Do you keep a copy of your important files disconnected from this computer (an external disk unplugged after the backup, or a cloud backup with version history)?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "Ransomware encrypts every disk it can reach, including a backup disk left plugged in; a fire or theft takes the computer and the disk beside it. Only a copy that is disconnected, or elsewhere, survives both.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "After each backup, unplug the disk; keep a second one at another address or use a cloud service with version history. To see the disks attached now",
+     "cmd": "lsblk -o NAME,SIZE,TRAN,MOUNTPOINTS"
+    }
+   ],
+   "refs": [
+    "CIS-11.4",
+    "CSF-PR.DS-11",
+    "ISO27001-A.8.13"
+   ]
+  },
+  {
+   "id": "CTL-RESTORE",
+   "title": "Restoring a backup was tested",
+   "check": "declared",
+   "weight": 2,
+   "insurer": "encrypted, tested backups kept away from the computer",
+   "question": "Have you restored at least one file or folder from your backup in the last six months, to check it works?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "A backup is only known to work once something has been restored from it. Untested backups often turn out empty, incomplete or encrypted with a forgotten password, at the moment they are needed.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "With your backup tool, restore your Documents folder into a new folder named restore-test in your home, then compare it with the original",
+     "cmd": "diff -rq ~/Documents ~/restore-test/Documents | head"
+    }
+   ],
+   "refs": [
+    "CIS-11.5",
+    "CSF-PR.DS-11",
+    "ISO27001-A.8.13"
+   ]
+  },
+  {
+   "id": "CTL-MFA",
+   "title": "Two-factor sign-in on important accounts",
+   "check": "declared",
+   "weight": 3,
+   "insurer": "two-factor sign-in for remote and administrator access",
+   "question": "Do your email, bank and main cloud accounts ask for a second factor (an app code, a security key or a confirmation on your phone) besides the password?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "Passwords leak in other sites' breaches and are reused; with a second factor a stolen password is not enough. Email matters most: whoever controls it can reset every other account. It is usually the first control cyber insurers ask about.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "Turn it on in each account's security settings, starting with email; prefer an authenticator app or a security key to SMS. To open the guide",
+     "cmd": "xdg-open https://www.cisa.gov/MFA"
+    }
+   ],
+   "refs": [
+    "CIS-6.3",
+    "CIS-6.5",
+    "CSF-PR.AA-03",
+    "ISO27001-A.8.5"
+   ]
+  },
+  {
+   "id": "CTL-SCREENLOCK",
+   "title": "Screen locks when you step away",
+   "check": "screenlock",
+   "weight": 1,
+   "insurer": "hardening, including closing remote desktop",
+   "why": "An unlocked session gives anyone nearby your email, files and saved logins in seconds. CIS asks for an automatic lock after at most 15 minutes on computers.",
+   "evidence": "gsettings get org.cinnamon.desktop.screensaver lock-enabled; gsettings get org.cinnamon.desktop.session idle-delay",
+   "fix": [
+    {
+     "title": "Lock the screen after 10 minutes of inactivity (Cinnamon)",
+     "cmd": "gsettings set org.cinnamon.desktop.screensaver lock-enabled true && gsettings set org.cinnamon.desktop.session idle-delay 600"
+    }
+   ],
+   "refs": [
+    "CIS-4.3",
+    "CSF-PR.PS-01",
+    "ISO27001-A.8.1"
+   ]
+  },
+  {
+   "id": "CTL-ADMIN",
+   "title": "Daily account without administrator rights",
+   "check": "admin",
+   "weight": 1,
+   "insurer": "control of administrator accounts",
+   "why": "Anything you run from an administrator account can, with your password, change the whole system. A separate administrator account means a malicious download or a tricked click starts with less power. On a home computer this is common to skip; it is listed so the trade-off is a choice.",
+   "evidence": "getent group sudo",
+   "fix": [
+    {
+     "title": "Create a separate administrator account; after checking it works, remove sudo from your daily account (gpasswd -d with your user name and the group sudo)",
+     "cmd": "sudo adduser --gecos '' admin-local && sudo usermod -aG sudo admin-local"
+    }
+   ],
+   "refs": [
+    "CIS-5.4",
+    "CSF-PR.AA-05",
+    "ISO27001-A.8.2"
+   ]
+  },
+  {
+   "id": "CTL-MONITOR",
+   "title": "Security logging and detection running",
+   "check": "monitoring",
+   "weight": 2,
+   "insurer": "logging and monitoring",
+   "why": "Attacks that are not seen cannot be stopped or explained. Logs with a correct clock, and something reading them, are what turn a suspicion into evidence and a timeline.",
+   "evidence": "systemctl is-active cybershield-dfir auditd; timedatectl show -p NTPSynchronized --value",
+   "fix": [
+    {
+     "title": "Check what is missing",
+     "cmd": "sudo cybershield --doctor"
+    }
+   ],
+   "refs": [
+    "CIS-8.2",
+    "CSF-DE.CM-09",
+    "CSF-PR.PS-04",
+    "ISO27001-A.8.15",
+    "ISO27001-A.8.16"
+   ]
+  },
+  {
+   "id": "CTL-HARDENING",
+   "title": "AppArmor confining programs",
+   "check": "apparmor",
+   "weight": 1,
+   "insurer": "hardening, including closing remote desktop",
+   "why": "AppArmor limits what each confined program may read and run, so a flaw in a browser plug-in or document viewer does less damage. It is on by default in Linux Mint; it being off is a sign that something switched it off.",
+   "evidence": "cat /sys/module/apparmor/parameters/enabled",
+   "fix": [
+    {
+     "title": "Make sure it starts at boot, then restart",
+     "cmd": "sudo systemctl enable --now apparmor && sudo aa-status --enabled && echo enabled"
+    }
+   ],
+   "refs": [
+    "CIS-4.1",
+    "CSF-PR.PS-01",
+    "ISO27001-A.8.9"
+   ]
+  },
+  {
+   "id": "CTL-IRCONTACTS",
+   "title": "You know whom to call in an incident",
+   "check": "declared",
+   "weight": 1,
+   "insurer": "an incident response plan",
+   "question": "Do you have, written down outside this computer, whom to contact if an account or this computer is compromised (your bank's fraud line, your email provider's recovery page, the police, and your insurer if you have cyber cover)?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "In an incident minutes matter (a bank can stop a transfer only for a short time) and the compromised computer is the worst place to look for numbers. CIS asks for contact details including insurers and law enforcement; insurers commonly ask for an incident response plan.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "Write the list on paper or on your phone; the response steps for each alert are in the console's tab 6 and here",
+     "cmd": "cybershield --playbook cs-lin-011"
+    }
+   ],
+   "refs": [
+    "CIS-17.2",
+    "CSF-RS.CO-02",
+    "ISO27001-A.5.24"
+   ]
+  }
+ ]
+}

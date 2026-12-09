@@ -19,7 +19,7 @@ FORMATS = {"law": r"^Art\. \d+(\(\d+\))?(\([a-z]\))?$", "ISO27001": r"^A\.[5-8]\
 
 
 def test_table_is_complete_and_well_formed():
-    assert TABLE["verified"] == "2026-12-08" and len(TABLE["refs"]) >= 70
+    assert TABLE["verified"] == "2026-12-09" and len(TABLE["refs"]) >= 70
     for rid, ref in TABLE["refs"].items():
         doc = TABLE["docs"][ref["doc"]]
         assert doc["url"].startswith("https://") and doc["edition"] and doc["short"] and ref["title"], rid

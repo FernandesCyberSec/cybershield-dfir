@@ -136,3 +136,40 @@ def _walk(w):
     for c in w.winfo_children():
         yield c
         yield from _walk(c)
+
+
+def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeypatch):
+    path = str(tmp_path / "risk-profile.json")
+    monkeypatch.setattr(cs, "risk_profile_path", lambda user=None: path)
+    monkeypatch.setattr(cs, "assess_controls", lambda *a, **k: [({"id": "CTL-MFA", "title": "Two-factor", "weight": 3, "refs": []},
+                                                                  "PASS", "you answered 'yes'")])
+
+    def look(root):
+        mb = next(w for w in _walk(root) if w.winfo_class() == "Menubutton" and "Risk" in str(w.cget("text")))
+        menu = root.nametowidget(mb.cget("menu"))
+        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+        before = set(str(w) for w in root.winfo_children())
+        menu.invoke(1)                                     # the questions
+        root.update()
+        form = next(w for w in root.winfo_children() if str(w) not in before and w.winfo_class() == "Toplevel")
+        radios = [w for w in _walk(form) if w.winfo_class() == "Radiobutton"]
+        for r in radios:
+            if r.cget("value") == "yes":
+                r.invoke()
+        save = next(w for w in _walk(form) if w.winfo_class() == "Button" and "Save" in str(w.cget("text")))
+        save.invoke()
+        for _ in range(50):                                # the assessment runs in a thread
+            root.update()
+            wins = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and w.winfo_exists()]
+            text = "\n".join("\n".join(texts(w)) for w in wins)
+            if "CONTROL SELF-ASSESSMENT" in text:
+                break
+            import time
+            time.sleep(0.05)
+        return labels, len(radios), text
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    labels, radios, text = seen["result"]
+    assert len(labels) == 2 and radios == 12                # four questions, yes / partly / no each
+    assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 4
+    assert "CONTROL SELF-ASSESSMENT" in text and "CTL-MFA" in text

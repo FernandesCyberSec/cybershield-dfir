@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.29.0"
+__version__ = "4.30.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3823,7 +3823,8 @@ def step_vars(cmd):
     return list(dict.fromkeys(re.findall(r"\{(" + "|".join(PLAYBOOK_VARS) + r")\}", cmd or "")))
 
 
-PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z_]*>|\b(?:SESSION_ID|FILE|NAME|SID|NUMBER|PROGRAM)\b(?!=)")
+# Placeholders to edit by hand: <PATH>, SESSION_ID, /etc/sudoers.d/FILE (not lsblk's NAME,SIZE columns or ausearch's PATH records)
+PLACEHOLDER_RE = re.compile(r"<[A-Z][A-Z_]*>|\b(?:SESSION_ID|USER_NAME|FILE_NAME)\b|/(?:FILE|NAME|SESSION|PROGRAM)\b")
 
 
 def step_problems(step):
@@ -4285,7 +4286,7 @@ CONTENT_KEY = "/etc/cybershield/content-signing.pub"
 CONTENT_BACKUP_DIR = "/var/lib/cybershield-content-backup"
 CONTENT_REPO = "FernandesCyberSec/cybershield-dfir"
 CONTENT_NAMES = ("sigma_rules.json", "references.json", "learn.json", "glossary.json", "playbooks.json", "academy.json",
-                 "cases.json", "content.json")
+                 "cases.json", "controls.json", "content.json")
 CONTENT_PACK_RE = re.compile(r"^cybershield-content-(\d{4}\.\d{2}\.\d{2}\.\d+)\.tar\.gz$")
 CONTENT_MAX_BYTES = 8 * 1024 * 1024
 REFERENCES_REVIEW_DAYS = 365
@@ -4392,6 +4393,7 @@ def validate_content(d):
                 problems.append(f"case {case.get('id')}: step '{step.get('title')}' cites a line that does not exist")
     steps = [(f"playbook {pid}", st) for pid, b in books.get("playbooks", {}).items() for st in b.get("steps", [])]
     steps += [(f"card {rid}", st) for rid, c in cards.items() if isinstance(c, dict) for st in c.get("steps", [])]
+    problems += control_problems(load_controls([os.path.join(d, "controls.json")]), refs)
     for rid, lesson in academy.get("lessons", {}).items():
         problems += [f"lesson {rid}: '{w.get('title')}' has a placeholder to edit by hand" for w in lesson.get("walkthrough", [])
                      if PLACEHOLDER_RE.search(w.get("cmd", ""))]
@@ -4786,6 +4788,420 @@ def write_behaviour(lines, path=BEHAVIOUR_LOG):
     with os.fdopen(fd, "a", encoding="utf-8") as f:
         for line in lines:
             f.write(line + "\n")
+
+
+# --------------------------------------------------------------------------- control self-assessment (v4.30, risk)
+
+CONTROLS_PATHS = ["/etc/cybershield/controls.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "controls.json")]
+CONTROL_CREDIT = {"PASS": 1.0, "PARTIAL": 0.5, "FAIL": 0.0}
+DECLARED_ANSWERS = ("yes", "partly", "no")
+SCREENLOCK_MAX_SEC = 15 * 60            # CIS 4.3: at most 15 minutes on general-purpose operating systems
+APT_LISTS_MAX_AGE = 7 * 86400
+EOL_WARN_DAYS = 365
+REMOTE_DESKTOP_PORTS = {3389: "RDP", **{p: "VNC" for p in range(5900, 5911)}}
+
+
+def load_controls(paths=None):
+    for p in paths or CONTROLS_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("controls"), list):
+                return data
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"controls": []}
+
+
+class HostProbe:
+    """What the control checks may read: files (under `root`, for tests), commands, the user and whether we are root."""
+
+    def __init__(self, root="/", runner=None, user=None, euid=None, now=None):
+        self.root, self.runner = root, runner or command_output
+        self.euid = os.geteuid() if euid is None else euid
+        self.user = user or os.environ.get("SUDO_USER") or getpass.getuser()
+        self.now = now or time.time()
+
+    def path(self, p):
+        return os.path.join(self.root, p.lstrip("/"))
+
+    def read(self, p):
+        """Text of a file; None if missing; PermissionError is raised so a check can say it needs root."""
+        try:
+            with open(self.path(p), "r", encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            return None
+
+    def exists(self, p):
+        return os.path.lexists(self.path(p))
+
+    def glob(self, pattern):
+        import glob as _glob
+        return sorted(_glob.glob(self.path(pattern)))
+
+    def run(self, cmd):
+        return self.runner(cmd)
+
+
+def _ctl_updates(probe, ctl):
+    out = probe.run(["env", "LC_ALL=C", "apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
+    lists = probe.glob("/var/lib/apt/lists/*_InRelease")
+    newest = max((os.path.getmtime(p) for p in lists), default=0)
+    reboot = probe.exists("/var/run/reboot-required")
+    if not out.strip():
+        return "UNKNOWN", "apt-get could not be run"
+    inst = [l for l in out.splitlines() if l.startswith("Inst ")]
+    sec = [l.split()[1] for l in inst if "-security" in l]
+    age = (probe.now - newest) / 86400 if newest else None
+    detail = (f"{len(sec)} security update(s) pending" + (f" ({', '.join(sec[:5])}{', ...' if len(sec) > 5 else ''})" if sec else "")
+              + f", {len(inst)} update(s) in all; package lists refreshed "
+              + (f"{age:.0f} day(s) ago" if age is not None else "never") + ("; a restart is pending" if reboot else ""))
+    if sec:
+        return "FAIL", detail
+    if reboot or age is None or age * 86400 > APT_LISTS_MAX_AGE:
+        return "PARTIAL", detail + ("" if not (age is None or age * 86400 > APT_LISTS_MAX_AGE)
+                                    else ": the lists are old, so pending updates may not be known yet")
+    return "PASS", detail
+
+
+def _ctl_autoupdate(probe, ctl):
+    if probe.exists("/var/lib/linuxmint/mintupdate-automatic-upgrades-enabled") or \
+            probe.exists("/etc/systemd/system/timers.target.wants/mintupdate-automation-upgrade.timer"):
+        return "PASS", "Linux Mint's automatic updates are enabled (Update Manager > Preferences > Automation)"
+    for f in probe.glob("/etc/apt/apt.conf.d/*"):
+        try:
+            text = open(f, "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        if re.search(r'^\s*APT::Periodic::Unattended-Upgrade\s+"1"', text, re.M) and probe.exists("/usr/bin/unattended-upgrade"):
+            return "PASS", f"unattended-upgrades enabled ({os.path.basename(f)})"
+    return "FAIL", "neither Linux Mint's automatic updates nor unattended-upgrades is enabled"
+
+
+def _os_release(probe):
+    text = probe.read("/etc/os-release") or ""
+    return {k: v.strip('"') for k, v in re.findall(r"^(\w+)=(.*)$", text, re.M)}
+
+
+def _ctl_eol(probe, ctl):
+    rel = _os_release(probe)
+    name, ver = rel.get("NAME", ""), rel.get("VERSION_ID", "")
+    key = f"{name} {ver.split('.')[0]}".strip()
+    end = (ctl.get("eol") or {}).get(key)
+    if not end:
+        return "UNKNOWN", f"{name or 'unknown system'} {ver}: no end-of-support date in this content (supported: " \
+                          f"{', '.join(sorted(ctl.get('eol') or {}))})"
+    days = (datetime.strptime(end, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() - probe.now) / 86400
+    detail = f"{name} {ver}: security support until {end}" + (f" ({days:.0f} days left)" if days >= 0 else f" (ended {-days:.0f} days ago)")
+    if days < 0:
+        return "FAIL", detail + ": no security fixes any more"
+    return ("PARTIAL", detail + ": plan the upgrade") if days < EOL_WARN_DAYS else ("PASS", detail)
+
+
+def _ctl_encryption(probe, ctl):
+    src = probe.run(["findmnt", "-no", "SOURCE", "/"]).strip()
+    if not src:
+        return "UNKNOWN", "findmnt could not tell which device holds /"
+    types = probe.run(["lsblk", "-s", "-n", "-o", "TYPE", src]).split()
+    if not types:
+        return "UNKNOWN", f"/ is on {src}; lsblk could not show what is under it"
+    if "crypt" in types:
+        return "PASS", f"/ is on {src}, inside an encrypted (LUKS) container"
+    return "FAIL", f"/ is on {src}, with no encrypted layer under it ({' <- '.join(types)})"
+
+
+def _ctl_firewall(probe, ctl):
+    if not probe.exists("/usr/sbin/ufw"):
+        return "FAIL", "ufw is not installed (another firewall, if any, is not assessed)"
+    conf, default = probe.read("/etc/ufw/ufw.conf") or "", probe.read("/etc/default/ufw") or ""
+    on = re.search(r"^\s*ENABLED\s*=\s*yes", conf, re.M | re.I)
+    m = re.search(r'^\s*DEFAULT_INPUT_POLICY\s*=\s*"?(\w+)', default, re.M)
+    policy = (m.group(1) if m else "?").upper()
+    if on and policy in ("DROP", "REJECT"):
+        return "PASS", f"ufw is enabled and refuses incoming connections by default ({policy})"
+    if on:
+        return "PARTIAL", f"ufw is enabled but its default for incoming connections is {policy}"
+    return "FAIL", "ufw is installed but switched off"
+
+
+def _sshd_password_auth(probe):
+    """sshd uses the first value it reads; Debian and Ubuntu include sshd_config.d/*.conf at the top of sshd_config."""
+    files = probe.glob("/etc/ssh/sshd_config.d/*.conf") + [probe.path("/etc/ssh/sshd_config")]
+    for f in files:
+        try:
+            text = open(f, "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        m = re.search(r"^\s*PasswordAuthentication\s+(\w+)", text, re.M | re.I)
+        if m:
+            return m.group(1).lower() == "yes", os.path.basename(f)
+    return True, "default"
+
+
+def _ctl_remote(probe, ctl):
+    out = probe.run(["ss", "-H", "-tln"])
+    exposed = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        addr, _, port = parts[3].rpartition(":")
+        addr = addr.strip("[]").split("%")[0]
+        if not port.isdigit() or addr.startswith("127.") or addr in ("::1", "localhost"):
+            continue
+        exposed.setdefault(int(port), addr)
+    desktops = sorted(f"{REMOTE_DESKTOP_PORTS[p]} on port {p}" for p in exposed if p in REMOTE_DESKTOP_PORTS)
+    others = sorted(p for p in exposed if p != 22 and p not in REMOTE_DESKTOP_PORTS)
+    extra = f"; other ports listening on the network: {', '.join(map(str, others))}" if others else ""
+    if desktops:
+        return "FAIL", f"remote desktop open to the network: {', '.join(desktops)}" + extra
+    if 22 in exposed:
+        pw, where = _sshd_password_auth(probe)
+        if pw:
+            return "FAIL", f"SSH is open to the network and accepts passwords ({where})" + extra
+        return "PARTIAL", f"SSH is open to the network with keys only ({where})" + extra
+    return "PASS", "no SSH or remote desktop listening on the network" + extra
+
+
+def _gsettings(probe, schema, key):
+    return probe.run(["gsettings", "get", schema, key]).strip()
+
+
+def _ctl_backup(probe, ctl):
+    found, system_only = [], False
+    try:
+        ts = probe.read("/etc/timeshift/timeshift.json")
+    except PermissionError:
+        ts = None
+    if ts:
+        try:
+            cfg = json.loads(ts)
+            on = [k[9:] for k in ("schedule_boot", "schedule_hourly", "schedule_daily", "schedule_weekly", "schedule_monthly")
+                  if str(cfg.get(k, "false")).lower() == "true"]
+            if on:
+                home = bool(cfg.get("include_btrfs_home_for_backup") == "true" or [x for x in cfg.get("exclude", []) if x.startswith("+/home")])
+                found.append(f"Timeshift snapshots ({', '.join(on)})" + ("" if home else ", system files only"))
+                system_only = not home
+        except ValueError:
+            pass
+    if probe.euid != 0 and _gsettings(probe, "org.gnome.DejaDup", "periodic") == "true":
+        last = _gsettings(probe, "org.gnome.DejaDup", "last-backup").strip("'") or "never"
+        found.append(f"Déjà Dup scheduled (last backup: {last})")
+        system_only = False
+    if not found:
+        return "FAIL", "no scheduled backup found (Timeshift schedule or Déjà Dup)"
+    return ("PARTIAL" if system_only else "PASS"), "; ".join(found) + (": your personal files are not in it" if system_only else "")
+
+
+def _ctl_screenlock(probe, ctl):
+    if probe.euid == 0:
+        return "UNKNOWN", "a desktop setting: run cybershield --controls without sudo"
+    for base in ("org.cinnamon.desktop", "org.gnome.desktop"):
+        lock = _gsettings(probe, base + ".screensaver", "lock-enabled")
+        if lock in ("true", "false"):
+            delay = _gsettings(probe, base + ".session", "idle-delay").split()[-1:]
+            secs = int(delay[0]) if delay and delay[0].isdigit() else 0
+            when = f"after {secs // 60} min of inactivity" if secs else "never automatically (idle delay off)"
+            if lock == "false":
+                return "FAIL", f"the screen does not lock (screen off {when})"
+            if 0 < secs <= SCREENLOCK_MAX_SEC:
+                return "PASS", f"the screen locks {when}"
+            return "PARTIAL", f"the screen locks {when}: CIS asks for at most {SCREENLOCK_MAX_SEC // 60} min"
+    return "UNKNOWN", "no Cinnamon or GNOME screen settings found"
+
+
+def _ctl_admin(probe, ctl):
+    import grp
+    members = set()
+    for g in ("sudo", "admin", "wheel"):
+        try:
+            members.update(grp.getgrnam(g).gr_mem)
+        except KeyError:
+            pass
+    if probe.user in members:
+        return "PARTIAL", f"your daily account ({probe.user}) is an administrator; administrators: {', '.join(sorted(members))}"
+    return "PASS", f"{probe.user} is not an administrator; administrators: {', '.join(sorted(members)) or 'none listed'}"
+
+
+def _ctl_monitoring(probe, ctl):
+    parts = {"CyberShield": probe.run(["systemctl", "is-active", "cybershield-dfir.service"]).strip() == "active",
+             "auditd": probe.run(["systemctl", "is-active", "auditd.service"]).strip() == "active",
+             "clock synchronised": probe.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]).strip() == "yes"}
+    ok = [k for k, v in parts.items() if v]
+    detail = ", ".join(f"{k} {'yes' if v else 'NO'}" for k, v in parts.items())
+    return ("PASS" if len(ok) == len(parts) else "PARTIAL" if ok else "FAIL"), detail
+
+
+def _ctl_apparmor(probe, ctl):
+    state = (probe.read("/sys/module/apparmor/parameters/enabled") or "").strip()
+    if state == "Y":
+        return "PASS", "AppArmor is enabled in the kernel"
+    return ("FAIL", "AppArmor is disabled") if state else ("UNKNOWN", "AppArmor is not available on this kernel")
+
+
+CONTROL_CHECKS = {"updates": _ctl_updates, "autoupdate": _ctl_autoupdate, "eol": _ctl_eol, "encryption": _ctl_encryption,
+                  "firewall": _ctl_firewall, "remote": _ctl_remote, "backup": _ctl_backup, "screenlock": _ctl_screenlock,
+                  "admin": _ctl_admin, "monitoring": _ctl_monitoring, "apparmor": _ctl_apparmor}
+
+
+def control_problems(data, refs):
+    """Why a controls file could not be used by this engine (empty list = valid)."""
+    problems, seen = [], set()
+    if not data.get("controls"):
+        return ["controls: no controls"]
+    for c in data["controls"]:
+        cid = c.get("id", "?")
+        if cid in seen:
+            problems.append(f"control {cid}: duplicate id")
+        seen.add(cid)
+        if c.get("check") == "declared":
+            if not c.get("question") or not set(c.get("answers", {})) == set(DECLARED_ANSWERS) \
+                    or not set(c["answers"].values()) <= set(CONTROL_CREDIT):
+                problems.append(f"control {cid}: a declared control needs a question and answers yes/partly/no -> PASS/PARTIAL/FAIL")
+        elif c.get("check") not in CONTROL_CHECKS:
+            problems.append(f"control {cid}: unknown check {c.get('check')!r} (this engine knows {', '.join(CONTROL_CHECKS)})")
+        if c.get("weight") not in (1, 2, 3):
+            problems.append(f"control {cid}: weight must be 1, 2 or 3")
+        if c.get("insurer") is not None and not (isinstance(c["insurer"], str) and c["insurer"].strip()):
+            problems.append(f"control {cid}: insurer must be a non-empty text")
+        missing = [r for r in c.get("refs", []) if r not in refs.get("refs", {})]
+        if missing or not c.get("refs"):
+            problems.append(f"control {cid}: unknown or no references {missing}")
+        for fx in c.get("fix", []):
+            if PLACEHOLDER_RE.search(fx.get("cmd", "")) or any(p.search(fx.get("cmd", "")) for p in DANGEROUS_COMMAND_RES):
+                problems.append(f"control {cid}: fix '{fx.get('title', '')[:40]}' has a placeholder or a refused command")
+        for k in ("title", "why", "evidence"):
+            if not c.get(k):
+                problems.append(f"control {cid}: no {k}")
+    return problems
+
+
+def risk_profile_path(user=None):
+    import pwd
+    user = user or os.environ.get("SUDO_USER") or getpass.getuser()
+    try:
+        home = pwd.getpwnam(user).pw_dir
+    except KeyError:
+        home = os.path.expanduser("~")
+    return os.path.join(home, ".config", "cybershield", "risk-profile.json")
+
+
+def load_risk_profile(path=None):
+    try:
+        with open(path or risk_profile_path(), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_risk_profile(answers, path=None, now=None):
+    path = path or risk_profile_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    data = {"answered": datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d"),
+            "answers": {k: v for k, v in answers.items() if v in DECLARED_ANSWERS}}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    owner = os.environ.get("SUDO_USER")
+    if os.geteuid() == 0 and owner:                       # written with sudo: keep it the user's own file
+        try:
+            shutil.chown(path, owner)
+            shutil.chown(os.path.dirname(path), owner)
+        except (LookupError, OSError):
+            pass
+    return path
+
+
+def assess_controls(probe=None, data=None, profile=None):
+    """[(control, status, evidence)] with status PASS / PARTIAL / FAIL / UNKNOWN (not assessed)."""
+    probe, data = probe or HostProbe(), data or load_controls()
+    profile = load_risk_profile() if profile is None else profile
+    answers = profile.get("answers", {})
+    out = []
+    for ctl in data.get("controls", []):
+        try:
+            if ctl.get("check") == "declared":
+                a = answers.get(ctl["id"])
+                status, ev = (ctl["answers"][a], f"you answered '{a}' on {profile.get('answered', '?')}") if a in ctl.get("answers", {}) \
+                    else ("UNKNOWN", "not answered yet: cybershield --risk-profile")
+            else:
+                status, ev = CONTROL_CHECKS[ctl["check"]](probe, ctl)
+        except PermissionError:
+            status, ev = "UNKNOWN", "needs root to read: sudo cybershield --controls"
+        except (KeyError, OSError, ValueError) as e:
+            status, ev = "UNKNOWN", f"could not be assessed ({e.__class__.__name__}: {e})"
+        out.append((ctl, status, ev))
+    return out
+
+
+def posture(results):
+    """(score 0-100 or None, assessed, total): weighted share of the risk reduction the assessed controls provide."""
+    scored = [(c.get("weight", 1), CONTROL_CREDIT[s]) for c, s, _ in results if s in CONTROL_CREDIT]
+    total = sum(w for w, _ in scored)
+    return (round(100 * sum(w * k for w, k in scored) / total) if total else None), len(scored), len(results)
+
+
+def controls_text(results, juris="EU", only=None):
+    score, assessed, total = posture(results)
+    out = ["CONTROL SELF-ASSESSMENT — this computer (educational self-check; not an audit, insurance or certification opinion)",
+           f"Posture: {score if score is not None else '-'}% of the achievable risk reduction ({assessed} of {total} controls assessed; "
+           "weighted by how much risk each control removes)", ""]
+    shown = [r for r in results if not only or r[0]["id"].lower() == only.lower()]
+    if only and not shown:
+        return f"No control {only!r}. cybershield --controls lists them."
+    for ctl, status, ev in shown:
+        out.append(f"[{status:<7}] {ctl['id']:<15} {ctl['title']}   (weight {ctl.get('weight', 1)})")
+        out.append(f"          Evidence: {ev}")
+        if only or status != "PASS":
+            out.append(f"          Checked with: {ctl.get('evidence', '')}")
+            out.append(f"          Why it matters: {ctl.get('why', '')}")
+            if ctl.get("insurer"):
+                out.append(f"          Insurers commonly ask for: {ctl['insurer']}")
+            for fx in ctl.get("fix", []):
+                out += [f"          To fix: {fx['title']}", f"            $ {fx['cmd']}"]
+            labels = [label + ((" (IG1)" if "Group 1" in note else " (IG2/IG3)") if label.startswith("CIS") else "")
+                      for label, _, note, _ in related_provisions(ctl.get("refs", []), juris)]
+            out.append("          Frameworks: " + " | ".join(labels))
+        out.append("")
+    weights = sum(c.get("weight", 1) for c, s, _ in results if s in CONTROL_CREDIT) or 1
+    gaps = sorted(((100 * c.get("weight", 1) * (1 - CONTROL_CREDIT[s]) / weights, c) for c, s, _ in results if s in ("FAIL", "PARTIAL")),
+                  key=lambda x: -x[0])
+    if gaps and not only:
+        out.append("PRIORITIES (largest risk reduction first; points the posture would gain)")
+        out += [f"  {n}. {c['id']}: {c['title']} (+{gain:.0f})" for n, (gain, c) in enumerate(gaps, 1)]
+        out.append("")
+    unknown = [c["id"] for c, s, _ in results if s == "UNKNOWN"]
+    if unknown and not only:
+        out.append(f"Not assessed: {', '.join(unknown)} (see each line; answers you give: cybershield --risk-profile).")
+    out.append("Framework mappings show what each control supports; they are not a statement of compliance. MIT License | no warranty.")
+    return "\n".join(out)
+
+
+def risk_profile_interactive(data=None, ask=input, out=print, path=None):
+    """Asks the questions only you can answer (backups kept offline, restore tested, two-factor sign-in, incident contacts)."""
+    data, path = data or load_controls(), path or risk_profile_path()
+    prev = load_risk_profile(path).get("answers", {})
+    answers = dict(prev)
+    out("Questions only you can answer. They are stored in your home folder (" + path + "), never sent anywhere.\n"
+        "Answer yes, partly or no (Enter keeps the previous answer).\n")
+    for ctl in [c for c in data.get("controls", []) if c.get("check") == "declared"]:
+        out(f"{ctl['id']}: {ctl['question']}")
+        a = ask(f"  [{prev.get(ctl['id'], '-')}] > ").strip().lower()
+        if a in ("y", "yes", "s", "sim"):
+            a = "yes"
+        elif a in ("p", "partly", "partially", "parcialmente"):
+            a = "partly"
+        elif a in ("n", "no", "nao", "não"):
+            a = "no"
+        if a in DECLARED_ANSWERS:
+            answers[ctl["id"]] = a
+    save_risk_profile(answers, path)
+    out("\n[OK] Saved. See the result: cybershield --controls")
+    return 0
 
 
 # --------------------------------------------------------------------------- replay and case studies (v4.25)
@@ -6178,7 +6594,8 @@ DASH_TEXT = {
            "none": "No detections in this period.", "updated": "Updated {t}",
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
            "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports", "glossary": "Glossary", "academy": "Academy", "content": "Content updates",
-           "labs": "Lab exercises"},
+           "labs": "Lab exercises", "controls": "Control self-assessment", "profile": "Questions only you can answer…",
+           "assessing": "Assessing the controls on this computer (a few seconds)…", "save": "Save and assess"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -6400,15 +6817,82 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
             ok, msg = write_activity_layer(cfg, path, state["hours"], c["id"])
             (messagebox.showinfo if ok else messagebox.showwarning)(t["saved"] if ok else t["title"], msg, parent=root)
 
-    def result_window(title, text):
+    def result_window(title, text, wrap="none"):
         win = tk.Toplevel(root, bg=BG)
         win.title(title)
-        win.geometry("900x560")
-        box = tk.Text(win, bg=CODE, fg=FG, relief="flat", wrap="none", font=("Monospace", 9), padx=10, pady=8)
-        box.insert("1.0", text)
+        win.geometry(f"{1000 if wrap != 'none' else 900}x{max(480, min(640, root.winfo_screenheight() - 120))}")
+        button(win, t["close"], win.destroy, True).pack(side="bottom", anchor="e", padx=10, pady=(0, 10))
+        bar = tk.Scrollbar(win)
+        box = tk.Text(win, bg=CODE, fg=FG, relief="flat", wrap=wrap, font=("Monospace", 9), padx=10, pady=8, yscrollcommand=bar.set)
+        bar.configure(command=box.yview)
+        box.tag_configure("hang", lmargin2=78)              # wrapped lines stay under the text they continue
+        box.insert("1.0", text, "hang")
         box.configure(state="disabled")
-        box.pack(fill="both", expand=True, padx=10, pady=(10, 6))
-        button(win, t["close"], win.destroy, True).pack(anchor="e", padx=10, pady=(0, 10))
+        bar.pack(side="right", fill="y", pady=(10, 6))
+        box.pack(fill="both", expand=True, padx=(10, 0), pady=(10, 6))
+        win.text_box = box
+        return win
+
+    def controls_window():
+        """The control self-assessment, computed in the background (apt-get -s takes a few seconds)."""
+        win, done = result_window(t["controls"], t["assessing"], wrap="word"), []
+
+        def work():                                          # no Tk calls here: Tkinter is not thread-safe
+            done.append(controls_text(assess_controls(), jurisdiction(cfg)))
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            if not done:
+                win.after(150, poll)
+                return
+            win.text_box.configure(state="normal")
+            win.text_box.delete("1.0", "end")
+            win.text_box.insert("1.0", done[0], "hang")
+            win.text_box.configure(state="disabled")
+        threading.Thread(target=work, daemon=True).start()
+        win.after(150, poll)
+        return win
+
+    def profile_window():
+        """The questions only the user can answer, as choices; saved in the user's home folder."""
+        data, prev = load_controls(), load_risk_profile().get("answers", {})
+        win = tk.Toplevel(root, bg=BG)
+        win.title(t["profile"].rstrip("…"))
+        win.geometry(f"820x{max(480, min(600, root.winfo_screenheight() - 120))}")
+        choice = {}
+
+        def save():
+            save_risk_profile({k: v.get() for k, v in choice.items()})
+            win.destroy()
+            controls_window()
+        bottom = tk.Frame(win, bg=BG)
+        bottom.pack(side="bottom", fill="x", padx=12, pady=(4, 10))
+        button(bottom, t["save"], save, True).pack(side="right")
+        button(bottom, t["close"], win.destroy).pack(side="right", padx=(0, 6))
+        label(bottom, f"Stored only in {risk_profile_path()}", 8, fg=MUTED).pack(side="left")
+        for ctl in [c for c in data.get("controls", []) if c.get("check") == "declared"]:
+            box = tk.Frame(win, bg=CARD, padx=12, pady=8)
+            box.pack(fill="x", padx=12, pady=(10, 0))
+            label(box, f"{ctl['id']}: {ctl['title']}", 9, True, bg=CARD).pack(anchor="w")
+            tk.Label(box, text=ctl["question"], bg=CARD, fg=FG, font=("Sans", 9), justify="left", anchor="w",
+                     wraplength=760).pack(anchor="w", pady=(2, 4))
+            choice[ctl["id"]] = var = tk.StringVar(value=prev.get(ctl["id"], ""))
+            row = tk.Frame(box, bg=CARD)
+            row.pack(anchor="w")
+            for ans in DECLARED_ANSWERS:
+                tk.Radiobutton(row, text=ans, value=ans, variable=var, bg=CARD, fg=FG, selectcolor=CODE, activebackground=CARD,
+                               activeforeground=FG, highlightthickness=0).pack(side="left", padx=(0, 14))
+        return win
+
+    def risk_menu():
+        mb = tk.Menubutton(actions, text="Risk ▾", bg="#262b33", fg="white", relief="flat", activebackground="#388bfd",
+                           activeforeground="white", padx=12, pady=5, font=("Sans", 9, "bold"), cursor="hand2", borderwidth=0)
+        menu = tk.Menu(mb, tearoff=0, bg=CARD, fg=FG, activebackground=ACCENT, activeforeground="white")
+        menu.add_command(label=t["controls"], command=controls_window)
+        menu.add_command(label=t["profile"], command=profile_window)
+        mb.configure(menu=menu)
+        return mb
 
     def run_privileged(mode):
         show(t["running"].format(m=mode))
@@ -6528,6 +7012,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
                                                                      + "\n\n" + report_guide_text(jurisdiction(cfg)))),
                button(actions, t["content"], lambda: content_window()),
                learn_menu(),
+               risk_menu(),
                button(actions, t["refresh"], lambda: (draw_lights(), refresh()))]
     for b in buttons:
         b.pack(side="right", padx=(6, 0))
@@ -6943,6 +7428,10 @@ def main(argv=None):
     g.add_argument("--exceptions", action="store_true", help="list detection exceptions (active, expired, removed)")
     g.add_argument("--playbook", metavar="ALERT|RULE", help="response playbook for an alert (--list number or digest) or a rule; "
                    "with --step N --result: record a step (root)")
+    g.add_argument("--controls", nargs="?", const="", metavar="CTL-ID", help="control self-assessment of this computer (risk): "
+                   "evidence, why each control matters, how to fix; run without sudo for the desktop settings")
+    g.add_argument("--risk-profile", action="store_true", help="answer the questions only you can (offline backup, restore "
+                   "tested, two-factor sign-in, incident contacts); stored in your home folder")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
@@ -7110,6 +7599,11 @@ def main(argv=None):
     if a.academy is not None:
         print(academy_text(a.academy or None))
         return 0
+    if a.controls is not None:
+        print(controls_text(assess_controls(), jurisdiction(cfg), a.controls or None))
+        return 0
+    if a.risk_profile:
+        return risk_profile_interactive()
     if a.lesson:
         alert = None
         rid = a.lesson

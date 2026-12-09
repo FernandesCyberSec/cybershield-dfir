@@ -250,6 +250,45 @@
     "RFC 3161 timestamp",
     "Detection exception"
    ]
+  },
+  {
+   "id": "M10",
+   "title": "Risk: from alerts and controls to decisions",
+   "level": "Intermediate",
+   "prerequisites": [
+    "M1",
+    "M9"
+   ],
+   "objectives": [
+    "Define risk as ISO 31000 does, and as information security practice measures it: likelihood and impact (ISO/IEC 27005, NIST SP 800-30)",
+    "Tell apart, in a real scenario on this computer, the threat, the vulnerability, the control and the impact",
+    "Read a control self-assessment: the evidence behind each result, the weights, the priorities and what is only declared",
+    "Explain the four ways to treat a risk, and why insurance transfers money, not the event",
+    "Explain why insurers ask about two-factor sign-in, backups, updates, monitoring and incident plans, and match each to a control CyberShield checks",
+    "Describe what FAIR adds: risk as the frequency and size of future losses, in money"
+   ],
+   "concept": [
+    "Everything earlier in the Academy answers 'what happened?'. Risk asks 'what could happen, how likely is it, and how bad would it be?'. ISO 31000:2018 defines risk broadly as the effect of uncertainty on objectives. Information security makes this concrete: ISO/IEC 27005:2022 and NIST SP 800-30 Rev. 1 describe a threat source (a criminal, a mistake, a fire) carrying out a threat event (ransomware, a stolen laptop) by exploiting a vulnerability (a missing update, a password with no second factor), with a likelihood and an impact. Risk combines the two: a likely event with a small impact, and a rare event that would be ruinous, can both deserve attention.",
+    "A worked example on this computer. Scenario: ransomware arrives as a download and encrypts your files. The threat is common and automated. The vulnerabilities are what cybershield --controls finds: pending security updates (CTL-UPDATES), a backup disk left plugged in or no backup (CTL-BACKUP, CTL-OFFLINE). The likelihood rises with what CyberShield has seen: programs run from Downloads (cs-lin-037) or shells started by a document viewer (cs-lin-036) are steps of exactly this scenario. The impact is what you would lose: photos, documents, time, perhaps money. Controls act on one side or the other: updates and two-factor sign-in lower the likelihood; an offline backup and disk encryption lower the impact.",
+    "Controls need evidence. A questionnaire asks 'do you back up?'; an assessor asks 'how do you know?'. That is why every line of cybershield --controls shows its evidence and the command that produced it, and why the four answers only you can give (cybershield --risk-profile) are labelled as declared: they are weaker evidence, as in any audit. The CIS Controls v8.1 Implementation Group 1 (IG1) is the published minimum, 'essential cyber hygiene'; most of the controls checked here are IG1 Safeguards, each mapped also to NIST CSF 2.0 and ISO/IEC 27001:2022 Annex A.",
+    "Inherent risk is the risk before controls; residual risk is what remains after them. Treating a risk means choosing one of four options (ISO 31000 6.5; ISO/IEC 27005 clause 8): reduce it with controls, avoid it by stopping the activity, transfer it (insurance, a contract) or accept it knowingly. Insurance transfers the financial consequence, not the event: the files are still encrypted, the data still leaked. This is why insurers price, and sometimes refuse, cover according to the controls in place: an uncontrolled risk is not insurable at a reasonable price.",
+    "How insurers look at it. Before offering cover and setting its price, cyber insurers commonly ask about a short list of key controls: two-factor sign-in for remote and administrator access; email and web filtering; encrypted, tested backups kept away from the computer; control of administrator accounts; endpoint detection and response; patching and vulnerability management; an incident response plan; security awareness training; hardening, including closing remote desktop; logging and monitoring; replacing or isolating end-of-life systems; and supply-chain risk management. Insurance transfers part of the financial loss, not the incident: the controls are what make the incident less likely and smaller. Each control in cybershield --controls says which of these it relates to.",
+    "Quantifying risk. Matrices of 'low, medium, high' are quick but hard to compare or add up. FAIR (Factor Analysis of Information Risk; the Open Group standards O-RT and O-RA, and the FAIR Institute's model) defines risk as the probable frequency and probable magnitude of future loss. Loss event frequency comes from how often a threat acts and how often it succeeds; loss magnitude adds primary losses (recovery, replacement) and secondary ones (fines, reputation). The result is a range in money per year, which is what a board, or an insurer, can weigh against the cost of a control. The next CyberShield version builds a risk register for this computer on these ideas.",
+    "Limits, honestly. This is a self-assessment of one home computer, for learning; it is not an audit, an insurance assessment or a certification. The weights (1 to 3) are CyberShield's judgement of how much risk each control removes, not a standard's. A high posture does not mean safe, and a low one does not mean compromised: it shows where effort would reduce risk most. PRACTICE: run cybershield --risk-profile, then cybershield --controls; fix the first priority, run it again, and write down what changed and why."
+   ],
+   "lessons": [],
+   "terms": [
+    "Risk",
+    "Likelihood and impact",
+    "Threat and vulnerability",
+    "Security control",
+    "Inherent and residual risk",
+    "Risk treatment",
+    "CIS Implementation Group 1",
+    "Posture (control self-assessment)",
+    "Cyber insurance",
+    "FAIR"
+   ]
   }
  ],
  "lessons": {

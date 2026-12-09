@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.30.0] - 2026-12-09 (content 2026.12.09.9)
+### Added
+- **Risk: control self-assessment** (`cybershield --controls [CTL-ID]`, dashboard **Risk** menu). Fifteen controls for a home Linux computer, eleven checked on the machine with the evidence and command shown (security updates pending; automatic updates, Linux Mint's or unattended-upgrades; operating system end of support; disk encryption under /; ufw enabled with incoming refused; SSH with passwords, RDP or VNC listening on the network; Timeshift or Déjà Dup schedules; screen lock and idle delay; daily account in sudo; CyberShield, auditd and clock synchronisation; AppArmor) and four declared (an offline or off-site backup copy, restore tested in the last six months, two-factor sign-in on important accounts, incident contacts written down). Each shows why it matters, the related control insurers commonly ask about, the fix, and its CIS Controls v8.1 Safeguard (with Implementation Group), NIST CSF 2.0 subcategory and ISO/IEC 27001:2022 Annex A control. A weighted **posture** and **priorities** ordered by the points each fix would add.
+- `cybershield --risk-profile` and **Risk > Questions only you can answer**: the declared answers, stored only in `~/.config/cybershield/risk-profile.json` (0600).
+- **Academy M10, "Risk: from alerts and controls to decisions"**: risk in ISO 31000:2018, ISO/IEC 27005:2022 and NIST SP 800-30 Rev. 1; a ransomware scenario on this computer (threat, vulnerability, likelihood, impact, controls); evidence versus declarations; inherent and residual risk and the four treatments; how insurers look at controls (the key controls they commonly ask about); FAIR; the limits of a self-assessment. Ten glossary terms (56 in all).
+- References (verified 2026-12-09): CIS Controls v8.1 (17 Safeguards), ISO 31000:2018, ISO/IEC 27005:2022, NIST SP 800-30 Rev. 1, FAIR; NIST CSF 2.0 subcategories for risk and protection; ISO/IEC 27001:2022 A.8.1, A.8.8, A.8.13, A.8.20, A.8.24.
+- Content packs carry `controls.json`, validated before use (known checks, answers, weights, references, fixes without placeholders or refused commands). Content 2026.12.09.9 needs engine 4.30.0.
+
+### Changed
+- Placeholder detection is precise: `<PATH>`, `SESSION_ID`, `/etc/sudoers.d/FILE` are refused; lsblk's `NAME,SIZE` columns are not.
+- Dashboard result windows scroll and keep wrapped lines indented.
+
 ## [4.29.0] - 2026-12-09 (content 2026.12.09.8)
 ### Added
 - **Log rotation** for CyberShield's own logs (`/etc/logrotate.d/cybershield`: fim, health, behaviour and installer logs, weekly or at 20 MiB, 8 compressed copies, the newest kept uncompressed); removed by the uninstaller.
