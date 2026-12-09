@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.27.0"
+__version__ = "4.27.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3994,6 +3994,87 @@ def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
     return "\n".join(out)
 
 
+def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
+    """The console's Learn tab for one alert, as questions and answers: what happened (the real log line, field by
+    field), what it is, why it happened, why it matters, what to do step by step (investigation, then response, each
+    command with its reason). Returns [("card", text) | ("step", title, command)]; empty when the rule is unknown."""
+    rid = str(alert.get("id") or "")
+    rule = _rule_by_id(rid)
+    card = card if card is not None else load_learn().get(rid, {})
+    if not rule and not card:
+        return []
+    rule = rule or {}
+    lesson = (data or load_academy()).get("lessons", {}).get(rid)
+    real = str(alert.get("evidence") or alert.get("details") or "")
+    blocks = []
+
+    txt = ["1. WHAT HAPPENED?",
+           f"Rule {rid} ({rule.get('title') or alert.get('title', '')}) matched this log line"
+           + (f" at {alert['timestamp']}" if alert.get("timestamp") else "") + ":", "", "  " + (real[:1500] or "(no log line recorded)")]
+    if lesson and real:
+        rows = [(k, v, m) for k, v, m in evidence_fields(lesson, real) if v]
+        if rows:
+            txt += ["", "Reading the line, field by field:"]
+            for key, value, meaning in rows:
+                txt += [f"  {value}", f"      {meaning}"]
+    if alert.get("lineage"):
+        txt += ["", "Who started what (process tree, newest last):", "  " + str(alert["lineage"])]
+    blocks.append(("card", "\n".join(txt)))
+
+    txt = ["2. WHAT IS IT?", card.get("what") or rule.get("note", "")]
+    if lesson:
+        txt += ["", lesson["concept"]]
+    blocks.append(("card", "\n".join(txt)))
+
+    txt = ["3. WHY DID IT HAPPEN?", "The rule fires because:"] + ["  " + line for line in rule_logic_text(rule)]
+    if lesson:
+        txt += ["", "It is usually harmless when:"] + [f"  + {b}" for b in lesson["benign"]]
+        txt += ["", "Treat it as an attack when:"] + [f"  - {m}" for m in lesson["malicious"]]
+    if card.get("attacker"):
+        txt += ["", "Why an attacker would do this: " + card["attacker"]]
+    blocks.append(("card", "\n".join(txt)))
+
+    blocks.append(("card", "\n".join(["4. WHY DOES IT MATTER?", card.get("why", ""),
+                                      f"ATT&CK: {rule.get('tactic', '-')} | {rule.get('mitre', '-')} | score {rule.get('cvss', '-')}"
+                                      f" ({rule.get('severity', '-')})"])))
+
+    blocks.append(("card", "5. WHAT TO DO? First investigate, step by step. The commands only read; they are adapted to "
+                           "this alert where possible. Copy one with the icon at the right of its box."))
+    if lesson:
+        for n, w in enumerate(lesson["walkthrough"], 1):
+            cmd = _real_commands(w["cmd"], lesson["sample"], real) if real else w["cmd"]
+            blocks.append(("step", f"Step {n}: {w['title']}", cmd))
+            blocks.append(("card", "What you should see (the lesson's example; yours will differ):\n"
+                           + "\n".join("  " + line for line in w["expect"].splitlines())
+                           + f"\n\nWhy, and how to read it: {w['interpret']}"))
+    else:
+        for n, s in enumerate(card.get("steps", []), 1):
+            blocks.append(("step", f"Step {n}: {s['title']}", s["cmd"]))
+
+    pid, pb = playbook_for(rid, books)
+    vals = alert_values({"id": rid, "details": real})
+    blocks.append(("card", f"6. THEN RESPOND, AND WHY: playbook \"{pb['title']}\" (NIST SP 800-61r3 phases). Steps marked "
+                           "CHANGES THE SYSTEM alter this machine: preserve the evidence first. Record each step in tab 6. Response."))
+    for n, s in enumerate(pb["steps"], 1):
+        mark = "   [CHANGES THE SYSTEM]" if s.get("changes_system") else ""
+        blocks.append(("step", f"{s['phase']} {n}: {s['title']}{mark}", fill_command(s["cmd"], vals)))
+        blocks.append(("card", "Why: " + s["why"]))
+
+    if card.get("lab"):
+        lab = card["lab"]
+        blocks.append(("step", f"7. PRACTISE IT SAFELY (expected alert: {lab['expect']}). The guided version waits for the "
+                               "detection, always undoes it and records it as an exercise:",
+                       f"cybershield --lab {rid}"))
+    provisions = related_provisions(rule.get("refs") or [], juris)
+    refs = [f"  {label} ({title})" for label, title, _, _ in provisions] + [f"  {u}" for u in card.get("refs", [])]
+    if refs:
+        blocks.append(("card", "TO LEARN MORE\n" + "\n".join(refs)))
+    ref = str(alert.get("entry_digest") or "")[:12] or rid
+    blocks.append(("card", f"The same lesson in the terminal: cybershield --lesson {ref}   |   Dashboard > Learn > Academy\n"
+                           "Teaching content: not part of the evidence. MIT License | no warranty."))
+    return blocks
+
+
 def _module_progress(m, prog):
     lessons = m.get("lessons", [])
     done = sum(1 for r in lessons if prog["lessons"].get(r, {}).get("read"))
@@ -6206,11 +6287,12 @@ def launch_triage_gui(alert_data, cfg=None):
         draw_icon(cv, True)
         root.after(1400, lambda: draw_icon(cv, False))
 
-    def code_step(parent, title_lbl, cmd_block):
-        tk.Label(parent, text=title_lbl, bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9, "bold")).pack(anchor="w", pady=(8, 3))
+    def code_step(parent, title_lbl, cmd_block, wrap=890):
+        tk.Label(parent, text=title_lbl, bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9, "bold"), justify="left",
+                 wraplength=wrap).pack(anchor="w", pady=(8, 3))
         box = tk.Frame(parent, bg=BG_CODE, highlightbackground=BORDER, highlightthickness=1)
         box.pack(fill="x", pady=(0, 4))
-        tk.Label(box, text=cmd_block, bg=BG_CODE, fg=FG_TEXT, font=("Monospace", 8), justify="left", anchor="w", wraplength=890, padx=10, pady=8).pack(anchor="w", fill="x")
+        tk.Label(box, text=cmd_block, bg=BG_CODE, fg=FG_TEXT, font=("Monospace", 8), justify="left", anchor="w", wraplength=wrap, padx=10, pady=8).pack(anchor="w", fill="x")
         bar = tk.Frame(box, bg=BG_BAR, height=24)
         bar.pack(fill="x")
         tk.Label(bar, text=t["caution"], bg=BG_BAR, fg=FG_MUTED, font=("Sans", 7), padx=10).pack(side="left", pady=3)
@@ -6219,10 +6301,10 @@ def launch_triage_gui(alert_data, cfg=None):
         cv.bind("<Button-1>", lambda e, c=cmd_block, w=cv: copy_code(c, w))
         cv.pack(side="right", padx=10, pady=3)
 
-    def card(parent, text, mono=False):
+    def card(parent, text, mono=False, wrap=900):
         f = tk.Frame(parent, bg=BG_CARD, padx=12, pady=10, highlightbackground=BORDER, highlightthickness=1)
         f.pack(fill="x", pady=(2, 4))
-        tk.Label(f, text=text, bg=BG_CARD, fg=FG_TEXT, font=("Monospace" if mono else "Sans", 8), justify="left", anchor="w", wraplength=900).pack(anchor="w")
+        tk.Label(f, text=text, bg=BG_CARD, fg=FG_TEXT, font=("Monospace" if mono else "Sans", 8), justify="left", anchor="w", wraplength=wrap).pack(anchor="w")
 
     sev, cvss_v = str(alert_data.get("severity", "MEDIUM")).upper(), alert_data.get("cvss", "n/a")
     top = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
@@ -6294,19 +6376,32 @@ def launch_triage_gui(alert_data, cfg=None):
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
 
-    # 4. Learn: the rule's full lesson applied to this alert's own log line (teaching, never part of the evidence)
-    lesson_body = lesson_text(alert_data.get("id", ""), jurisdiction(cfg), alert=alert_data)
-    if lesson_body.startswith("No rule"):
+    # 4. Learn: questions and answers about this alert, with each step's command (copy icon) and its reason
+    # (teaching, never part of the evidence). Scrollable: the lesson is longer than the window.
+    blocks = learn_blocks(alert_data, jurisdiction(cfg))
+    if not blocks:
         card(tabs[3], t["l_none"])
     else:
-        l_box = tk.Text(tabs[3], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,
-                        insertbackground=FG_TEXT)
-        l_scroll = tk.Scrollbar(tabs[3], command=l_box.yview)
-        l_box.configure(yscrollcommand=l_scroll.set)
+        l_canvas = tk.Canvas(tabs[3], bg=BG_MAIN, highlightthickness=0)
+        l_scroll = tk.Scrollbar(tabs[3], command=l_canvas.yview)
+        l_canvas.configure(yscrollcommand=l_scroll.set)
         l_scroll.pack(side="right", fill="y")
-        l_box.pack(fill="both", expand=True)
-        l_box.insert("1.0", lesson_body)
-        l_box.configure(state="disabled")
+        l_canvas.pack(side="left", fill="both", expand=True)
+        l_inner = tk.Frame(l_canvas, bg=BG_MAIN)
+        l_win = l_canvas.create_window((0, 0), window=l_inner, anchor="nw")
+        l_inner.bind("<Configure>", lambda e: l_canvas.configure(scrollregion=l_canvas.bbox("all")))
+        l_canvas.bind("<Configure>", lambda e: l_canvas.itemconfigure(l_win, width=e.width))
+
+        def l_wheel(e):
+            if l_canvas.winfo_exists():
+                l_canvas.yview_scroll(-3 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 3, "units")
+        for seq in ("<Button-4>", "<Button-5>", "<MouseWheel>"):
+            l_canvas.bind_all(seq, lambda e: l_wheel(e) if str(nb.select()) == str(tabs[3]) else None, add="+")
+        for b in blocks:
+            if b[0] == "step":
+                code_step(l_inner, b[1], b[2], wrap=850)
+            else:
+                card(l_inner, b[1], mono=b[1].startswith("1. WHAT HAPPENED?"), wrap=850)
 
     # 5. Reports: what protects each report and how to read and check one (teaching, not evidence)
     rep_box = tk.Text(tabs[4], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,

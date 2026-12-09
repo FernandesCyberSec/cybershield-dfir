@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.27.1] - 2026-12-09 (content 2026.12.09.7)
+### Changed
+- The console's **Learn** tab is back to cards and copyable commands (4.26.0 had replaced them with one block of text), now as questions and answers about the alert: 1. What happened? (the real log line, field by field, and the process tree) 2. What is it? 3. Why did it happen? (the rule's logic, when it is harmless, when it is an attack, the attacker's side) 4. Why does it matter? 5. What to do? (investigation step by step: command, expected output and how to read it) 6. Then respond, and why (the playbook's steps, each command with its reason) 7. Practise it safely. The tab scrolls; `cybershield --lesson` is unchanged.
+
 ## [4.27.0] - 2026-12-09 (content 2026.12.09.7)
 ### Added
 - **Behaviour monitor**: the daemon follows programs started in login sessions (auditd `cs_exec`) with their parents and writes `/var/log/cybershield/behaviour.log`; replay runs it too.
