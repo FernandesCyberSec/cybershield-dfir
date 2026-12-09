@@ -31,7 +31,7 @@ if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we pl
     done < /etc/cybershield/honeytokens.list
 fi
 rm -rf /usr/local/lib/cybershield /etc/cybershield
-rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop /usr/share/applications/cybershield-dashboard.desktop
+rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop /usr/share/applications/cybershield-dashboard.desktop /etc/logrotate.d/cybershield
 pkill -f "cybershield_linux.py --notify" 2>/dev/null || true
 if [ -f /etc/audit/rules.d/cybershield.rules ]; then
     rm -f /etc/audit/rules.d/cybershield.rules

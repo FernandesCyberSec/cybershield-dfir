@@ -312,6 +312,23 @@ if [ -n "$NET_DIR" ]; then
 fi
 # File integrity monitoring log (written by the daemon, readable by the 'cybershield' group).
 install -d -o root -g "$GROUP" -m 0750 /var/log/cybershield
+# Rotation of CyberShield's own logs (fim, health, behaviour, installer): weekly or at 20 MiB, 8 compressed copies.
+# delaycompress keeps the newest copy readable, so the daemon finishes reading it after a rotation.
+if [ -d /etc/logrotate.d ]; then
+    cat > /etc/logrotate.d/cybershield <<EOF
+/var/log/cybershield/*.log {
+    weekly
+    maxsize 20M
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root $GROUP
+}
+EOF
+    chmod 0644 /etc/logrotate.d/cybershield
+fi
 
 # auditd rules for cs-lin-017/018/019/021 (loaded before the daemon starts, so loading them raises no alert).
 AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"

@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.28.0"
+__version__ = "4.29.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -501,8 +501,13 @@ class AlertCorrelator:
         return alert
 
 
+MAX_ROTATED_READ = 16 * 2**20          # the rest of a rotated log read in one go (a few seconds of writes)
+
+
 class LogFollower:
-    """Tails several log files, surviving rotation, truncation, late creation and partial lines."""
+    """Tails several log files, surviving rotation, truncation, late creation and partial lines. On rotation the lines
+    written to the old file since the last poll are read from it (renamed in the same folder: auth.log.1, audit.log.1)
+    before the new file, so nothing written just before a rotation is lost."""
 
     def __init__(self, paths, from_end=True):
         self.state = {}
@@ -526,9 +531,13 @@ class LogFollower:
         out = []
         for path, s in self.state.items():
             st = self._stat(path)
-            if st is None:
+            if st is None:                                 # renamed, new file not created yet: finish the old one now
+                if s["ino"] is not None:
+                    out += self._drain_rotated(path, s)
                 s.update(ino=None, pos=0, buf=b"")
                 continue
+            if s["ino"] is not None and s["ino"] != st.st_ino:
+                out += self._drain_rotated(path, s)
             if s["ino"] != st.st_ino or st.st_size < s["pos"]:
                 s.update(ino=st.st_ino, pos=0, buf=b"")
             if st.st_size == s["pos"]:
@@ -546,11 +555,40 @@ class LogFollower:
             if len(s["buf"]) > MAX_PARTIAL:
                 parts.append(s["buf"])
                 s["buf"] = b""
-            for raw in parts:
-                line = raw.decode("utf-8", errors="replace").rstrip("\r")
-                if line.strip():
-                    out.append((path, line))
+            out += self._lines(path, parts)
         return out
+
+    @staticmethod
+    def _lines(path, parts):
+        out = []
+        for raw in parts:
+            line = raw.decode("utf-8", errors="replace").rstrip("\r")
+            if line.strip():
+                out.append((path, line))
+        return out
+
+    def _drain_rotated(self, path, s):
+        """The rest of the file the path named before it was rotated: found in the same folder by its inode."""
+        folder, base = os.path.split(path)
+        try:
+            names = [n for n in os.listdir(folder or ".") if n.startswith(base) and n != base and not n.endswith((".gz", ".xz", ".zst", ".bz2"))]
+        except OSError:
+            return []
+        for name in names:
+            old = os.path.join(folder, name)
+            st = self._stat(old)
+            if not st or st.st_ino != s["ino"] or st.st_size <= s["pos"]:
+                continue
+            try:
+                with open(old, "rb") as f:
+                    f.seek(s["pos"])
+                    chunk = f.read(MAX_ROTATED_READ)
+            except OSError as e:
+                warn(f"cannot read the rotated {old}: {e}")
+                return []
+            parts = (s["buf"] + chunk).split(b"\n")
+            return self._lines(path, parts)                # the old file is complete: its last line is whole
+        return []
 
 
 def watch_paths(rules, cfg):
@@ -805,7 +843,8 @@ def package_manager_active(now=None, logs=PACKAGE_LOGS):
     now = now or time.time()
     for p in logs:
         try:
-            if now - os.path.getmtime(p) <= PACKAGE_WINDOW_SEC:
+            st = os.stat(p)
+            if st.st_size and now - st.st_mtime <= PACKAGE_WINDOW_SEC:   # empty: just rotated, not package activity
                 return True
         except OSError:
             continue
@@ -818,7 +857,9 @@ def package_window_left(now=None, logs=PACKAGE_LOGS):
     left = 0
     for p in logs:
         try:
-            left = max(left, PACKAGE_WINDOW_SEC - (now - os.path.getmtime(p)))
+            st = os.stat(p)
+            if st.st_size:
+                left = max(left, PACKAGE_WINDOW_SEC - (now - st.st_mtime))
         except OSError:
             continue
     return int(left + 1) if left > 0 else 0
@@ -5681,6 +5722,141 @@ def apt_trust_issues(sources=APT_SOURCES, conf="/etc/apt/apt.conf.d/*", keyrings
     return unreadable, orphans
 
 
+# --------------------------------------------------------------------------- resource use and log growth (v4.29)
+
+LOG_DIR = "/var/log/cybershield"
+LOGROTATE_CONF = "/etc/logrotate.d/cybershield"
+SERVICE_CPU_WARN = 5.0                   # % of one CPU, averaged since the service started
+SERVICE_RSS_WARN = 300 * 2**20           # resident memory
+AUDIT_RATE_WARN = 2000                   # audit events per minute over the last 10 minutes
+OWN_LOG_WARN = 100 * 2**20               # one of CyberShield's own logs (rotation keeps them under ~20 MiB)
+VAULT_WARN = 2**30                       # the vault, SIEM export and alert queue together
+
+
+def _size(n):
+    return f"{n / 2**20:.1f} MiB" if n >= 2**20 else f"{max(0, n) // 1024} KiB"
+
+
+def _span(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 86400} d {seconds % 86400 // 3600} h" if seconds >= 86400 else (
+        f"{seconds // 3600} h {seconds % 3600 // 60} min" if seconds >= 3600 else f"{max(1, seconds // 60)} min")
+
+
+def service_resources(pid, proc="/proc"):
+    """(average CPU % of one core since the process started, resident memory in bytes, seconds running)."""
+    with open(os.path.join(proc, str(pid), "stat"), "r", encoding="utf-8") as f:
+        fields = f.read().rsplit(")", 1)[1].split()          # after "pid (comm)": field 3 (state) is fields[0]
+    tck = os.sysconf("SC_CLK_TCK")
+    with open(os.path.join(proc, "uptime"), "r", encoding="utf-8") as f:
+        uptime = float(f.read().split()[0])
+    running = max(1.0, uptime - int(fields[19]) / tck)
+    rss = 0
+    with open(os.path.join(proc, str(pid), "status"), "r", encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("VmRSS:"):
+                rss = int(line.split()[1]) * 1024
+    return 100.0 * (int(fields[11]) + int(fields[12])) / tck / running, rss, running
+
+
+def resources_check(runner=command_output, proc="/proc"):
+    name = "Service resources"
+    pid = runner(["systemctl", "show", "-p", "MainPID", "--value", "cybershield-dfir.service"]).strip()
+    if not pid.isdigit() or pid == "0":
+        return ("WARN", name, "the service is not running")
+    try:
+        cpu, rss, running = service_resources(pid, proc)
+    except (OSError, ValueError, IndexError) as e:
+        return ("WARN", name, f"cannot read the service's process {pid}: {e}")
+    heavy = cpu > SERVICE_CPU_WARN or rss > SERVICE_RSS_WARN
+    return ("WARN" if heavy else "OK", name,
+            f"CPU {cpu:.1f}% of one core on average over {_span(running)}, memory {_size(rss)}"
+            + (f" (above {SERVICE_CPU_WARN:.0f}% or {_size(SERVICE_RSS_WARN)}: see the auditd event rate)" if heavy else ""))
+
+
+def audit_rate(path=None, now=None, window=600, tail=8 * 2**20):
+    """(audit events per minute, programs started per minute in login sessions (cs_exec), seconds measured) over the
+    last `window` seconds of the audit log (its last `tail` bytes)."""
+    now, path = now or time.time(), path or AUDIT_LOG
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        f.seek(max(0, size - tail))
+        data = f.read().decode("utf-8", errors="replace")
+    events, execs, first = set(), set(), None
+    for line in data.splitlines():
+        m = re.search(r"msg=audit\((\d+)\.\d+:(\d+)\)", line)
+        if not m or int(m.group(1)) < now - window:
+            continue
+        first = int(m.group(1)) if first is None else min(first, int(m.group(1)))
+        events.add(m.group(2))
+        if 'key="cs_exec"' in line:
+            execs.add(m.group(2))
+    if first is None:
+        return 0.0, 0.0, 0
+    span = max(60.0, now - first)
+    return len(events) * 60 / span, len(execs) * 60 / span, int(span)
+
+
+def audit_rate_check(runner=command_output, path=None, now=None):
+    name = "auditd event rate"
+    if os.geteuid() != 0:
+        return ("OK", name, "run with sudo to measure it")
+    try:
+        rate, execs, span = audit_rate(path, now)
+    except OSError as e:
+        return ("WARN", name, f"cannot read {path or AUDIT_LOG}: {e}")
+    m = re.search(r"^lost (\d+)", runner(["auditctl", "-s"]), re.M)
+    lost = int(m.group(1)) if m else 0
+    detail = (f"{rate:.0f} events/min, {execs:.0f} programs started/min in login sessions (last {_span(span)})"
+              + (f"; the kernel dropped {lost} events since boot because the queue was full (auditctl -s; a larger -b in "
+                 "/etc/audit/rules.d/audit.rules)" if lost else "; none lost"))
+    return ("WARN" if rate > AUDIT_RATE_WARN or lost else "OK", name, detail
+            + (f" (above {AUDIT_RATE_WARN}/min: a program starting others in a loop?)" if rate > AUDIT_RATE_WARN else ""))
+
+
+def log_sizes_check(cfg, log_dir=LOG_DIR):
+    name = "Log and vault sizes"
+    try:
+        names = os.listdir(log_dir)
+    except PermissionError:
+        return ("OK", name, f"{log_dir} is readable by the 'cybershield' group and root (run with sudo)")
+    except FileNotFoundError:
+        return ("WARN", name, f"{log_dir} not found (reinstall)")
+    sizes = {}
+    for n in names:
+        try:
+            sizes[n] = os.path.getsize(os.path.join(log_dir, n))
+        except OSError:
+            pass
+    current = {n: v for n, v in sizes.items() if n.endswith(".log")}
+    rotated = sum(v for n, v in sizes.items() if re.search(r"\.log\.\d+(\.gz)?$", n))
+    vault = 0
+    for key in ("log", "siem", "alerts"):
+        try:
+            vault += os.path.getsize(vault_paths(cfg)[key])
+        except OSError:
+            pass
+    big, top = max(current.items(), key=lambda kv: kv[1], default=("-", 0))
+    detail = (f"logs {_size(sum(current.values()))} (largest {big} {_size(top)}), rotated copies {_size(rotated)}; "
+              f"vault, SIEM export and alerts {_size(vault)}")
+    if top > OWN_LOG_WARN:
+        return ("WARN", name, detail + f": {big} is above {_size(OWN_LOG_WARN)}, is log rotation running? (sudo logrotate -v "
+                f"{LOGROTATE_CONF})")
+    if vault > VAULT_WARN:
+        return ("WARN", name, detail + ": the vault keeps every record by design; check what fills it (cybershield --top 10)")
+    return ("OK", name, detail)
+
+
+def logrotate_check(path=LOGROTATE_CONF):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            ok = LOG_DIR in f.read()
+    except OSError:
+        ok = False
+    return ("OK" if ok else "WARN", "Log rotation", f"{path}: CyberShield's logs rotate weekly or at 20 MiB, 8 compressed copies"
+            if ok else f"{path} missing or not covering {LOG_DIR}: CyberShield's own logs would grow without limit (reinstall)")
+
+
 def doctor(cfg, runner=command_output, now=None):
     """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
     now = now or time.time()
@@ -5776,6 +5952,11 @@ def doctor(cfg, runner=command_output, now=None):
         add("OK" if pct >= 5 and free >= 500 * 2**20 else "FAIL", "Vault disk space", f"{free // 2**20} MiB free ({pct:.0f}%)")
     except OSError as e:
         add("WARN", "Vault disk space", str(e))
+    add(*resources_check(runner))
+    if os.path.exists(AUDIT_LOG):
+        add(*audit_rate_check(runner, now=now))
+    add(*log_sizes_check(cfg))
+    add(*logrotate_check())
 
     unreadable, orphans = apt_trust_issues()
     add("WARN" if unreadable else "OK", "APT files readable",

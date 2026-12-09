@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.29.0] - 2026-12-09 (content 2026.12.09.8)
+### Added
+- **Log rotation** for CyberShield's own logs (`/etc/logrotate.d/cybershield`: fim, health, behaviour and installer logs, weekly or at 20 MiB, 8 compressed copies, the newest kept uncompressed); removed by the uninstaller.
+- **`--doctor` resource checks**: the service's CPU (average since it started) and memory, warning above 5% of one core or 300 MiB; the auditd event rate over the last 10 minutes and the programs started per minute in login sessions, warning above 2000 events/min or when the kernel dropped events because the audit queue was full (`auditctl -s`); the size of the logs, their rotated copies and the vault, warning when a log passes 100 MiB (rotation not running) or the vault 1 GiB; and whether log rotation is configured.
+
+### Fixed
+- **No lines lost on rotation**: when a followed log (auth.log, audit.log, syslog, Suricata's, CyberShield's own) was rotated, the lines written to it since the last read (up to 3 s) were skipped. The follower now finishes the renamed file (found by its inode in the same folder) before reading the new one, also when the rotation is seen before the new file exists, and completes a line cut at the rotation.
+- A log just rotated (created empty, as dpkg.log is each month) opened the 3-minute package-installation window; only a package log with content counts now.
+
 ## [4.28.0] - 2026-12-09 (content 2026.12.09.8)
 ### Changed
 - **Commands that run as shown.** No step of a playbook or teaching card has a placeholder to edit by hand any more (`<PATH>`, `<NAME>`, `<SESSION>`, `SESSION_ID`, `FILE`...). Steps take the file, address, account, terminal, audit session, Suricata SID, system call or program from the alert's line; when the line lacks it, the step's new `without` command finds the value instead, with a note saying so. Ending an unknown session finds the session on the alert's terminal, shows it and asks before ending it.
