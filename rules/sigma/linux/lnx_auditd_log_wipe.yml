@@ -42,6 +42,7 @@ falsepositives:
     - Administrators cleaning old logs by hand
     - Applications rotating their own logs (fix them at the source when possible, e.g. rkhunter APPEND_LOG=1, AIDE with >> instead of >)
     - "dmesg.service rotating /var/log/dmesg at boot with savelog (rm, gzip, mv): excluded only when every file of the event is a dmesg log"
+    - "The acct package's daily job deleting the oldest compressed process-accounting archive (pacct.N.gz): excluded by file"
     - "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary"
     - "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
 level: high
@@ -59,4 +60,7 @@ cybershield:
     # rm, gzip and mv are what an attacker would use too. dmesg.service rotates /var/log/dmesg with savelog at boot.
     path_exclude:
         - '^/var/log/dmesg(\.[0-9]+)?(\.gz|\.new)?$'
+        # Process accounting (acct package): its daily job (savelog) deletes the oldest compressed archive. Only the
+        # numbered .gz archives; deleting or truncating the live /var/log/account/pacct is still detected.
+        - '^/var/log/account/pacct\.[0-9]+\.gz$'
     note: "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log."

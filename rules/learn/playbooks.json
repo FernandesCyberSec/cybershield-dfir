@@ -124,8 +124,8 @@
     {
      "phase": "Analyse",
      "title": "Who wrote it",
-     "cmd": "sudo ausearch -k cs_persist -i -f {path} | tail -40",
-     "why": "Program, user and session that changed the file.",
+     "cmd": "sudo ausearch -k cs_persist -i -f {path} 2>/dev/null | tail -20; sudo ausearch -k cs_exec -i --start today | grep -E 'authorized_keys|ssh-copy-id' | tail -20",
+     "why": "auditd watches /root/.ssh directly (cs_persist); for other accounts, the commands run in login sessions (cs_exec). A shell redirection (echo >> file) leaves only the FIM record.",
      "changes_system": false
     },
     {
@@ -285,11 +285,9 @@
    ]
   },
   "brute-force": {
-   "title": "Password guessing",
+   "title": "Password guessing over the network (SSH)",
    "rules": [
-    "cs-lin-003",
-    "cs-lin-011",
-    "cs-lin-012"
+    "cs-lin-003"
    ],
    "steps": [
     {
@@ -605,6 +603,50 @@
      "title": "Decide on containment",
      "cmd": "sudo cybershield --block {ip}",
      "why": "Only if a public address is involved and the activity is not legitimate.",
+     "changes_system": true
+    }
+   ]
+  },
+  "local-auth-failure": {
+   "title": "Local password failures (sudo, su, login, screen lock)",
+   "rules": [
+    "cs-lin-011",
+    "cs-lin-012"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "See the failures",
+     "cmd": "sudo grep -E ':auth\\): authentication failure' /var/log/auth.log | grep -F 'user={user}' | tail -20",
+     "why": "pam_unix(SERVICE:auth) names the program asking (sudo, su, login, polkit-1, cinnamon-screensaver); tty= the terminal; ruser= who typed. One or two after a typo are normal.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who is logged in and where",
+     "cmd": "who -a; loginctl list-sessions --no-pager",
+     "why": "A failure on a terminal no one should be using, or while you were away, is not you.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Was the account locked or did a later attempt succeed",
+     "cmd": "sudo faillock --user {user}; sudo grep -E 'session opened for user (root|{user})' /var/log/auth.log | tail -5",
+     "why": "faillock lists recent failures (and whether the account is locked); a success right after a series of failures deserves a look at that session.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "End an unknown session",
+     "cmd": "sudo loginctl terminate-session SESSION_ID",
+     "why": "Only for a session you cannot explain (replace SESSION_ID with the number from loginctl).",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Change the password",
+     "cmd": "sudo passwd {user}",
+     "why": "If someone else knows or was guessing the password.",
      "changes_system": true
     }
    ]

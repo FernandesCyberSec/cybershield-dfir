@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.22.1"
+__version__ = "4.23.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3455,7 +3455,9 @@ def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, ru
         out((getattr(rec, "stdout", "") or f"Lab {lab_id} recorded.").strip())
     else:
         out(f"\n[WARN] Exercise {lab_id} not recorded (sudo refused): close its alerts by hand with --close N --verdict benign.")
-    out("Teaching exercise, not an incident. See: cybershield --explain " + expect)
+    out("Teaching exercise, not an incident. Lesson: cybershield --lesson " + rule)
+    if detected_after is not None:
+        mark_progress(rule, "lab", utc_stamp())
     return 0 if detected_after is not None else 1
 
 
@@ -3795,6 +3797,195 @@ def record_response(cfg, ref, step, result, note=""):
     append_tamper_evident_log(cfg, 0.0, "RESPONSE", "-", f"Response {pid} step {step} '{title}' {result} for alert {digest[:16]} "
                               f"({alert.get('id')}) by {who}" + (f": {note}" if note else ""), queue=False)
     return True, f"[OK] Step {step} ({title}) recorded as {result} for alert {digest[:12]} in the audit vault."
+
+
+# --------------------------------------------------------------------------- CyberShield Academy (v4.23, teaching)
+
+ACADEMY_PATHS = ["/etc/cybershield/academy.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "academy.json")]
+QUIZ_PASS = 0.8
+
+
+def load_academy(paths=None):
+    for p in paths or ACADEMY_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("modules"), list):
+                return data
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"modules": [], "lessons": {}}
+
+
+def progress_path():
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "cybershield", "academy-progress.json")
+
+
+def load_progress(path=None):
+    try:
+        with open(path or progress_path(), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data.get("lessons"), dict) else {"lessons": {}}
+    except (OSError, ValueError, AttributeError):
+        return {"lessons": {}}
+
+
+def mark_progress(rid, key, value, path=None):
+    """Records the learner's own progress (lesson read, best quiz score, lab detected) in their home folder."""
+    path = path or progress_path()
+    data = load_progress(path)
+    entry = data["lessons"].setdefault(rid, {})
+    if key == "quiz" and isinstance(entry.get("quiz"), (int, float)) and entry["quiz"] >= value:
+        return data
+    entry[key] = value
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return data
+
+
+def _rule_by_id(rid):
+    return next((r for r in load_sigma_rules("linux") if r.get("id") == rid), None)
+
+
+def rule_logic_text(rule):
+    """How a compiled rule decides, in words, from its own definition (so it can never disagree with the engine)."""
+    if not rule:
+        return []
+    out = [f"The rule reads {rule.get('logsource', 'its log')} and fires when a line contains:"]
+    for n, group in enumerate(rule.get("keyword_groups") or [], 1):
+        shown = ", ".join(repr(k) for k in group[:6]) + (f" (+{len(group) - 6} more)" if len(group) > 6 else "")
+        out.append(f"  {'AND ' if n > 1 else '    '}{'one of ' if len(group) > 1 else ''}{shown}")
+    if rule.get("keywords_exclude"):
+        ex = rule["keywords_exclude"]
+        out.append(f"  unless it contains {'any of ' if len(ex) > 1 else ''}{', '.join(repr(k) for k in ex[:5])}"
+                   + (f" (+{len(ex) - 5} more)" if len(ex) > 5 else "") + ": known legitimate activity")
+    if rule.get("path_exclude"):
+        out.append("  and not when every file of the audit event matches: " + ", ".join(rule["path_exclude"]))
+    th = rule.get("threshold")
+    if th:
+        out.append(f"  and only when it happens {th['count']} times within {th['window_sec']} s for the same {th.get('group_by', 'key')}")
+    if rule.get("correlation_of"):
+        out.append(f"  (a correlation of {rule['correlation_of']}: counted by the correlator, with its own id)")
+    out.append(f"Score {rule.get('cvss')} ({rule.get('severity')}), {rule.get('mitre', '')}.")
+    return out
+
+
+def lesson_text(rid, juris="EU", data=None, card=None):
+    """A full lesson for a rule; for rules without one yet, the teaching card and the rule's logic."""
+    data = data or load_academy()
+    rule = _rule_by_id(rid)
+    if not rule:
+        return f"No rule {rid!r}. cybershield --academy lists the lessons."
+    module = next((m for m in data["modules"] if rid in m.get("lessons", [])), {})
+    lesson = data.get("lessons", {}).get(rid)
+    card = card if card is not None else load_learn().get(rid, {})
+    out = [f"LESSON {rid}: {rule['title']}", f"Module {module.get('id', '-')}: {module.get('title', '-')} | level {module.get('level', '-')} | "
+           f"{rule.get('tactic', '')} | {rule.get('mitre', '')}", ""]
+    if lesson:
+        out += ["OBJECTIVES"] + [f"  - {o}" for o in lesson["objectives"]] + ["", "CONCEPT", "  " + lesson["concept"], ""]
+    else:
+        out += ["WHAT IT MEANS", "  " + card.get("what", rule.get("note", "")), "  Why it matters: " + card.get("why", ""),
+                "  The attacker's side: " + card.get("attacker", ""), ""]
+    out += ["HOW THE RULE DECIDES"] + ["  " + line for line in rule_logic_text(rule)] + [""]
+    if lesson:
+        out += ["READING THE LOG LINE (example)", "  " + lesson["sample"], ""] + [f"  {k:<24} {v}" for k, v in lesson["fields"]] + [""]
+        out.append("INVESTIGATION, STEP BY STEP")
+        for n, w in enumerate(lesson["walkthrough"], 1):
+            out += [f"  {n}. {w['title']}", f"     $ {w['cmd']}", "     Example output:"]
+            out += [f"       {line}" for line in w["expect"].splitlines()]
+            out += [f"     How to read it: {w['interpret']}", ""]
+        out += ["BENIGN OR MALICIOUS?", "  Usually benign when:"] + [f"    + {b}" for b in lesson["benign"]]
+        out += ["  Treat as malicious when:"] + [f"    - {m}" for m in lesson["malicious"]] + [""]
+    else:
+        out.append("INVESTIGATION")
+        for n, s in enumerate(card.get("steps", []), 1):
+            out += [f"  {n}. {s['title']}", f"     $ {s['cmd']}"]
+        out += ["", "  (A full lesson, with example output, indicators and a quiz, is planned for this rule.)", ""]
+    if card.get("lab"):
+        out += ["PRACTICE", f"  cybershield --lab {rid}   (runs a harmless trigger, waits for the detection, undoes it)", ""]
+    if lesson and lesson.get("quiz"):
+        out += ["CHECK YOURSELF", f"  cybershield --quiz {rid}   ({len(lesson['quiz'])} questions)", ""]
+    out += ["RESPOND", f"  cybershield --playbook {rid}", ""]
+    refs = rule.get("refs") or []
+    if refs or card.get("refs"):
+        out.append("REFERENCES")
+        out += [f"  {label} ({title})" for label, title, _, _ in related_provisions(refs, juris)]
+        out += [f"  {u}" for u in card.get("refs", [])]
+        out.append("")
+    out.append("Teaching content: not part of the evidence. MIT License | Educational & lab use only (no warranties).")
+    return "\n".join(out)
+
+
+def _module_progress(m, prog):
+    lessons = m.get("lessons", [])
+    done = sum(1 for r in lessons if prog["lessons"].get(r, {}).get("read"))
+    passed = sum(1 for r in lessons if (prog["lessons"].get(r, {}).get("quiz") or 0) >= QUIZ_PASS * 100)
+    labs = sum(1 for r in lessons if prog["lessons"].get(r, {}).get("lab"))
+    return len(lessons), done, passed, labs
+
+
+def academy_text(module=None, data=None, prog=None):
+    data, prog = data or load_academy(), prog or load_progress()
+    full = set(data.get("lessons", {}))
+    if module:
+        m = next((m for m in data["modules"] if m["id"].lower() == str(module).lower()), None)
+        if not m:
+            return f"No module {module!r}. cybershield --academy lists them."
+        out = [f"MODULE {m['id']}: {m['title']} ({m['level']})",
+               f"Prerequisites: {', '.join(m['prerequisites']) or 'none'}", "", "OBJECTIVES"]
+        out += [f"  - {o}" for o in m["objectives"]] + ["", "CONCEPT"] + [f"  {p}\n" for p in m["concept"]]
+        if m.get("lessons"):
+            out.append("LESSONS")
+            for rid in m["lessons"]:
+                r, p = _rule_by_id(rid) or {}, prog["lessons"].get(rid, {})
+                marks = " ".join(x for x in ("read" if p.get("read") else "", f"quiz {p['quiz']:.0f}%" if p.get("quiz") is not None else "",
+                                             "lab ✓" if p.get("lab") else "") if x)
+                out.append(f"  {rid}  {r.get('title', '')}{'' if rid in full else '  (card only)'}{'  [' + marks + ']' if marks else ''}")
+            out += ["", "  cybershield --lesson RULE   |   cybershield --quiz RULE   |   cybershield --lab RULE"]
+        if m.get("terms"):
+            out += ["", "KEY TERMS: " + ", ".join(m["terms"]) + "   (cybershield --glossary TERM)"]
+        return "\n".join(out)
+    out = ["CYBERSHIELD ACADEMY: a path through detection, investigation and response on Linux,",
+           "built on this machine's own rules, logs and exercises.", ""]
+    for m in data["modules"]:
+        n, done, passed, labs = _module_progress(m, prog)
+        status = f"{done}/{n} read, {passed} quiz passed, {labs} labs" if n else "concepts"
+        out.append(f"  {m['id']}  {m['title']:<52} {m['level']:<13} {status}")
+    out += ["", f"Full lessons: {len(full)} of {sum(len(m.get('lessons', [])) for m in data['modules'])}; the rest show the teaching card "
+            "and the rule's logic.", "Start: cybershield --academy M1   |   a lesson: cybershield --lesson cs-lin-014",
+            "Teaching content: not part of the evidence. MIT License | Educational & lab use only (no warranties)."]
+    return "\n".join(out)
+
+
+def run_quiz(rid, ask=input, out=print, data=None, progress_file=None):
+    """Interactive quiz for a lesson; records the best score in the learner's progress. 0 passed, 1 not, 2 none."""
+    lesson = (data or load_academy()).get("lessons", {}).get(rid)
+    if not lesson or not lesson.get("quiz"):
+        out(f"No quiz for {rid} yet. cybershield --academy shows which lessons have one.")
+        return 2
+    good = 0
+    for n, q in enumerate(lesson["quiz"], 1):
+        out(f"\nQ{n}. {q['q']}")
+        for i, o in enumerate(q["options"]):
+            out(f"   {'ABCD'[i]}) {o}")
+        a = ask("Your answer (A-D): ").strip().upper()[:1]
+        right = "ABCD"[q["answer"]]
+        if a == right:
+            good += 1
+            out(f"   Correct. {q['why']}")
+        else:
+            out(f"   Not quite: the answer is {right}. {q['why']}")
+    pct = 100.0 * good / len(lesson["quiz"])
+    mark_progress(rid, "quiz", pct, progress_file)
+    out(f"\nScore {good}/{len(lesson['quiz'])} ({pct:.0f}%). " + ("Passed." if pct >= QUIZ_PASS * 100 else
+        f"Review the lesson (cybershield --lesson {rid}) and try again: {QUIZ_PASS * 100:.0f}% passes."))
+    return 0 if pct >= QUIZ_PASS * 100 else 1
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -4695,7 +4886,7 @@ DASH_TEXT = {
            "notq": "This detection is below the queue threshold, so it has no triage record; showing its teaching card.",
            "none": "No detections in this period.", "updated": "Updated {t}",
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
-           "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports", "glossary": "Glossary",
+           "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports", "glossary": "Glossary", "academy": "Academy",
            "labs": "Lab exercises"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
@@ -4955,11 +5146,53 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
             refresh()
         threading.Thread(target=work, daemon=True).start()
 
+    def academy_window():
+        """Modules and lessons on the left, the selected text on the right (teaching, not evidence)."""
+        data = load_academy()
+        win = tk.Toplevel(root)
+        win.title("CyberShield Academy")
+        win.geometry(f"1100x{max(520, min(760, root.winfo_screenheight() - 120))}")
+        win.configure(bg=BG)
+        items = [("overview", None)]
+        for m in data["modules"]:
+            items.append(("module", m["id"]))
+            items += [("lesson", rid) for rid in m.get("lessons", [])]
+        lst = tk.Listbox(win, width=56, bg=CARD, fg=FG, selectbackground=ACCENT, relief="flat", font=("Sans", 9),
+                         highlightthickness=0, exportselection=False)
+        titles = {r.get("id"): r.get("title", "") for r in load_sigma_rules("linux")}
+        full = set(data.get("lessons", {}))
+        for kind, key in items:
+            lst.insert("end", "Overview and progress" if kind == "overview" else
+                       (f"{key}  " + next(m["title"] for m in data["modules"] if m["id"] == key)) if kind == "module" else
+                       f"     {key}  {titles.get(key, '')}{'' if key in full else ' (card)'}")
+        lst.pack(side="left", fill="y", padx=(10, 4), pady=10)
+        txt = tk.Text(win, bg=CARD, fg=FG, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8)
+        sb = tk.Scrollbar(win, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y", pady=10)
+        txt.pack(side="left", fill="both", expand=True, pady=10)
+
+        def show(_e=None):
+            sel = lst.curselection()
+            kind, key = items[sel[0]] if sel else items[0]
+            body = (academy_text(data=data) if kind == "overview" else academy_text(key, data=data) if kind == "module"
+                    else lesson_text(key, jurisdiction(cfg), data=data))
+            if kind == "lesson":
+                mark_progress(key, "read", utc_stamp())
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            txt.insert("1.0", body + ("\n\nQuiz and lab run in a terminal: cybershield --quiz " + key if kind == "lesson" else ""))
+            txt.configure(state="disabled")
+        lst.bind("<<ListboxSelect>>", show)
+        lst.selection_set(0)
+        show()
+
     buttons = [button(actions, t["doctor"], lambda: run_privileged("doctor")),
                button(actions, t["full"], lambda: run_privileged("full")),
                button(actions, t["quick"], lambda: run_privileged("quick"), True),
                button(actions, t["reports"], lambda: result_window(t["reports"], reports_overview(cfg) + "\n\n" + "-" * 78
                                                                      + "\n\n" + report_guide_text(jurisdiction(cfg)))),
+               button(actions, t["academy"], lambda: academy_window()),
                button(actions, t["glossary"], lambda: result_window(t["glossary"], glossary_text("", jurisdiction(cfg)))),
                button(actions, t["labs"], lambda: result_window(t["labs"], lab_list())),
                button(actions, t["refresh"], lambda: (draw_lights(), refresh()))]
@@ -5136,6 +5369,8 @@ def launch_triage_gui(alert_data, cfg=None):
         if provisions:
             card(tabs[3], t["l_provisions"] + "\n" + "\n".join(f"• {label} — {title}" for label, title, _, _ in provisions))
         card(tabs[3], t["l_refs"] + ": " + "  ".join(lcard.get("refs", [])) + f"\n{t['l_note']}")
+        card(tabs[3], f"Full lesson (concept, the rule's logic, annotated log line, steps with example output, quiz): "
+                      f"cybershield --lesson {alert_data.get('id', '')}   |   Dashboard > Academy")
 
     else:
         card(tabs[3], t["l_none"])
@@ -5349,6 +5584,9 @@ def main(argv=None):
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
+    g.add_argument("--academy", nargs="?", const="", metavar="MODULE", help="CyberShield Academy: modules and progress (or one module)")
+    g.add_argument("--lesson", metavar="RULE", help="full lesson for a rule: concept, the rule's logic, annotated log line, steps with example output")
+    g.add_argument("--quiz", metavar="RULE", help="quiz for a lesson (records your best score)")
     g.add_argument("--glossary", nargs="?", const="", metavar="TERM", help="teaching glossary (all terms, or those matching TERM)")
     g.add_argument("--lab", nargs="?", const="", metavar="RULE", help="guided lab exercise for a rule (no RULE: list them); run as your user")
     g.add_argument("--lab-record", metavar="SPEC", help=argparse.SUPPRESS)  # used by --lab through sudo
@@ -5501,6 +5739,17 @@ def main(argv=None):
     if a.glossary is not None:
         print(glossary_text(a.glossary, jurisdiction(cfg)))
         return 0
+    if a.academy is not None:
+        print(academy_text(a.academy or None))
+        return 0
+    if a.lesson:
+        text = lesson_text(a.lesson, jurisdiction(cfg))
+        print(text)
+        if not text.startswith("No rule"):
+            mark_progress(a.lesson, "read", utc_stamp())
+        return 0
+    if a.quiz:
+        return run_quiz(a.quiz)
     if a.lab is not None:
         return run_lab(a.lab, cfg, a.yes) if a.lab else (print(lab_list()) or 0)
     if a.lab_record:

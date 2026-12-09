@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.23.0] - 2026-12-09
+### Added
+- **CyberShield Academy** (`rules/learn/academy.json`): 9 modules covering all 35 Linux rules with levels, prerequisites, objectives, concepts and key terms; `cybershield --academy [MODULE]`, `--lesson RULE`, `--quiz RULE`; progress (lessons read, best quiz score, labs detected) kept in the learner's home folder; dashboard **Academy** window; link from the console's Learn tab.
+- 14 full lessons (M1 clock, M4 persistence, M5 defence impairment): concept, the rule's logic generated from the compiled rule, an annotated sample line (tested to trigger its rule), step-by-step investigation with example output and interpretation, benign/malicious indicators, quiz with explanations.
+- auditd now watches the APT sources, keyrings and hook folders (key `cs_persist`), so investigations of cs-lin-034/035 can name the program and session that wrote the file.
+- Playbook **local-auth-failure** for cs-lin-011/012 (sudo, su, login, screen lock): steps by account and terminal instead of by network address.
+
+### Fixed
+- cs-lin-019 alerted on the daily deletion of the oldest process-accounting archive (`/var/log/account/pacct.N.gz`, acct package; seen on 2026-12-09). Excluded by file; deleting or truncating the live `pacct` still alerts.
+- The SSH-key playbook pointed to `ausearch -k cs_persist` for every account, but auditd watches only `/root/.ssh`; it now also searches the commands of login sessions (`cs_exec`) and says when only the FIM record exists.
+
 ## [4.22.1] - 2026-12-09
 ### Fixed
 - On screens about 768 pixels high, the triage console lost its bottom bar (Exit, Block, Popup, Export buttons and the footer) and the dashboard lost its footer: the windows were taller than the screen and the bars were packed last. Windows now fit the screen height, and the bars are packed first at the bottom, so the tabs shrink instead. Checked on a 1366x768 screen.

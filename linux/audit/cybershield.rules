@@ -27,4 +27,10 @@
 -w /etc/ld.so.preload -p wa -k cs_persist
 -w /root/.ssh -p wa -k cs_persist
 
+# APT sources, signing keys and hooks (v4.23): who wrote them, for cs-lin-034/035 investigations
+-w /etc/apt/sources.list -p wa -k cs_persist
+-w /etc/apt/sources.list.d -p wa -k cs_persist
+-w /etc/apt/apt.conf.d -p wa -k cs_persist
+-w /etc/apt/keyrings -p wa -k cs_persist
+-w /etc/apt/trusted.gpg.d -p wa -k cs_persist
 # Decoy credential files (cs-lin-024): the installer adds one read watch per decoy, key cs_honeytoken.
