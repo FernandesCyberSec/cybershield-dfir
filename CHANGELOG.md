@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [Content 2026.12.09.2] - 2026-12-09
+Content pack only (no engine change; needs 4.24.0): `sudo cybershield --update-content`.
+### Added
+- 12 full Academy lessons: M2 accounts and authentication (cs-lin-003, 011, 012, 005, 006, 008, 017) and M3 privilege and confinement (cs-lin-001, 002, 007, 029, 030), each with an annotated sample line that triggers its rule, a step-by-step investigation with example output, indicators and a quiz. 26 of 35 rules now have full lessons.
+
 ## [4.24.0] - 2026-12-09
 ### Added
 - **Signed content updates**: the program's content (rules, references, teaching cards, glossary, playbooks, Academy; `rules/content.json` gives its version) ships as reproducible content packs (`tools/content_pack.py`) signed with Ed25519 and published in the GitHub releases. `cybershield --check-content` / `sudo cybershield --update-content [PACK]` verify the signature against the trusted key, extract only the expected files and check them against the manifest, refuse packs that need a newer engine or are not newer, validate the content (complete rules, resolved references, lesson samples that still trigger their rules, no dangerous commands), show the changes per kind of content and apply only after APPLY, with a vault record and a backup; `sudo cybershield --rollback-content` restores it.

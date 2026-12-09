@@ -1317,6 +1317,885 @@
      "why": "The RTC carries local time, so the OS shifts by the DST offset; keep it in UTC on Linux."
     }
    ]
+  },
+  "cs-lin-003": {
+   "objectives": [
+    "Read an sshd failure line",
+    "Tell a password-guessing campaign from a user's typo",
+    "Check whether any guess succeeded"
+   ],
+   "concept": "Any machine with SSH open to the internet receives password guesses within minutes: automated scanners try common user names (root, admin, ubuntu, test) and passwords. sshd writes one 'Failed password' line per attempt, with the account and the source address. One failure is a typo; many from one address in a short time is guessing (T1110.001). The rule counts them per source: 5 within 60 seconds. The real question is never 'was I attacked' but 'did any attempt succeed'.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem sshd[7781]: Failed password for invalid user admin from 185.220.101.42 port 54122 ssh2",
+   "fields": [
+    [
+     "sshd[7781]",
+     "the SSH server and its process id"
+    ],
+    [
+     "Failed password",
+     "a password was tried and rejected"
+    ],
+    [
+     "invalid user admin",
+     "the account does not exist here: a guess (without 'invalid user', the account exists)"
+    ],
+    [
+     "from 185.220.101.42",
+     "the source address"
+    ],
+    [
+     "port 54122",
+     "the client's source port (changes for every connection)"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Count attempts per source",
+     "cmd": "sudo grep 'Failed password' /var/log/auth.log | grep -oE 'from [0-9.]+' | sort | uniq -c | sort -rn | head",
+     "expect": "    312 from 185.220.101.42\n     41 from 45.148.10.7",
+     "interpret": "Hundreds from one address is automated guessing."
+    },
+    {
+     "title": "Which accounts were tried",
+     "cmd": "sudo grep 'Failed password' /var/log/auth.log | grep -F '185.220.101.42' | grep -oE 'for (invalid user )?[^ ]+' | sort | uniq -c | sort -rn | head",
+     "expect": "    120 for invalid user admin\n     88 for root\n      4 for mint",
+     "interpret": "Guesses at an account that exists (mint) are more serious than at names that do not."
+    },
+    {
+     "title": "Did anything succeed",
+     "cmd": "sudo grep -E 'Accepted (password|publickey)' /var/log/auth.log | tail -5",
+     "expect": "sshd[2210]: Accepted publickey for mint from 192.168.1.20 port 51514 ssh2",
+     "interpret": "A success from the guessing address means a compromise: follow the account playbook."
+    },
+    {
+     "title": "Is password login allowed at all",
+     "cmd": "sudo sshd -T 2>/dev/null | grep -Ei '^(passwordauthentication|permitrootlogin)'",
+     "expect": "passwordauthentication no\npermitrootlogin no",
+     "interpret": "With keys only, guessing cannot succeed; it is then noise to block, not a risk."
+    }
+   ],
+   "benign": [
+    "A user mistyping a few times from a known address",
+    "Your own scanner or audit tool, at a time you ran it"
+   ],
+   "malicious": [
+    "Many attempts from one address or many addresses for one account",
+    "Attempts on existing accounts",
+    "A success from an address that was failing"
+   ],
+   "quiz": [
+    {
+     "q": "'Failed password for invalid user admin' means:",
+     "options": [
+      "admin's password is wrong",
+      "there is no account named admin on this machine",
+      "admin is locked",
+      "the key was rejected"
+     ],
+     "answer": 1,
+     "why": "'invalid user' is sshd's way of saying the account does not exist."
+    },
+    {
+     "q": "What turns a guessing campaign into an incident?",
+     "options": [
+      "More than 100 attempts",
+      "Attempts from abroad",
+      "A successful login from the guessing source",
+      "The use of port 22"
+     ],
+     "answer": 2,
+     "why": "Failures are attempts; a success means access was obtained."
+    },
+    {
+     "q": "Which setting makes password guessing useless against SSH?",
+     "options": [
+      "MaxAuthTries 3",
+      "PasswordAuthentication no (keys only)",
+      "Port 2222",
+      "LoginGraceTime 30"
+     ],
+     "answer": 1,
+     "why": "Moving the port or limiting tries only reduces noise; without password authentication there is nothing to guess."
+    }
+   ]
+  },
+  "cs-lin-011": {
+   "objectives": [
+    "Read a PAM authentication failure",
+    "Identify which program asked for the password and on which terminal"
+   ],
+   "concept": "PAM (Pluggable Authentication Modules) checks passwords for sudo, su, login, the screen lock and polkit. pam_unix writes one line per failure, naming the service that asked (in brackets), the terminal and who was typing. A single failure is usually a typo; failures on a terminal nobody should be using, or for root via su, deserve a look. Failures in sshd are handled by cs-lin-003.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem sudo: pam_unix(sudo:auth): authentication failure; logname=mint uid=1000 euid=0 tty=/dev/pts/0 ruser=mint rhost=  user=mint",
+   "fields": [
+    [
+     "pam_unix(sudo:auth)",
+     "module pam_unix, service sudo, during authentication"
+    ],
+    [
+     "logname=mint",
+     "the login name of the session"
+    ],
+    [
+     "uid=1000 euid=0",
+     "the real user, and the effective one (sudo runs as root)"
+    ],
+    [
+     "tty=/dev/pts/0",
+     "the terminal (pts = a terminal window or SSH session)"
+    ],
+    [
+     "ruser=mint",
+     "who was asking"
+    ],
+    [
+     "user=mint",
+     "the account whose password was checked (for su: the target, e.g. root)"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "See the recent failures",
+     "cmd": "sudo grep ':auth): authentication failure' /var/log/auth.log | tail -10",
+     "expect": "sudo: pam_unix(sudo:auth): authentication failure; ... tty=/dev/pts/0 ruser=mint rhost=  user=mint",
+     "interpret": "Note the service (sudo, su, login, polkit-1, cinnamon-screensaver), the terminal and the target account."
+    },
+    {
+     "title": "Who is logged in on that terminal",
+     "cmd": "who -a; loginctl list-sessions --no-pager",
+     "expect": "mint     + pts/0        2026-12-09 10:30 ...",
+     "interpret": "If no one you know uses that terminal, someone else is typing."
+    },
+    {
+     "title": "What followed",
+     "cmd": "sudo grep -E 'sudo:|su\\[' /var/log/auth.log | tail -10",
+     "expect": "sudo:     mint : TTY=pts/0 ; PWD=/home/mint ; USER=root ; COMMAND=/usr/bin/apt update",
+     "interpret": "A failure followed by a success and a normal command is a typo."
+    }
+   ],
+   "benign": [
+    "One or two failures followed by a success, by the account owner",
+    "The screen lock after you mistyped"
+   ],
+   "malicious": [
+    "Failures for root through su from a user who should not need it",
+    "Failures on a terminal no one should be using",
+    "A series that ends in a success followed by unusual commands"
+   ],
+   "quiz": [
+    {
+     "q": "In pam_unix(su:auth), what is 'su'?",
+     "options": [
+      "The user",
+      "The PAM service (program) that asked for the password",
+      "The terminal",
+      "The result"
+     ],
+     "answer": 1,
+     "why": "The name in brackets before ':auth' is the service that called PAM."
+    },
+    {
+     "q": "For su, which field names the account whose password was being guessed?",
+     "options": [
+      "ruser",
+      "logname",
+      "user",
+      "uid"
+     ],
+     "answer": 2,
+     "why": "user= is the target account; ruser= is who was asking."
+    }
+   ]
+  },
+  "cs-lin-012": {
+   "objectives": [
+    "Understand a correlation rule (a count over a time window)",
+    "Decide when repeated local failures are an attack"
+   ],
+   "concept": "cs-lin-012 counts local authentication failures for the same target account: 3 within 5 minutes. One typo is normal; three in a row for root through su, or for another user's account, is someone trying passwords locally (T1110.001), for instance on a shared machine or after gaining a low-privilege shell. A correlation rule needs memory: the correlator keeps recent events per account and raises one alert when the threshold is crossed.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem su: pam_unix(su:auth): authentication failure; logname=mint uid=1000 euid=0 tty=/dev/pts/1 ruser=mint rhost=  user=root",
+   "fields": [
+    [
+     "su:auth",
+     "the su command asked for a password"
+    ],
+    [
+     "ruser=mint",
+     "the user typing"
+    ],
+    [
+     "user=root",
+     "the target: root"
+    ],
+    [
+     "tty=/dev/pts/1",
+     "the terminal"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Group failures by target account",
+     "cmd": "sudo grep ':auth): authentication failure' /var/log/auth.log | grep -oE 'user=[^ ]+$' | sort | uniq -c | sort -rn",
+     "expect": "      7 user=root\n      2 user=mint",
+     "interpret": "Many failures for root are attempts to become root."
+    },
+    {
+     "title": "Who was typing, from where",
+     "cmd": "sudo grep ':auth): authentication failure' /var/log/auth.log | grep 'user=root' | grep -oE 'ruser=[^ ]* .*tty=[^ ]*|tty=[^ ]* ruser=[^ ]*' | sort | uniq -c",
+     "expect": "      7 tty=/dev/pts/1 ruser=mint",
+     "interpret": "One user on one terminal: ask them, or look at that session."
+    },
+    {
+     "title": "Did they get in",
+     "cmd": "sudo grep -E 'session opened for user root' /var/log/auth.log | tail -5",
+     "expect": "su: pam_unix(su:session): session opened for user root(uid=0) by mint(uid=1000)",
+     "interpret": "A root session right after the failures means the guessing succeeded."
+    }
+   ],
+   "benign": [
+    "You forgot the root password and tried a few times"
+   ],
+   "malicious": [
+    "Repeated attempts on root or another user's account",
+    "From a session that should not need root (a service account, a web shell)"
+   ],
+   "quiz": [
+    {
+     "q": "Why is cs-lin-012 a separate rule from cs-lin-011?",
+     "options": [
+      "It reads another log",
+      "It fires only when failures repeat for one account in a time window",
+      "It is for SSH",
+      "It is more severe by default"
+     ],
+     "answer": 1,
+     "why": "It correlates many events into one alert, which is what turns noise into a signal."
+    }
+   ]
+  },
+  "cs-lin-005": {
+   "objectives": [
+    "Read a useradd line",
+    "Check a new account's UID, shell, groups and keys"
+   ],
+   "concept": "Creating an account (T1136.001) gives an intruder a way back that does not depend on the original vulnerability. useradd logs the new user with its UID, group, home and shell. On a personal machine new accounts are rare and always deliberate; on servers they come with packages (system accounts, UID below 1000, shell /usr/sbin/nologin) or with administration.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem useradd[5120]: new user: name=cs-lab-user, UID=1001, GID=1001, home=/home/cs-lab-user, shell=/bin/sh, from=/dev/pts/0",
+   "fields": [
+    [
+     "new user: name=cs-lab-user",
+     "the account created"
+    ],
+    [
+     "UID=1001",
+     "1000 and above: a person's account; below 1000: system accounts"
+    ],
+    [
+     "shell=/bin/sh",
+     "a login shell: the account can log in (/usr/sbin/nologin cannot)"
+    ],
+    [
+     "from=/dev/pts/0",
+     "the terminal it was created from"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Look at the account",
+     "cmd": "getent passwd cs-lab-user; id cs-lab-user",
+     "expect": "cs-lab-user:x:1001:1001::/home/cs-lab-user:/bin/sh\nuid=1001(cs-lab-user) gid=1001(cs-lab-user) groups=1001(cs-lab-user)",
+     "interpret": "Check the groups: sudo, adm or docker give it power."
+    },
+    {
+     "title": "Who created it",
+     "cmd": "sudo grep -E 'useradd|usermod|passwd' /var/log/auth.log | tail -10",
+     "expect": "sudo:     mint : TTY=pts/0 ; PWD=/home/mint ; USER=root ; COMMAND=/usr/sbin/useradd -m cs-lab-user",
+     "interpret": "The sudo line just before names the person."
+    },
+    {
+     "title": "Can it log in",
+     "cmd": "sudo passwd -S cs-lab-user; sudo ls -la /home/cs-lab-user/.ssh 2>/dev/null",
+     "expect": "cs-lab-user L 2026-12-09 0 99999 7 -1",
+     "interpret": "L = locked (no password), P = usable password. A password or SSH keys make it a working way in."
+    }
+   ],
+   "benign": [
+    "You or a colleague created it, and the sudo line confirms it",
+    "A package created a system account (UID < 1000, nologin)"
+   ],
+   "malicious": [
+    "Created outside your control, especially with a login shell and a password",
+    "Names that imitate system accounts (sysadmin, support, backup1)",
+    "Added to sudo or adm"
+   ],
+   "quiz": [
+    {
+     "q": "Which value shows an account cannot log in interactively?",
+     "options": [
+      "UID=1001",
+      "shell=/usr/sbin/nologin",
+      "home=/home/x",
+      "GID=1001"
+     ],
+     "answer": 1,
+     "why": "nologin refuses interactive logins; system accounts normally have it."
+    },
+    {
+     "q": "passwd -S shows 'L'. What does it mean?",
+     "options": [
+      "Logged in",
+      "The password is locked",
+      "Linked to LDAP",
+      "Last login today"
+     ],
+     "answer": 1,
+     "why": "L means locked: no password login until one is set or unlocked."
+    }
+   ]
+  },
+  "cs-lin-006": {
+   "objectives": [
+    "Explain why a second UID 0 account is a backdoor",
+    "Find every account with root's identity"
+   ],
+   "concept": "The kernel does not know names, only numbers: any account with UID 0 is root, whatever it is called. Creating 'toor' or 'sysadm' with UID 0 (useradd -o -u 0) gives a second root login that survives changing root's password and hides in a long account list. There is no legitimate reason for this on a normal system.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem useradd[5188]: new user: name=toor, UID=0, GID=0, home=/root, shell=/bin/bash, from=/dev/pts/0",
+   "fields": [
+    [
+     "UID=0",
+     "root's user id: this account IS root"
+    ],
+    [
+     "GID=0",
+     "root's group"
+    ],
+    [
+     "home=/root",
+     "sharing root's home"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Every account with UID or GID 0",
+     "cmd": "awk -F: '$3==0 || $4==0 {print}' /etc/passwd",
+     "expect": "root:x:0:0:root:/root:/bin/bash\ntoor:x:0:0::/root:/bin/bash",
+     "interpret": "Only root should be listed."
+    },
+    {
+     "title": "Who created it",
+     "cmd": "sudo grep -B2 'name=toor' /var/log/auth.log | tail -4",
+     "expect": "sudo: mint : ... COMMAND=/usr/sbin/useradd -o -u 0 -g 0 toor",
+     "interpret": "-o allows a duplicate UID: someone did this on purpose."
+    },
+    {
+     "title": "Lock it at once (after keeping the evidence)",
+     "cmd": "sudo usermod -L -s /usr/sbin/nologin toor",
+     "expect": "(no output when it works; passwd -S toor then shows L)",
+     "interpret": "Locks the password and removes the shell; remove the account once the incident report is exported."
+    }
+   ],
+   "benign": [
+    "None on a normal system"
+   ],
+   "malicious": [
+    "Any second account with UID 0"
+   ],
+   "quiz": [
+    {
+     "q": "An account 'toor' has UID 0. What can it do?",
+     "options": [
+      "Only read files",
+      "Everything root can do",
+      "Nothing until added to sudo",
+      "Only log in locally"
+     ],
+     "answer": 1,
+     "why": "Privileges follow the UID, not the name."
+    }
+   ]
+  },
+  "cs-lin-008": {
+   "objectives": [
+    "Recognise a service account being turned into a login account",
+    "Restore its shell"
+   ],
+   "concept": "Service accounts (www-data, nobody, daemon, backup...) exist so that programs run without privileges; they have no password and the shell /usr/sbin/nologin. Giving one a real shell or a password turns it into a hidden login account that blends in with the system accounts (T1098).",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem usermod[5301]: change user 'www-data' shell from '/usr/sbin/nologin' to '/bin/bash'",
+   "fields": [
+    [
+     "usermod[5301]",
+     "the account tool that made the change"
+    ],
+    [
+     "change user 'www-data'",
+     "which account"
+    ],
+    [
+     "shell from ... to '/bin/bash'",
+     "it can now log in with a shell"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Service accounts with a login shell",
+     "cmd": "awk -F: '$3<1000 && $7 !~ /(nologin|false|sync)$/ {print $1, $3, $7}' /etc/passwd",
+     "expect": "root 0 /bin/bash\nwww-data 33 /bin/bash",
+     "interpret": "Only root should appear."
+    },
+    {
+     "title": "Do they have a password",
+     "cmd": "sudo awk -F: '$2 !~ /^[!*]/ {print $1}' /etc/shadow",
+     "expect": "root\nmint\nwww-data",
+     "interpret": "A service account with a usable password hash is a way in."
+    },
+    {
+     "title": "Restore it",
+     "cmd": "sudo usermod -s /usr/sbin/nologin www-data && sudo passwd -l www-data",
+     "expect": "passwd: password changed.",
+     "interpret": "Back to a non-login account; keep the auth.log lines as evidence first."
+    }
+   ],
+   "benign": [
+    "Rare: a documented need (e.g. backup over SSH) set up by an administrator"
+   ],
+   "malicious": [
+    "www-data or nobody with a shell, especially after web server activity",
+    "A password set on a service account"
+   ],
+   "quiz": [
+    {
+     "q": "Why is www-data with /bin/bash dangerous?",
+     "options": [
+      "It slows the web server",
+      "A web shell running as www-data can now log in or be used interactively as a normal account",
+      "It deletes logs",
+      "It changes the UID"
+     ],
+     "answer": 1,
+     "why": "Service accounts are meant to be unusable for logins."
+    }
+   ]
+  },
+  "cs-lin-017": {
+   "objectives": [
+    "Know which tools legitimately change the account files",
+    "Read an audit record for a direct edit of /etc/passwd or /etc/shadow"
+   ],
+   "concept": "/etc/passwd, /etc/shadow, /etc/group and /etc/gshadow define every account and password. The proper tools (useradd, usermod, passwd, chpasswd, groupadd...) log what they change; editing the files directly (with sed, an editor, a script) changes accounts silently, for instance to add a UID 0 line or a known password hash. auditd watches the four files (key cs_identity); the rule ignores writes by the account tools and dpkg.",
+   "sample": "type=SYSCALL msg=audit(1796814201.118:1450): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7ffd2c a2=241 a3=1b6 items=2 ppid=3120 pid=5502 auid=1000 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts0 ses=3 comm=\"sed\" exe=\"/usr/bin/sed\" subj=unconfined key=\"cs_identity\"",
+   "fields": [
+    [
+     "syscall=257",
+     "openat: the file was opened (a2=241 = for writing, created/truncated)"
+    ],
+    [
+     "comm/exe",
+     "sed, /usr/bin/sed: not an account tool"
+    ],
+    [
+     "auid=1000 ses=3",
+     "a person in session 3, acting as root (uid=0)"
+    ],
+    [
+     "key=cs_identity",
+     "one of the account files"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Which file and what command",
+     "cmd": "sudo ausearch -k cs_identity -i --start today | grep -E 'proctitle|name=/etc' | tail -6",
+     "expect": "proctitle=sed -i s/x:1001:/x:0:/ /etc/passwd\nname=/etc/passwd",
+     "interpret": "PROCTITLE shows the exact command: here changing a UID to 0."
+    },
+    {
+     "title": "What changed",
+     "cmd": "sudo cybershield --scan quick; awk -F: '$3==0' /etc/passwd",
+     "expect": "root:x:0:0:root:/root:/bin/bash\ncs-lab-user:x:0:1001::/home/cs-lab-user:/bin/sh",
+     "interpret": "Compare with the expected accounts; FIM also records the change of hash."
+    },
+    {
+     "title": "Check the files are consistent",
+     "cmd": "sudo pwck -r; sudo grpck -r",
+     "expect": "(no output: the files are consistent)",
+     "interpret": "pwck/grpck report broken or duplicate entries left by hand editing."
+    }
+   ],
+   "benign": [
+    "An administrator using vipw/vigr (the safe editors) for a documented change",
+    "Configuration management writing the files"
+   ],
+   "malicious": [
+    "sed, echo, python or an editor writing /etc/passwd or /etc/shadow",
+    "Changes that add a UID 0 or a known password hash"
+   ],
+   "quiz": [
+    {
+     "q": "Why is editing /etc/passwd with sed suspicious when useradd exists?",
+     "options": [
+      "sed is slow",
+      "It bypasses the tools' checks and their log lines, changing accounts silently",
+      "sed cannot write files",
+      "It needs a reboot"
+     ],
+     "answer": 1,
+     "why": "The account tools validate and log; a direct edit leaves only the audit record."
+    }
+   ]
+  },
+  "cs-lin-001": {
+   "objectives": [
+    "Read a sudo line field by field",
+    "Separate administration from suspicious use of root"
+   ],
+   "concept": "sudo lets an authorised user run one command as root, and logs it: who, from which terminal and folder, as which user, and the exact command. It is the main audit trail of administration on Ubuntu and Mint. Every sudo is recorded (score 4.0, below the queue threshold by default): the value is in the record, which you search when something else looks wrong.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem sudo:     mint : TTY=pts/0 ; PWD=/home/mint ; USER=root ; COMMAND=/usr/bin/apt update",
+   "fields": [
+    [
+     "sudo:     mint",
+     "the user who ran sudo"
+    ],
+    [
+     "TTY=pts/0",
+     "the terminal"
+    ],
+    [
+     "PWD=/home/mint",
+     "the folder it was run from"
+    ],
+    [
+     "USER=root",
+     "the identity used"
+    ],
+    [
+     "COMMAND=/usr/bin/apt update",
+     "the exact program and arguments"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Everything run as root today",
+     "cmd": "sudo grep 'COMMAND=' /var/log/auth.log | tail -20",
+     "expect": "sudo:     mint : TTY=pts/0 ; PWD=/home/mint ; USER=root ; COMMAND=/usr/bin/apt update",
+     "interpret": "Read it like a diary of administration."
+    },
+    {
+     "title": "Unusual commands",
+     "cmd": "sudo grep 'COMMAND=' /var/log/auth.log | grep -E 'COMMAND=/(tmp|dev/shm|var/tmp)|bash -c|sh -c|curl|wget|base64|nc ' | tail",
+     "expect": "(no output: no root command ran from a temporary folder, an inline shell or a downloader)",
+     "interpret": "Root running something from /tmp, a downloader or an inline shell is worth a question."
+    },
+    {
+     "title": "Who may use sudo",
+     "cmd": "getent group sudo; sudo ls -la /etc/sudoers.d",
+     "expect": "sudo:x:27:mint",
+     "interpret": "Only the people you expect should be in the sudo group or in sudoers.d."
+    }
+   ],
+   "benign": [
+    "Administration by members of the sudo group, from their own sessions"
+   ],
+   "malicious": [
+    "Commands from /tmp or /dev/shm, inline shells, downloads piped to a shell",
+    "sudo by a service account",
+    "PWD in a web root or a hidden folder"
+   ],
+   "quiz": [
+    {
+     "q": "Which sudo field shows the folder the command was run from?",
+     "options": [
+      "TTY",
+      "PWD",
+      "USER",
+      "COMMAND"
+     ],
+     "answer": 1,
+     "why": "PWD is the working directory; a hidden or temporary folder is a clue."
+    },
+    {
+     "q": "Why is cs-lin-001 recorded but not queued by default?",
+     "options": [
+      "It is never useful",
+      "sudo is normal administration; its value is as a searchable record when investigating",
+      "It cannot be detected",
+      "It is a duplicate"
+     ],
+     "answer": 1,
+     "why": "Queuing every sudo would bury real alerts; the vault keeps every one."
+    }
+   ]
+  },
+  "cs-lin-002": {
+   "objectives": [
+    "Read su lines",
+    "Know why su is rarer than sudo on Ubuntu and Mint"
+   ],
+   "concept": "su switches to another user (root by default) with that user's password. On Ubuntu and Mint root has no password by default, so su to root normally fails; successful su lines mean either a root password was set, or su was used from root (sudo su) to become another user. Changing user is how someone moves between identities (T1548), so each switch is recorded.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem su[4410]: (to root) mint on pts/1",
+   "fields": [
+    [
+     "su[4410]",
+     "the su command and its process id"
+    ],
+    [
+     "(to root)",
+     "the target user"
+    ],
+    [
+     "mint",
+     "who ran it"
+    ],
+    [
+     "on pts/1",
+     "the terminal"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "All user switches",
+     "cmd": "sudo grep -E ' su(\\[[0-9]+\\])?: ' /var/log/auth.log | tail -10",
+     "expect": "su[4410]: (to root) mint on pts/1\nsu[4410]: pam_unix(su:session): session opened for user root(uid=0) by mint(uid=1000)",
+     "interpret": "'session opened' confirms it worked."
+    },
+    {
+     "title": "Does root have a password",
+     "cmd": "sudo passwd -S root",
+     "expect": "root L 2026-10-01 0 99999 7 -1",
+     "interpret": "L: locked (Ubuntu default). P: a root password exists, which makes su to root possible."
+    },
+    {
+     "title": "What was done as that user",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep -E 'ses=' | tail -10",
+     "expect": "type=EXECVE ... auid=mint uid=root ses=4 proctitle=id",
+     "interpret": "Commands keep the original login (auid) and session, so you can follow them."
+    }
+   ],
+   "benign": [
+    "An administrator switching to a service account to test it (sudo -u is preferred)"
+   ],
+   "malicious": [
+    "su to root on a system where root should be locked",
+    "su from a service account",
+    "Switching to another person's account"
+   ],
+   "quiz": [
+    {
+     "q": "On a default Ubuntu or Mint, why does 'su -' to root usually fail?",
+     "options": [
+      "su is not installed",
+      "root has no password (locked)",
+      "It needs SSH",
+      "Only works on servers"
+     ],
+     "answer": 1,
+     "why": "Ubuntu-based systems lock root and use sudo instead."
+    }
+   ]
+  },
+  "cs-lin-007": {
+   "objectives": [
+    "Know where sudo rights are configured",
+    "Spot a sudoers line that grants too much"
+   ],
+   "concept": "/etc/sudoers and the files in /etc/sudoers.d decide who may run what as root. A single line such as 'evil ALL=(ALL) NOPASSWD: ALL' gives full root without a password: one of the most effective persistence and escalation tricks (T1548.003). The rule fires when sudo is used to write to these files, but not for reading them (cat, less, grep) or for 'visudo -c'.",
+   "sample": "2026-12-09T10:41:02.123456+00:00 oem sudo:     mint : TTY=pts/0 ; PWD=/home/mint ; USER=root ; COMMAND=/usr/bin/tee -a /etc/sudoers.d/cs-lab",
+   "fields": [
+    [
+     "COMMAND=/usr/bin/tee -a /etc/sudoers.d/cs-lab",
+     "appending to a sudoers file"
+    ],
+    [
+     "USER=root",
+     "as root, as it must be"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Read every rule",
+     "cmd": "sudo cat /etc/sudoers.d/* 2>/dev/null; sudo grep -vE '^(#|$|Defaults)' /etc/sudoers",
+     "expect": "%sudo   ALL=(ALL:ALL) ALL\nmint ALL=(ALL) NOPASSWD: ALL",
+     "interpret": "NOPASSWD and ALL together mean root without any check."
+    },
+    {
+     "title": "Check the syntax and the files read",
+     "cmd": "sudo visudo -c",
+     "expect": "/etc/sudoers: parsed OK\n/etc/sudoers.d/README: parsed OK\n/etc/sudoers.d/cs-lab: parsed OK",
+     "interpret": "Lists every file in use; a broken file can lock everyone out of sudo."
+    },
+    {
+     "title": "Remove an unexpected rule safely",
+     "cmd": "sudo visudo -f /etc/sudoers.d/cs-lab",
+     "expect": "(opens the file in an editor; on save visudo checks the syntax: 'visudo: /etc/sudoers.d/cs-lab: parsed OK' only when valid)",
+     "interpret": "Always edit with visudo: it refuses to save a broken file."
+    }
+   ],
+   "benign": [
+    "An administrator granting a documented, limited rule with visudo"
+   ],
+   "malicious": [
+    "NOPASSWD: ALL for a user or a service account",
+    "Rules written with tee, echo or sed instead of visudo",
+    "Files with misleading names in sudoers.d"
+   ],
+   "quiz": [
+    {
+     "q": "What does 'web ALL=(ALL) NOPASSWD: ALL' grant?",
+     "options": [
+      "Nothing without a password",
+      "Full root to web with no password",
+      "Read-only access",
+      "Only web server commands"
+     ],
+     "answer": 1,
+     "why": "ALL commands, as ALL users, NOPASSWD: complete root."
+    },
+    {
+     "q": "Why edit sudoers with visudo?",
+     "options": [
+      "It is faster",
+      "It checks the syntax before saving, so a mistake cannot lock you out of sudo",
+      "It encrypts the file",
+      "It is required by law"
+     ],
+     "answer": 1,
+     "why": "A syntax error in sudoers breaks sudo for everyone."
+    }
+   ]
+  },
+  "cs-lin-029": {
+   "objectives": [
+    "Read an AppArmor denial",
+    "Decide whether a denial is an update side-effect or an exploit attempt"
+   ],
+   "concept": "AppArmor confines programs with profiles that list what they may read, write and execute. When a confined program tries something outside its profile, the kernel blocks it and logs a DENIED record. After an update, profiles sometimes lag behind the program (benign noise); after an exploit, a denial may be the only sign that a compromised program tried to read /etc/shadow or start a shell.",
+   "sample": "type=AVC msg=audit(1796814600.220:1502): apparmor=\"DENIED\" operation=\"open\" class=\"file\" profile=\"/usr/sbin/cupsd\" name=\"/etc/shadow\" pid=1180 comm=\"cupsd\" requested_mask=\"r\" denied_mask=\"r\" fsuid=0 ouid=0",
+   "fields": [
+    [
+     "apparmor=\"DENIED\"",
+     "blocked (ALLOWED appears in complain mode)"
+    ],
+    [
+     "operation=\"open\"",
+     "what was attempted"
+    ],
+    [
+     "profile=\"/usr/sbin/cupsd\"",
+     "the confined program"
+    ],
+    [
+     "name=\"/etc/shadow\"",
+     "the target"
+    ],
+    [
+     "denied_mask=\"r\"",
+     "the access refused: r read, w write, x execute"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Recent denials, readable",
+     "cmd": "sudo ausearch -m AVC -i --start today | tail -6",
+     "expect": "apparmor=DENIED operation=open profile=/usr/sbin/cupsd name=/etc/shadow comm=cupsd requested_mask=r",
+     "interpret": "Group by profile and target: the same denial every boot is noise; a new target is news."
+    },
+    {
+     "title": "Profiles and their mode",
+     "cmd": "sudo aa-status | head -30",
+     "expect": "45 profiles are in enforce mode.\n   /usr/sbin/cupsd ...",
+     "interpret": "enforce blocks; complain only logs."
+    },
+    {
+     "title": "Recent changes to the program",
+     "cmd": "grep -E 'upgrade|install' /var/log/dpkg.log | tail -5",
+     "expect": "2026-12-09 08:10:11 upgrade cups:amd64 2.4.7-1.2ubuntu7.4 2.4.7-1.2ubuntu7.5",
+     "interpret": "A denial right after an upgrade of that program is usually a profile lagging behind."
+    }
+   ],
+   "benign": [
+    "Repeated, identical denials after an update",
+    "Programs probing optional files (fonts, caches)"
+   ],
+   "malicious": [
+    "A network-facing program trying to read credentials or run a shell",
+    "A new denial right after suspicious network activity"
+   ],
+   "quiz": [
+    {
+     "q": "What does a DENIED record prove?",
+     "options": [
+      "The system is compromised",
+      "A confined program tried something its profile does not allow, and was blocked",
+      "AppArmor is off",
+      "The file was deleted"
+     ],
+     "answer": 1,
+     "why": "It is an attempted action that was stopped; the context says whether it is benign."
+    }
+   ]
+  },
+  "cs-lin-030": {
+   "objectives": [
+    "Read a SECCOMP record",
+    "Translate a system call number"
+   ],
+   "concept": "seccomp filters let a program (browsers, document viewers, sandboxes) forbid itself dangerous system calls. If the program, or code injected into it, then makes one, the kernel kills it (signal 31, SIGSYS) and logs a SECCOMP record. A sandboxed viewer killed for calling execve (starting a program) is what an exploit in a malicious document looks like.",
+   "sample": "type=SECCOMP msg=audit(1796814700.330:1510): auid=1000 uid=1000 gid=1000 ses=3 subj=unconfined pid=6120 comm=\"evince\" exe=\"/usr/bin/evince\" sig=31 arch=c000003e syscall=59 compat=0 ip=0x7f3a1c2b5e6b code=0x0",
+   "fields": [
+    [
+     "sig=31",
+     "SIGSYS: killed by the seccomp filter"
+    ],
+    [
+     "comm/exe",
+     "the sandboxed program (here the document viewer)"
+    ],
+    [
+     "syscall=59",
+     "the forbidden call: 59 is execve on x86-64 (start a program)"
+    ],
+    [
+     "code=0x0",
+     "the filter's action: kill"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Recent seccomp kills",
+     "cmd": "sudo ausearch -m SECCOMP -i --start today | tail -4",
+     "expect": "comm=evince exe=/usr/bin/evince sig=SIGSYS syscall=execve",
+     "interpret": "ausearch -i translates the signal and the call."
+    },
+    {
+     "title": "Translate a call number yourself",
+     "cmd": "ausyscall x86_64 59",
+     "expect": "execve",
+     "interpret": "ausyscall comes with auditd."
+    },
+    {
+     "title": "What was the program handling",
+     "cmd": "ls -lt ~/Downloads | head -5",
+     "expect": "-rw-rw-r-- 1 mint mint 182344 Dec  9 10:58 invoice-2026-12.pdf",
+     "interpret": "A viewer killed right after opening a downloaded file points at that file: keep it as evidence, do not open it again."
+    }
+   ],
+   "benign": [
+    "Program bugs after updates (repeatable, harmless calls)"
+   ],
+   "malicious": [
+    "execve, ptrace or socket calls from a document viewer or browser renderer",
+    "Kills right after opening a downloaded file"
+   ],
+   "quiz": [
+    {
+     "q": "A PDF viewer is killed by seccomp for syscall 59 (execve). Most likely?",
+     "options": [
+      "Low memory",
+      "The document tried to make the viewer start another program, which its sandbox forbids",
+      "A font is missing",
+      "The disk is full"
+     ],
+     "answer": 1,
+     "why": "Viewers never need to start programs while rendering; an exploit does."
+    }
+   ]
   }
  }
 }
