@@ -283,7 +283,7 @@ cybershield --quiz cs-lin-019      # check yourself (best score kept in ~/.local
 cybershield --lab cs-lin-014       # practise: a real detection on your machine, undone afterwards
 ```
 
-Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, a quiz with explained answers, the lab, the playbook and the references. 26 rules have full lessons (modules M1 to M5; M2 and M3 arrived as the first signed content pack, 2026.12.09.2); the others show their teaching card and the rule's logic until their lessons are added. Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
+Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, a quiz with explained answers, the lab, the playbook and the references. All 35 Linux rules have full lessons (M2-M3 arrived as signed content pack 2026.12.09.2, M6-M8 as 2026.12.09.3). Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
 
 CyberShield is a professional tool and a teaching tool, kept in separate layers: the vault, the forensic reports and the SIEM export hold only facts and method; the explanations live in the console and the command line, and are marked "not part of the evidence".
 

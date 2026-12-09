@@ -52,7 +52,8 @@ def test_lesson_and_card_texts():
     for part in ("OBJECTIVES", "HOW THE RULE DECIDES", "READING THE LOG LINE", "INVESTIGATION, STEP BY STEP",
                  "Example output:", "BENIGN OR MALICIOUS?", "cybershield --quiz cs-lin-019", "pacct", "not part of the evidence"):
         assert part in text, part
-    card = cs.lesson_text("cs-lin-004")
+    no_lesson = dict(DATA, lessons={})
+    card = cs.lesson_text("cs-lin-004", data=no_lesson)
     assert "full lesson" in card and "WHAT IT MEANS" in card and "HOW THE RULE DECIDES" in card
     assert "5 times within 60 s" in cs.lesson_text("cs-lin-003")
     assert cs.lesson_text("cs-lin-999").startswith("No rule")
@@ -67,7 +68,7 @@ def test_quiz_and_progress(tmp_path):
     assert cs.load_progress(prog)["lessons"]["cs-lin-014"]["quiz"] == 100.0
     assert cs.run_quiz("cs-lin-014", ask=lambda p: "Z", out=out.append, progress_file=prog) == 1
     assert cs.load_progress(prog)["lessons"]["cs-lin-014"]["quiz"] == 100.0           # best score is kept
-    assert "Not quite" in "\n".join(out) and cs.run_quiz("cs-lin-004", out=out.append) == 2
+    assert "Not quite" in "\n".join(out) and cs.run_quiz("cs-lin-004", out=out.append, data=dict(DATA, lessons={})) == 2
     cs.mark_progress("cs-lin-014", "read", "2026-12-09T10:00:00Z", prog)
     over = cs.academy_text(prog=cs.load_progress(prog))
     assert "1/6 read, 1 quiz passed" in over and f"Full lessons: {len(DATA['lessons'])} of 35" in over

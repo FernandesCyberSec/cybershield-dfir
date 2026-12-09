@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [Content 2026.12.09.3] - 2026-12-09
+Content pack only (no engine change; needs 4.24.0): `sudo cybershield --update-content`.
+### Added
+- 9 full Academy lessons: M6 credential access and discovery (cs-lin-024, 025), M7 network detection and command and control (cs-lin-004, 009, 010, 027, 028) and M8 automated and AI-driven activity (cs-lin-026, 033). All 35 Linux rules now have full lessons; samples use the real formats of auditd, Suricata fast.log, OpenSnitch and CyberShield's FIM.
+
 ## [Content 2026.12.09.2] - 2026-12-09
 Content pack only (no engine change; needs 4.24.0): `sudo cybershield --update-content`.
 ### Added

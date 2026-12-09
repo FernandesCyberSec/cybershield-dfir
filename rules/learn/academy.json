@@ -2196,6 +2196,630 @@
      "why": "Viewers never need to start programs while rendering; an exploit does."
     }
    ]
+  },
+  "cs-lin-024": {
+   "objectives": [
+    "Explain how a decoy turns an attacker's search into an alarm",
+    "Find which program read the decoy and where it came from"
+   ],
+   "concept": "A honeytoken is a fake credential placed where attackers look (~/.aws/credentials, .env files, SSH keys) and used by nothing legitimate. Infostealers, post-exploitation scripts and AI agents that search for secrets read it; auditd watches it (key cs_honeytoken) and records the program that did. Because no legitimate process should touch it, a read is a high-confidence signal (T1552.001) with very few false positives: backup tools reading the whole home folder, which the rule excludes.",
+   "sample": "type=SYSCALL msg=audit(1796815102.441:1620): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7ffd5e a2=0 a3=0 items=1 ppid=6204 pid=6230 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm=\"cat\" exe=\"/usr/bin/cat\" subj=unconfined key=\"cs_honeytoken\"",
+   "fields": [
+    [
+     "syscall=257",
+     "openat: the file was opened"
+    ],
+    [
+     "a2=0",
+     "opened read-only (O_RDONLY)"
+    ],
+    [
+     "comm/exe",
+     "the program that read it"
+    ],
+    [
+     "ppid=6204",
+     "its parent process: follow it to find what started the reader"
+    ],
+    [
+     "key=cs_honeytoken",
+     "a decoy file"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Which program, which file",
+     "cmd": "sudo ausearch -k cs_honeytoken -i --start today | grep -E 'proctitle|name=|SYSCALL' | tail -6",
+     "expect": "proctitle=cat /home/mint/.aws/credentials\nname=/home/mint/.aws/credentials\n... comm=cat exe=/usr/bin/cat ...",
+     "interpret": "The exact command line and file."
+    },
+    {
+     "title": "Follow the parent",
+     "cmd": "ps -o pid,ppid,user,lstart,cmd -p 6204 2>/dev/null || sudo ausearch -i -p 6204 --start today | grep proctitle | tail -3",
+     "expect": "  PID  PPID USER  STARTED                  CMD\n 6204  6190 mint  Wed Dec  9 12:51:02 2026 bash",
+     "interpret": "A shell you opened is you; a python or node process, a browser helper or an unknown binary is the lead."
+    },
+    {
+     "title": "What else did that session do",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep 'ses=3' | grep proctitle | tail -15",
+     "expect": "proctitle=find / -name *.pem\nproctitle=cat /home/mint/.aws/credentials",
+     "interpret": "Searching for keys and reading several credential files is credential harvesting."
+    }
+   ],
+   "benign": [
+    "You opened the decoy yourself (e.g. testing with cybershield --lab cs-lin-024)",
+    "A backup tool not yet excluded reading your whole home folder"
+   ],
+   "malicious": [
+    "Any other program reading it",
+    "Reads together with searches for keys, tokens or .env files",
+    "Reads by a process whose parent is a downloaded file or an AI agent"
+   ],
+   "quiz": [
+    {
+     "q": "Why does a decoy credential give so few false positives?",
+     "options": [
+      "It is encrypted",
+      "No legitimate program uses it, so any read is suspicious",
+      "auditd ignores normal programs",
+      "It is hidden"
+     ],
+     "answer": 1,
+     "why": "By design nothing needs it; that is what makes the signal strong."
+    },
+    {
+     "q": "The decoy was read by python3. What do you look at next?",
+     "options": [
+      "The decoy's content",
+      "python3's parent process and the script it ran",
+      "The firewall",
+      "The kernel version"
+     ],
+     "answer": 1,
+     "why": "python3 is only the interpreter; the script and whoever started it are the actor."
+    }
+   ]
+  },
+  "cs-lin-025": {
+   "objectives": [
+    "Recognise automated discovery by its pace",
+    "Understand a correlation by session and distinct programs"
+   ],
+   "concept": "Right after getting a shell, attackers and their scripts (and AI agents) run a burst of discovery commands: whoami, id, uname -a, hostname, ip a, ss -tlnp, ps aux, cat /etc/passwd (T1082, T1033, T1016). A person does this slowly; a script does it in seconds. The rule counts distinct discovery programs started in the same login session: 6 different ones within 20 seconds.",
+   "sample": "type=SYSCALL msg=audit(1796815220.103:1655): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=6301 pid=6320 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts1 ses=4 comm=\"whoami\" exe=\"/usr/bin/whoami\" subj=unconfined key=\"cs_exec\"",
+   "fields": [
+    [
+     "syscall=59",
+     "execve: a program was started"
+    ],
+    [
+     "ses=4",
+     "the login session: the correlation groups by it"
+    ],
+    [
+     "exe=\"/usr/bin/whoami\"",
+     "one of the discovery programs counted"
+    ],
+    [
+     "key=cs_exec",
+     "programs started by logged-in users"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "The burst, in order",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep 'ses=4' | grep -E 'proctitle' | tail -15",
+     "expect": "proctitle=whoami\nproctitle=id\nproctitle=uname -a\nproctitle=hostname\nproctitle=ip a\nproctitle=ss -tlnp",
+     "interpret": "Many short commands within seconds: a script or an agent."
+    },
+    {
+     "title": "What started them",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep 'ses=4' | grep -oE 'ppid=[0-9]+' | sort | uniq -c | sort -rn | head -3",
+     "expect": "      9 ppid=6301",
+     "interpret": "One parent for all of them: look at that process (ps -p 6301 -o cmd)."
+    },
+    {
+     "title": "Where the session came from",
+     "cmd": "loginctl session-status 4 2>/dev/null | head -8; last -i | head -5",
+     "expect": "4 - mint (1000)\n   Since: Wed 2026-12-09 12:53:10\n   Remote: 203.0.113.5\n   Service: sshd",
+     "interpret": "A remote session from an unknown address is the context that makes this serious."
+    }
+   ],
+   "benign": [
+    "Your own system-information script or a monitoring agent run in a session (exclude it by its parent if it recurs)",
+    "You typing very quickly after logging in"
+   ],
+   "malicious": [
+    "A burst in a remote session you do not recognise",
+    "Followed by downloads, credential searches or new persistence"
+   ],
+   "quiz": [
+    {
+     "q": "What distinguishes automated discovery from an administrator?",
+     "options": [
+      "The commands used",
+      "The pace: many distinct discovery commands within seconds",
+      "Running as root",
+      "Using SSH"
+     ],
+     "answer": 1,
+     "why": "The same commands are used by both; the speed and the burst are the tell."
+    },
+    {
+     "q": "Why does the rule group by session (ses)?",
+     "options": [
+      "To save memory",
+      "So that one actor's burst is counted together and unrelated users are not mixed",
+      "auditd requires it",
+      "To find the IP"
+     ],
+     "answer": 1,
+     "why": "The session ties the commands to one login."
+    }
+   ]
+  },
+  "cs-lin-004": {
+   "objectives": [
+    "Read a Suricata fast.log alert",
+    "Decide whether an exploit attempt reached a vulnerable service"
+   ],
+   "concept": "Suricata compares network traffic with signatures (Emerging Threats and others). Priority 1 signatures describe exploit attempts and malware traffic. An alert means traffic looked like an attack, not that the attack worked: the questions are whether the target runs the vulnerable software, whether it answered, and what the host did next.",
+   "sample": "12/09/2026-16:10:02.441190  [**] [1:2024897:3] ET EXPLOIT Apache Struts RCE Attempt [**] [Classification: Attempted Administrator Privilege Gain] [Priority: 1] {TCP} 185.220.101.42:44120 -> 192.168.1.10:8080",
+   "fields": [
+    [
+     "12/09/2026-16:10:02.441190",
+     "time (month/day/year, local to the sensor)"
+    ],
+    [
+     "[1:2024897:3]",
+     "generator : signature id (sid) : revision; look the sid up in the rule set"
+    ],
+    [
+     "ET EXPLOIT ...",
+     "the signature's message"
+    ],
+    [
+     "[Priority: 1]",
+     "1 high, 2 medium, 3 low"
+    ],
+    [
+     "{TCP} src:port -> dst:port",
+     "direction: here from the internet to this machine's port 8080"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "All alerts for this source",
+     "cmd": "sudo grep -F '185.220.101.42' /var/log/suricata/fast.log | tail -10",
+     "expect": "... ET EXPLOIT Apache Struts RCE Attempt ... {TCP} 185.220.101.42:44120 -> 192.168.1.10:8080",
+     "interpret": "Scanners try many exploits; a single targeted one is rarer."
+    },
+    {
+     "title": "Is the target service even there",
+     "cmd": "sudo ss -tlnp | grep ':8080'",
+     "expect": "(no output: nothing listens on 8080, so the attempt could not succeed here)",
+     "interpret": "Nothing listening on 8080: the attempt could not succeed. Something listening: check what it is and its version."
+    },
+    {
+     "title": "Read the signature",
+     "cmd": "sudo grep -h 'sid:2024897;' /var/lib/suricata/rules/*.rules | head -1",
+     "expect": "alert http ... (msg:\"ET EXPLOIT Apache Struts RCE Attempt\"; ... sid:2024897; rev:3; ...)",
+     "interpret": "The rule shows exactly which bytes matched and references (CVE)."
+    }
+   ],
+   "benign": [
+    "Internet-wide scanners hitting a port where the software is not installed",
+    "Your own vulnerability scanner"
+   ],
+   "malicious": [
+    "The targeted software is installed and the alert is followed by unusual outbound connections or new processes",
+    "Alerts from this machine towards others (it may be compromised)"
+   ],
+   "quiz": [
+    {
+     "q": "A Priority 1 exploit alert targets port 8080, and nothing listens on 8080. What does that mean?",
+     "options": [
+      "The machine is compromised",
+      "The attempt could not have succeeded on this host",
+      "Suricata is broken",
+      "The port is hidden"
+     ],
+     "answer": 1,
+     "why": "An IDS alert is an attempt; impact depends on the target."
+    },
+    {
+     "q": "In [1:2024897:3], what is 2024897?",
+     "options": [
+      "The packet number",
+      "The signature id (sid)",
+      "The source port",
+      "The priority"
+     ],
+     "answer": 1,
+     "why": "gid:sid:rev; the sid identifies the signature to look up."
+    }
+   ]
+  },
+  "cs-lin-009": {
+   "objectives": [
+    "Recognise reconnaissance and policy alerts",
+    "Use priority to decide what to look at first"
+   ],
+   "concept": "Priority 2 signatures cover scans, information leaks and potentially bad traffic: someone mapping what you run (TA0043). On an internet-facing machine they are constant background; they matter when they come before a Priority 1 alert from the same source, or when this machine is the one scanning.",
+   "sample": "12/09/2026-15:00:00.123456  [**] [1:2001219:20] ET SCAN Potential SSH Scan [**] [Classification: Attempted Information Leak] [Priority: 2] {TCP} 185.220.101.42:51234 -> 192.168.1.10:22",
+   "fields": [
+    [
+     "ET SCAN Potential SSH Scan",
+     "many connections to SSH from one source"
+    ],
+    [
+     "[Priority: 2]",
+     "medium"
+    ],
+    [
+     "-> 192.168.1.10:22",
+     "the target port"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Rank the noisiest sources",
+     "cmd": "sudo grep -F '[Priority: 2]' /var/log/suricata/fast.log | grep -oE '\\} [0-9.]+' | sort | uniq -c | sort -rn | head",
+     "expect": "    211 } 185.220.101.42",
+     "interpret": "Top sources are usually scanners."
+    },
+    {
+     "title": "Did the same source do more",
+     "cmd": "sudo grep -F '185.220.101.42' /var/log/suricata/fast.log | grep -F '[Priority: 1]'; sudo grep -F '185.220.101.42' /var/log/auth.log | tail -3",
+     "expect": "(no output: the source only scanned)",
+     "interpret": "Recon followed by exploits or logins from the same address is an attack in progress."
+    }
+   ],
+   "benign": [
+    "Background scanning of an internet-facing service"
+   ],
+   "malicious": [
+    "Scans from inside your network",
+    "This machine scanning others",
+    "Recon followed by Priority 1 alerts or logins"
+   ],
+   "quiz": [
+    {
+     "q": "When does a Priority 2 scan alert matter most?",
+     "options": [
+      "Always",
+      "When the same source then attempts exploits or logins, or when this machine is the scanner",
+      "Never",
+      "Only at night"
+     ],
+     "answer": 1,
+     "why": "Context turns background into a lead."
+    }
+   ]
+  },
+  "cs-lin-010": {
+   "objectives": [
+    "Know what Priority 3 engine events mean",
+    "Avoid chasing network noise"
+   ],
+   "concept": "Priority 3 covers protocol anomalies and Suricata's own stream and decoder events: retransmissions, invalid acknowledgements, truncated packets. They mostly reflect packet loss, Wi-Fi, VPNs or offloading on the network card, not attacks. They are recorded for completeness and are rarely worth a ticket on their own.",
+   "sample": "12/09/2026-19:12:38.784017  [**] [1:2210054:1] SURICATA STREAM excessive retransmissions [**] [Classification: Generic Protocol Command Decode] [Priority: 3] {TCP} 172.67.157.37:443 -> 192.168.88.249:55056",
+   "fields": [
+    [
+     "SURICATA STREAM ...",
+     "an engine event about the TCP stream, not a threat signature"
+    ],
+    [
+     "Generic Protocol Command Decode",
+     "the classification of protocol anomalies"
+    ],
+    [
+     "[Priority: 3]",
+     "low"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Which kinds dominate",
+     "cmd": "sudo grep -F '[Priority: 3]' /var/log/suricata/fast.log | sed -E 's/.*\\] (SURICATA [^[]*)\\[.*/\\1/' | sort | uniq -c | sort -rn | head",
+     "expect": "    534 SURICATA STREAM excessive retransmissions\n     40 SURICATA STREAM Packet with invalid ack",
+     "interpret": "Large counts of stream events usually mean a lossy link."
+    },
+    {
+     "title": "Check the network card offloading",
+     "cmd": "sudo ethtool -k $(ip route show default | awk '{print $5; exit}') | grep -E 'generic-receive-offload|large-receive-offload'",
+     "expect": "generic-receive-offload: on",
+     "interpret": "With GRO/LRO on, Suricata on the host sees merged packets and reports anomalies; the Suricata documentation recommends turning them off on the capture interface."
+    }
+   ],
+   "benign": [
+    "Packet loss, Wi-Fi, VPN, offloading"
+   ],
+   "malicious": [
+    "Rarely on their own; evasion techniques can cause some anomalies, but then higher-priority alerts usually appear too"
+   ],
+   "quiz": [
+    {
+     "q": "'SURICATA STREAM excessive retransmissions' most often means:",
+     "options": [
+      "An attack",
+      "A lossy or congested network path",
+      "Malware",
+      "A port scan"
+     ],
+     "answer": 1,
+     "why": "It is an engine event about TCP behaviour, typically packet loss."
+    }
+   ]
+  },
+  "cs-lin-027": {
+   "objectives": [
+    "Read an OpenSnitch connection record",
+    "Decide whether a program has a reason to call an AI API"
+   ],
+   "concept": "OpenSnitch is an application firewall: it asks or decides per program whether it may connect, and logs who connected where, with the full command line and process tree. Malware increasingly calls AI APIs to generate commands at run time or to exfiltrate through an innocuous-looking service (the LameHug family used Hugging Face). Browsers and known tools are expected; an unknown binary, a script in /tmp or a shell calling an AI endpoint is not.",
+   "sample": "2026-12-09T12:40:57+00:00 oem opensnitch[47821]: <29>1 2026-12-09T12:40:57Z   47821 CONNECTION - [SRC=\"192.0.2.10\" SPT=\"37618\" DST=\"162.159.140.245\" DSTHOST=\"router.huggingface.co\" DPT=\"443\" PROTO=\"tcp\" PID=\"47944\" UID=\"1000\" PATH=\"/tmp/.x/updater\" CMDLINE=\"/tmp/.x/updater\" CWD=\"/home/mint\" CHECKSUMS=\"\" PROCTREE=\"/tmp/.x/updater,/usr/bin/bash,/usr/lib/systemd/systemd,\" ARG1=\"allow\" ARG2=\"allow-always-simple-tmp-x-updater\"]",
+   "fields": [
+    [
+     "DSTHOST=\"router.huggingface.co\"",
+     "the AI service contacted"
+    ],
+    [
+     "PATH=\"/tmp/.x/updater\"",
+     "the program: a hidden folder in /tmp"
+    ],
+    [
+     "CMDLINE=",
+     "its full command line"
+    ],
+    [
+     "PROCTREE=",
+     "the chain of parents: what started it"
+    ],
+    [
+     "UID=\"1000\"",
+     "running as your user"
+    ],
+    [
+     "ARG1=\"allow\"",
+     "OpenSnitch's decision"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Which programs called AI APIs",
+     "cmd": "sudo grep -F 'CONNECTION - [' /var/log/syslog | grep -oE 'DSTHOST=\"[^\"]+\" .*PATH=\"[^\"]+\"' | grep -oE 'DSTHOST=\"[^\"]+\"|PATH=\"[^\"]+\"' | paste - - | sort | uniq -c | sort -rn | head",
+     "expect": "      3 DSTHOST=\"router.huggingface.co\"\tPATH=\"/tmp/.x/updater\"",
+     "interpret": "Compare each program with what you installed on purpose."
+    },
+    {
+     "title": "Inspect the program",
+     "cmd": "ls -la /tmp/.x/; sha256sum /tmp/.x/updater; file /tmp/.x/updater",
+     "expect": "/tmp/.x/updater: Python script, ASCII text executable",
+     "interpret": "Hidden folder, temporary path, recent date: keep a copy and the hash before anything else."
+    },
+    {
+     "title": "Block it in OpenSnitch",
+     "cmd": "opensnitch-ui",
+     "expect": "(opens the OpenSnitch window: Rules tab, find the rule for /tmp/.x/updater and set it to Deny)",
+     "interpret": "Change the rule for that program to deny; then follow the network playbook."
+    }
+   ],
+   "benign": [
+    "Your AI tools and SDKs run from their install folders (an IDE, a CLI you installed)",
+    "Browsers (excluded)"
+   ],
+   "malicious": [
+    "Programs in /tmp, /dev/shm, Downloads or hidden folders",
+    "Scripts started by a document viewer, a cron job or a web server",
+    "AI calls together with credential reads (cs-lin-024)"
+   ],
+   "quiz": [
+    {
+     "q": "Which detail most strongly suggests malware here?",
+     "options": [
+      "The use of HTTPS",
+      "The program runs from a hidden folder in /tmp",
+      "UID 1000",
+      "Port 443"
+     ],
+     "answer": 1,
+     "why": "Legitimate software is installed, not dropped into temporary hidden folders."
+    }
+   ]
+  },
+  "cs-lin-028": {
+   "objectives": [
+    "Read OpenSnitch deny records",
+    "Recognise a program that keeps trying to call out"
+   ],
+   "concept": "When OpenSnitch denies a connection, a well-behaved program gives up; malware with a command-and-control channel keeps retrying, often to several addresses (T1071). Repeated denies from one program are therefore a strong lead, unless it is something you blocked on purpose (telemetry, updates).",
+   "sample": "2026-12-09T12:40:57+00:00 oem opensnitch[47821]: <29>1 2026-12-09T12:40:57Z   47821 CONNECTION - [SRC=\"192.0.2.10\" SPT=\"37618\" DST=\"162.159.140.245\" DSTHOST=\"cdn-update.example-cdn.net\" DPT=\"443\" PROTO=\"tcp\" PID=\"47944\" UID=\"1000\" PATH=\"/home/mint/.local/bin/helper\" CMDLINE=\"/home/mint/.local/bin/helper --quiet\" CWD=\"/home/mint\" CHECKSUMS=\"\" PROCTREE=\"/home/mint/.local/bin/helper,/usr/bin/bash,/usr/lib/systemd/systemd,\" ARG1=\"deny\" ARG2=\"deny-always-simple-home-mint-local-bin-helper\"]",
+   "fields": [
+    [
+     "ARG1=\"deny\"",
+     "the connection was blocked"
+    ],
+    [
+     "PATH=",
+     "the program that tried"
+    ],
+    [
+     "ARG2=",
+     "the OpenSnitch rule that blocked it"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Count denies per program",
+     "cmd": "sudo grep -F 'CONNECTION - [' /var/log/syslog | grep -E 'ARG1=\"(deny|reject)\"' | grep -oE 'PATH=\"[^\"]+\"' | sort | uniq -c | sort -rn | head",
+     "expect": "     58 PATH=\"/home/mint/.local/bin/helper\"",
+     "interpret": "A program retrying dozens of times is trying hard to reach something."
+    },
+    {
+     "title": "What is it and who started it",
+     "cmd": "ls -la /home/mint/.local/bin/helper; sudo grep -F '/home/mint/.local/bin/helper' /var/log/syslog | grep -oE 'PROCTREE=\"[^\"]+\"' | head -1",
+     "expect": "PROCTREE=\"/home/mint/.local/bin/helper,/usr/bin/bash,/usr/lib/systemd/systemd,\"",
+     "interpret": "Started by systemd (a user service) or cron means persistence: look for the unit or job."
+    }
+   ],
+   "benign": [
+    "Telemetry or updaters you blocked on purpose"
+   ],
+   "malicious": [
+    "Unknown programs retrying to many hosts",
+    "Programs in hidden or temporary folders"
+   ],
+   "quiz": [
+    {
+     "q": "Why are repeated denies more suspicious than one?",
+     "options": [
+      "They use more bandwidth",
+      "Normal programs give up; command-and-control implants keep retrying",
+      "OpenSnitch is misconfigured",
+      "They mean the firewall failed"
+     ],
+     "answer": 1,
+     "why": "Persistence in reaching out is characteristic of C2 beacons."
+    }
+   ]
+  },
+  "cs-lin-026": {
+   "objectives": [
+    "Recognise AI coding agents started without their confirmations",
+    "Judge the risk by context: who started it, where, with what task"
+   ],
+   "concept": "AI coding agents (Claude Code, Codex, Gemini CLI and others) ask before running commands or editing files. Flags such as --dangerously-skip-permissions or --yolo turn that off: the agent then runs whatever it decides, at machine speed, with your rights. That is sometimes done deliberately in a sandbox; on a real machine it is a risk, and attackers use agents the same way (an agent running a malicious prompt). auditd records the full command line (EXECVE).",
+   "sample": "type=EXECVE msg=audit(1796730525.244:24): argc=5 a0=\"/bin/sh\" a1=\"/tmp/fakebin/claude\" a2=\"--dangerously-skip-permissions\" a3=\"-p\" a4=66696E642073656372657473",
+   "fields": [
+    [
+     "type=EXECVE",
+     "the arguments of a program start"
+    ],
+    [
+     "a1=\"/tmp/fakebin/claude\"",
+     "the agent's path"
+    ],
+    [
+     "a2=\"--dangerously-skip-permissions\"",
+     "confirmations disabled"
+    ],
+    [
+     "a4=66696E64...",
+     "an argument hex-encoded by auditd (it contains spaces): ausearch -i decodes it"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Decode the full command",
+     "cmd": "sudo ausearch -m EXECVE -i --start today | grep -E 'dangerously-skip-permissions|--yolo|--trust-all-tools' | tail -3",
+     "expect": "type=EXECVE ... a0=/bin/sh a1=/tmp/fakebin/claude a2=--dangerously-skip-permissions a3=-p a4=find secrets",
+     "interpret": "The prompt ('find secrets') tells you what it was asked to do."
+    },
+    {
+     "title": "Who started it, from where",
+     "cmd": "sudo ausearch -m EXECVE,SYSCALL -i --start today | grep -B1 'dangerously-skip-permissions' | grep SYSCALL | tail -2",
+     "expect": "... ppid=7012 ... auid=mint ses=3 comm=sh exe=/usr/bin/dash ...",
+     "interpret": "A session you recognise and a deliberate sandbox test is fine; a cron job, a web server or an unknown parent is not."
+    },
+    {
+     "title": "What did it do",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep 'ses=3' | grep proctitle | tail -20",
+     "expect": "proctitle=grep -r API_KEY /home/mint\nproctitle=cat /home/mint/.aws/credentials",
+     "interpret": "Look for credential reads, downloads, persistence and deletions in the same session."
+    }
+   ],
+   "benign": [
+    "You ran an agent without confirmations on purpose, in a container or VM"
+   ],
+   "malicious": [
+    "Agents started by scripts, cron, a document or a web server",
+    "Prompts asking for secrets, credentials or to disable security",
+    "Agents run from /tmp or hidden folders"
+   ],
+   "quiz": [
+    {
+     "q": "What does --dangerously-skip-permissions change?",
+     "options": [
+      "It speeds up the model",
+      "The agent runs commands and edits files without asking",
+      "It disables networking",
+      "It hides the agent"
+     ],
+     "answer": 1,
+     "why": "Confirmations are the human check; without them the agent acts alone with your rights."
+    }
+   ]
+  },
+  "cs-lin-033": {
+   "objectives": [
+    "Recognise LLM-enabled malware indicators in downloaded files",
+    "Handle a file with an embedded API key"
+   ],
+   "concept": "New malware families carry AI API keys or call AI endpoints to generate commands on the fly (LameHug with Hugging Face; PromptLock with a local Ollama). CyberShield scans new or changed files in Downloads for embedded keys and AI endpoints; a key inside a downloaded program is never legitimate, and an executable script calling an AI endpoint deserves a look before running.",
+   "sample": "2026-12-09T13:02:00.000Z oem cybershield-fim: AI_INDICATORS category=downloads path=/home/mint/Downloads/AI_image_generator_v0.95.py verdict=key indicators=key:huggingface,endpoint:huggingface exec=yes sha256=1a2b3c4d5e6f7a8b owner=mint",
+   "fields": [
+    [
+     "AI_INDICATORS",
+     "CyberShield found AI-related indicators in a download"
+    ],
+    [
+     "verdict=key",
+     "an API key is embedded (exec-endpoint: an executable calling an AI endpoint)"
+    ],
+    [
+     "indicators=",
+     "what was found: key:huggingface, endpoint:huggingface"
+    ],
+    [
+     "exec=yes",
+     "the file is executable or a script"
+    ],
+    [
+     "sha256=",
+     "first digits of its hash"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "Do not run it; hash and keep it",
+     "cmd": "sha256sum ~/Downloads/AI_image_generator_v0.95.py; file ~/Downloads/AI_image_generator_v0.95.py",
+     "expect": "1a2b3c4d5e6f7a8b... /home/mint/Downloads/AI_image_generator_v0.95.py\nPython script, ASCII text executable",
+     "interpret": "The full hash is what you look up on reputation services."
+    },
+    {
+     "title": "See the indicators in context",
+     "cmd": "grep -nE 'hf_[A-Za-z0-9]{20,}|api-inference|router.huggingface|sk-[A-Za-z0-9]{20,}|11434' ~/Downloads/AI_image_generator_v0.95.py | head",
+     "expect": "42: HF_TOKEN = \"hf_...\"\n57: url = \"https://router.huggingface.co/...\"",
+     "interpret": "Read what it sends to the model and what it does with the answer (e.g. runs it with subprocess)."
+    },
+    {
+     "title": "Was it run",
+     "cmd": "sudo ausearch -k cs_exec -i --start today | grep -F 'AI_image_generator' | tail -3",
+     "expect": "(no output: the file was not run)",
+     "interpret": "If it ran, follow cs-lin-027 and the network playbook: it may already be calling out."
+    }
+   ],
+   "benign": [
+    "Your own scripts that use an API key you created (keep keys out of downloaded files anyway)"
+   ],
+   "malicious": [
+    "Downloaded programs with a key you did not create",
+    "Scripts that pass model output to a shell (subprocess, os.system, eval)"
+   ],
+   "quiz": [
+    {
+     "q": "Why is an API key embedded in a downloaded program a red flag?",
+     "options": [
+      "Keys are large",
+      "Legitimate software asks for your key; carrying someone's key is how LLM-enabled malware gets model access",
+      "Keys slow the program",
+      "It is illegal to download keys"
+     ],
+     "answer": 1,
+     "why": "Embedded keys are a hallmark of LameHug-style malware."
+    }
+   ]
   }
  }
 }
