@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.25 — Linux installer
+# CyberShield DFIR v4.26 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -76,7 +76,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.25 — Installer (Linux)"
+echo "  CyberShield DFIR v4.26 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -417,7 +417,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.25 detection daemon (educational)
+Description=CyberShield DFIR v4.26 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -467,7 +467,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.25 installed.
+[OK] CyberShield DFIR v4.26 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

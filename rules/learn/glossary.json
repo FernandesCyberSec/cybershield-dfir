@@ -302,6 +302,14 @@
    ]
   },
   {
+   "term": "Quarantine",
+   "definition": "Moving a suspicious file out of the place where it can run, into a protected store that keeps it intact (compressed, root-only, hashed) for analysis and can put it back if it was harmless. Unlike deleting, it preserves the evidence.",
+   "in_cybershield": "sudo cybershield --quarantine PATH --reason TEXT; --quarantine-list; --restore ID; the playbooks' containment steps.",
+   "refs": [
+    "ISO27037-5.4.3"
+   ]
+  },
+  {
    "term": "Significant incident (NIS2)",
    "definition": "An incident that caused or can cause severe disruption or financial loss, or considerable damage to others; it triggers the 24 h / 72 h / one-month reporting steps for entities in scope.",
    "in_cybershield": "Notification notes in section F.",

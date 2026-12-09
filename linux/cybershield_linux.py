@@ -16,6 +16,7 @@ Usage (the installer creates the `cybershield` wrapper):
 import argparse
 import errno
 import getpass
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -41,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.25.0"
+__version__ = "4.26.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1244,9 +1245,12 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
             def emit(al, source):
                 al.pop("path_exclude", None)                     # rule logic, not part of the stored alert
                 tree = alert_lineage(lineage, al, al.get("_line"))
+                full = al.get("_line") or ""
                 al = correlator.submit(al)
                 if al and tree:
                     al["lineage"] = sanitize_field(tree, 400)
+                if al and full and not al.get("occurrences"):
+                    al["evidence"] = sanitize_field(full, 2000)        # the whole log line, for the lesson on this alert
                 if al and al.get("skip_during_shutdown") and system_shutting_down():
                     return                                       # every service stops when the machine shuts down
                 if al:
@@ -3817,7 +3821,6 @@ def record_response(cfg, ref, step, result, note=""):
 # --------------------------------------------------------------------------- CyberShield Academy (v4.23, teaching)
 
 ACADEMY_PATHS = ["/etc/cybershield/academy.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "academy.json")]
-QUIZ_PASS = 0.8
 
 
 def load_academy(paths=None):
@@ -3846,12 +3849,10 @@ def load_progress(path=None):
 
 
 def mark_progress(rid, key, value, path=None):
-    """Records the learner's own progress (lesson read, best quiz score, lab detected) in their home folder."""
+    """Records the learner's own progress (lesson read, lab detected, case studied) in their home folder."""
     path = path or progress_path()
     data = load_progress(path)
     entry = data["lessons"].setdefault(rid, {})
-    if key == "quiz" and isinstance(entry.get("quiz"), (int, float)) and entry["quiz"] >= value:
-        return data
     entry[key] = value
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -3891,8 +3892,37 @@ def rule_logic_text(rule):
     return out
 
 
-def lesson_text(rid, juris="EU", data=None, card=None):
-    """A full lesson for a rule; for rules without one yet, the teaching card and the rule's logic."""
+def evidence_fields(lesson, line):
+    """For each field the lesson explains, its value in a real log line: (field, value or None, meaning)."""
+    rows = []
+    for key, meaning in lesson.get("fields", []):
+        names = [k.split("=")[0] for k in re.split(r"[ /]", key) if "=" in k] or []
+        if names:
+            vals = []
+            for name in names:
+                m = re.search(rf'(?<![\w-]){re.escape(name)}=("[^"]*"|\S+)', line)
+                if m:
+                    vals.append(f"{name}={m.group(1)}")
+            rows.append((key, " ".join(vals) or None, meaning))
+        else:
+            word = key.split("[")[0].split(":")[0].strip()
+            rows.append((key, word if word and word in line else None, meaning))
+    return rows
+
+
+def _real_commands(cmd, sample, real):
+    """A lesson command with the sample's path, address, account and program replaced by the real alert's."""
+    import shlex
+    sv, rv = alert_values({"details": sample}), alert_values({"details": real})
+    for k in ("path", "ip", "user", "exe"):
+        if sv.get(k) and rv.get(k) and sv[k] != rv[k] and len(sv[k]) > 3:
+            cmd = cmd.replace(sv[k], shlex.quote(rv[k]))
+    return cmd
+
+
+def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
+    """A full lesson for a rule; for rules without one yet, the teaching card and the rule's logic. With an alert,
+    the lesson is applied to that alert's own log line: its real values, and the commands adapted to it."""
     data = data or load_academy()
     rule = _rule_by_id(rid)
     if not rule:
@@ -3908,11 +3938,21 @@ def lesson_text(rid, juris="EU", data=None, card=None):
         out += ["WHAT IT MEANS", "  " + card.get("what", rule.get("note", "")), "  Why it matters: " + card.get("why", ""),
                 "  The attacker's side: " + card.get("attacker", ""), ""]
     out += ["HOW THE RULE DECIDES"] + ["  " + line for line in rule_logic_text(rule)] + [""]
-    if lesson:
+    real = str((alert or {}).get("evidence") or (alert or {}).get("details") or "")
+    if lesson and real:
+        out += ["YOUR EVIDENCE (the log line of this alert, as recorded)", "  " + real, ""]
+        for key, value, meaning in evidence_fields(lesson, real):
+            out.append(f"  {key:<24} {('-> ' + value) if value else '(not in this line)'}")
+            out.append(f"  {'':<24} {meaning}")
+        out += ["", "  The lesson's own example, for comparison:", "  " + lesson["sample"], ""]
+    elif lesson:
         out += ["READING THE LOG LINE (example)", "  " + lesson["sample"], ""] + [f"  {k:<24} {v}" for k, v in lesson["fields"]] + [""]
-        out.append("INVESTIGATION, STEP BY STEP")
+    if lesson:
+        out.append("INVESTIGATION, STEP BY STEP" + (" (commands adapted to your evidence)" if real else ""))
         for n, w in enumerate(lesson["walkthrough"], 1):
-            out += [f"  {n}. {w['title']}", f"     $ {w['cmd']}", "     Example output:"]
+            cmd = _real_commands(w["cmd"], lesson["sample"], real) if real else w["cmd"]
+            out += [f"  {n}. {w['title']}", f"     $ {cmd}", "     Example output (from the lesson's example; yours will differ):" if real
+                    else "     Example output:"]
             out += [f"       {line}" for line in w["expect"].splitlines()]
             out += [f"     How to read it: {w['interpret']}", ""]
         out += ["BENIGN OR MALICIOUS?", "  Usually benign when:"] + [f"    + {b}" for b in lesson["benign"]]
@@ -3921,11 +3961,9 @@ def lesson_text(rid, juris="EU", data=None, card=None):
         out.append("INVESTIGATION")
         for n, s in enumerate(card.get("steps", []), 1):
             out += [f"  {n}. {s['title']}", f"     $ {s['cmd']}"]
-        out += ["", "  (A full lesson, with example output, indicators and a quiz, is planned for this rule.)", ""]
+        out += ["", "  (A full lesson, with example output and indicators, is planned for this rule.)", ""]
     if card.get("lab"):
         out += ["PRACTICE", f"  cybershield --lab {rid}   (runs a harmless trigger, waits for the detection, undoes it)", ""]
-    if lesson and lesson.get("quiz"):
-        out += ["CHECK YOURSELF", f"  cybershield --quiz {rid}   ({len(lesson['quiz'])} questions)", ""]
     out += ["RESPOND", f"  cybershield --playbook {rid}", ""]
     refs = rule.get("refs") or []
     if refs or card.get("refs"):
@@ -3940,9 +3978,8 @@ def lesson_text(rid, juris="EU", data=None, card=None):
 def _module_progress(m, prog):
     lessons = m.get("lessons", [])
     done = sum(1 for r in lessons if prog["lessons"].get(r, {}).get("read"))
-    passed = sum(1 for r in lessons if (prog["lessons"].get(r, {}).get("quiz") or 0) >= QUIZ_PASS * 100)
     labs = sum(1 for r in lessons if prog["lessons"].get(r, {}).get("lab"))
-    return len(lessons), done, passed, labs
+    return len(lessons), done, labs
 
 
 def academy_text(module=None, data=None, prog=None):
@@ -3959,18 +3996,18 @@ def academy_text(module=None, data=None, prog=None):
             out.append("LESSONS")
             for rid in m["lessons"]:
                 r, p = _rule_by_id(rid) or {}, prog["lessons"].get(rid, {})
-                marks = " ".join(x for x in ("read" if p.get("read") else "", f"quiz {p['quiz']:.0f}%" if p.get("quiz") is not None else "",
-                                             "lab ✓" if p.get("lab") else "") if x)
+                marks = " ".join(x for x in ("read" if p.get("read") else "", "lab ✓" if p.get("lab") else "") if x)
                 out.append(f"  {rid}  {r.get('title', '')}{'' if rid in full else '  (card only)'}{'  [' + marks + ']' if marks else ''}")
-            out += ["", "  cybershield --lesson RULE   |   cybershield --quiz RULE   |   cybershield --lab RULE"]
+            out += ["", "  cybershield --lesson RULE   |   cybershield --lesson ALERT (applied to your own evidence)   |   "
+                    "cybershield --lab RULE"]
         if m.get("terms"):
             out += ["", "KEY TERMS: " + ", ".join(m["terms"]) + "   (cybershield --glossary TERM)"]
         return "\n".join(out)
     out = ["CYBERSHIELD ACADEMY: a path through detection, investigation and response on Linux,",
            "built on this machine's own rules, logs and exercises.", ""]
     for m in data["modules"]:
-        n, done, passed, labs = _module_progress(m, prog)
-        status = f"{done}/{n} read, {passed} quiz passed, {labs} labs" if n else "concepts"
+        n, done, labs = _module_progress(m, prog)
+        status = f"{done}/{n} read, {labs} labs" if n else "concepts"
         out.append(f"  {m['id']}  {m['title']:<52} {m['level']:<13} {status}")
     total = sum(len(m.get("lessons", [])) for m in data["modules"])
     out += ["", f"Full lessons: {len(full)} of {total}" + ("." if len(full) >= total else "; the rest show the teaching card and the rule's logic."),
@@ -3980,29 +4017,7 @@ def academy_text(module=None, data=None, prog=None):
     return "\n".join(out)
 
 
-def run_quiz(rid, ask=input, out=print, data=None, progress_file=None):
-    """Interactive quiz for a lesson; records the best score in the learner's progress. 0 passed, 1 not, 2 none."""
-    lesson = (data or load_academy()).get("lessons", {}).get(rid)
-    if not lesson or not lesson.get("quiz"):
-        out(f"No quiz for {rid} yet. cybershield --academy shows which lessons have one.")
-        return 2
-    good = 0
-    for n, q in enumerate(lesson["quiz"], 1):
-        out(f"\nQ{n}. {q['q']}")
-        for i, o in enumerate(q["options"]):
-            out(f"   {'ABCD'[i]}) {o}")
-        a = ask("Your answer (A-D): ").strip().upper()[:1]
-        right = "ABCD"[q["answer"]]
-        if a == right:
-            good += 1
-            out(f"   Correct. {q['why']}")
-        else:
-            out(f"   Not quite: the answer is {right}. {q['why']}")
-    pct = 100.0 * good / len(lesson["quiz"])
-    mark_progress(rid, "quiz", pct, progress_file)
-    out(f"\nScore {good}/{len(lesson['quiz'])} ({pct:.0f}%). " + ("Passed." if pct >= QUIZ_PASS * 100 else
-        f"Review the lesson (cybershield --lesson {rid}) and try again: {QUIZ_PASS * 100:.0f}% passes."))
-    return 0 if pct >= QUIZ_PASS * 100 else 1
+
 
 
 # --------------------------------------------------------------------------- signed content updates (v4.24)
@@ -4113,6 +4128,10 @@ def validate_content(d):
         got = [x.get("id") for x in replay(case.get("logs", []), rules)]
         if got != case.get("expect"):
             problems.append(f"case {case.get('id')}: replay gives {got}, expected {case.get('expect')}")
+        n_logs = len(case.get("logs", []))
+        for step in case.get("analysis", []):
+            if any(not isinstance(k, int) or not 1 <= k <= n_logs for k in step.get("evidence", [])):
+                problems.append(f"case {case.get('id')}: step '{step.get('title')}' cites a line that does not exist")
     for where, cmd in commands:
         if any(p.search(cmd) for p in DANGEROUS_COMMAND_RES):
             problems.append(f"{where}: dangerous command refused: {cmd[:80]}")
@@ -4515,11 +4534,11 @@ def cases_text(data=None, prog=None):
     if not data["cases"]:
         return "No case studies installed."
     out = ["CASE STUDIES: recorded incidents replayed through the detection engine on your machine, without touching it.",
-           "Investigate the detections, answer the questions, then compare with the solution.", ""]
+           "Each one explains the investigation step by step, quoting the recorded lines every conclusion rests on.", ""]
     for c in data["cases"]:
-        score = prog["lessons"].get("case:" + c["id"], {}).get("quiz")
-        out.append(f"  {c['id']:<22} {c['level']:<13} {c['title']}" + (f"   [{score:.0f}%]" if score is not None else ""))
-    out += ["", "  cybershield --replay CASE   |   cybershield --solution CASE",
+        seen = prog["lessons"].get("case:" + c["id"], {}).get("read")
+        out.append(f"  {c['id']:<22} {c['level']:<13} {c['title']}" + ("   [studied]" if seen else ""))
+    out += ["", "  cybershield --replay CASE",
             "Teaching content: synthetic events, not evidence. MIT License | Educational & lab use only (no warranties)."]
     return "\n".join(out)
 
@@ -4528,8 +4547,9 @@ def _case(cid, data=None):
     return next((c for c in (data or load_cases())["cases"] if c["id"] == cid), None)
 
 
-def replay_case(cid, ask=input, out=print, data=None, progress_file=None, rules=None, interactive=True):
-    """Shows the scenario, replays the case's logs through the engine and quizzes the analyst. 0 passed, 1 not, 2 none."""
+def replay_case(cid, out=print, data=None, progress_file=None, rules=None, **_ignored):
+    """Shows the scenario, replays the case's logs through the engine, then explains the investigation step by step,
+    each step quoting the log lines it is based on. 0 shown, 2 no such case."""
     case = _case(cid, data)
     if not case:
         out(f"No case {cid!r}.\n\n" + cases_text(data))
@@ -4539,39 +4559,242 @@ def replay_case(cid, ask=input, out=print, data=None, progress_file=None, rules=
     out(f"\nReplaying {len(case['logs'])} recorded log lines through the detection engine (nothing is written to the vault)...\n")
     dets = replay(case["logs"], rules)
     for n, d in enumerate(dets, 1):
-        out(f"  {n:>2}. {d.get('time', ''):<21} {d.get('id', ''):<11} {d.get('cvss', ''):>4}  {d.get('title', '')}")
-        out(f"      {d.get('details', '')[:150]}")
+        out(f"  D{n}. {d.get('time', ''):<21} {d.get('id', ''):<11} {d.get('cvss', ''):>4}  {d.get('title', '')}")
         if d.get("lineage"):
-            out(f"      process tree: {d['lineage']}")
-    out(f"\n{len(dets)} detections. Useful: cybershield --lesson RULE, cybershield --playbook RULE, cybershield --glossary TERM.")
-    if not interactive:
-        return 0
-    good = 0
-    out("\nINVESTIGATE")
-    for n, q in enumerate(case["questions"], 1):
-        out(f"\nQ{n}. {q['q']}")
-        for i, o in enumerate(q["options"]):
-            out(f"   {'ABCD'[i]}) {o}")
-        a = ask("Your answer (A-D): ").strip().upper()[:1]
-        right = "ABCD"[q["answer"]]
-        good += a == right
-        out(f"   {'Correct.' if a == right else 'Not quite: the answer is ' + right + '.'} {q['why']}")
-    pct = 100.0 * good / len(case["questions"])
-    mark_progress("case:" + case["id"], "quiz", pct, progress_file)
-    out(f"\nScore {good}/{len(case['questions'])} ({pct:.0f}%). Full solution: cybershield --solution {case['id']}")
-    return 0 if pct >= QUIZ_PASS * 100 else 1
+            out(f"       process tree: {d['lineage']}")
+    out(f"\n{len(dets)} detections.\n\nANALYSIS, STEP BY STEP (each step quotes the recorded lines it relies on)")
+    for n, step in enumerate(case.get("analysis", []), 1):
+        out(f"\n{n}. {step['title']}")
+        for k in step.get("evidence", []):
+            item = case["logs"][k - 1]
+            line = item["line"]
+            m = re.search(r"proctitle=([0-9A-F]+)$", line)
+            out(f"   [line {k}, {os.path.basename(item['source'])}] {line}")
+            if m:
+                out(f"   {'':<10}(proctitle decoded: {_decode_proctitle(m.group(1))})")
+        out("   " + step["explanation"])
+    out("\n" + solution_text(case["id"], data, header=False))
+    mark_progress("case:" + case["id"], "read", utc_stamp(), progress_file)
+    return 0
 
 
-def solution_text(cid, data=None):
+def solution_text(cid, data=None, header=True):
     case = _case(cid, data)
     if not case:
         return f"No case {cid!r}."
     s = case["solution"]
-    out = [f"SOLUTION {case['id']}: {case['title']}", "", "WHAT HAPPENED (timeline)"] + [f"  {x}" for x in s["timeline"]]
+    out = ([f"SUMMARY {case['id']}: {case['title']}", ""] if header else ["SUMMARY"]) + ["WHAT HAPPENED (timeline)"] + [f"  {x}" for x in s["timeline"]]
     out += ["", "ATT&CK"] + [f"  {x}" for x in s["attack"]] + ["", "RESPONSE"] + [f"  {n}. {x}" for n, x in enumerate(s["response"], 1)]
     out += ["", "LESSONS"] + [f"  - {x}" for x in s["lessons"]]
     out.append("\nTeaching content: synthetic events, not evidence. MIT License | Educational & lab use only (no warranties).")
     return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- file quarantine (v4.26)
+
+QUARANTINE_DIR = "/var/lib/cybershield-quarantine"
+QUARANTINE_MAX_BYTES = 512 * 1024 * 1024
+YARA_RULES_DIR = "/etc/cybershield/yara"
+QID_RE = re.compile(r"^Q-\d{8}-\d{6}-[0-9a-f]{8}$")
+# Never quarantined: removing them would break the system (contain by other means and rebuild instead).
+QUARANTINE_PROTECTED = re.compile(r"^/(bin|sbin|lib|lib32|lib64|libx32|boot|proc|sys|dev|run)(/|$)|^/usr/(bin|sbin|lib|lib32|lib64|libexec)/|"
+                                  r"^/etc/(passwd|shadow|group|gshadow|sudoers|fstab|hostname|hosts|ld\.so\.cache)$|^/var/lib/cybershield")
+
+
+def _file_type(data):
+    try:
+        r = subprocess.run(["file", "-b", "-"], input=data[:65536], capture_output=True, timeout=10)
+        return r.stdout.decode("utf-8", "replace").strip()[:200]
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def yara_scan(path, rules_dir=YARA_RULES_DIR):
+    """Names of the YARA rules (from rules_dir, if yara is installed) that match a file; [] if none or unavailable."""
+    yara = shutil.which("yara")
+    try:
+        rule_files = sorted(os.path.join(rules_dir, f) for f in os.listdir(rules_dir) if f.endswith((".yar", ".yara")))
+    except OSError:
+        rule_files = []
+    if not yara or not rule_files:
+        return []
+    hits = []
+    for rf in rule_files:
+        try:
+            r = subprocess.run([yara, "-w", rf, path], capture_output=True, text=True, timeout=60)
+            hits += [line.split()[0] for line in r.stdout.splitlines() if line.strip()]
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return sorted(set(hits))
+
+
+def processes_running(path, proc="/proc"):
+    """PIDs whose program is this file (it keeps running after the file is moved: stop it separately)."""
+    real = os.path.realpath(path)
+    pids = []
+    try:
+        for d in os.listdir(proc):
+            if d.isdigit():
+                try:
+                    exe = os.readlink(f"{proc}/{d}/exe")
+                except OSError:
+                    continue
+                if exe == real or exe == real + " (deleted)":
+                    pids.append(int(d))
+    except OSError:
+        pass
+    return pids
+
+
+def quarantine_file(cfg, path, reason, qdir=QUARANTINE_DIR, now=None):
+    """Root: moves a suspicious file into the quarantine (compressed, not executable, root-only), with its hash, owner,
+    permissions, times, type, AI indicators and YARA matches; recorded in the vault. Returns (ok, message)."""
+    if os.geteuid() != 0:
+        return False, "Quarantine needs root: sudo cybershield --quarantine PATH --reason TEXT"
+    reason = sanitize_field(reason or "", 300)
+    if len(reason) < 10:
+        return False, "Give the reason with --reason (at least 10 characters): it is recorded with the file."
+    path = os.path.abspath(path or "")
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return False, f"Cannot read {path}: {e.strerror}"
+    if stat.S_ISLNK(st.st_mode):
+        return False, f"{path} is a symbolic link to {os.readlink(path)}: quarantine the target, or remove the link."
+    if not stat.S_ISREG(st.st_mode):
+        return False, f"{path} is not a regular file."
+    if QUARANTINE_PROTECTED.search(os.path.realpath(path)):
+        return False, (f"{path} is part of the operating system or of CyberShield: moving it could break the machine. "
+                       "Contain it another way (stop the process, block its network) and rebuild from trusted media.")
+    if st.st_size > QUARANTINE_MAX_BYTES:
+        return False, f"{path} is larger than {QUARANTINE_MAX_BYTES // 1024 // 1024} MiB: image the disk instead."
+    with open(path, "rb") as f:
+        data = f.read()
+    digest = hashlib.sha256(data).hexdigest()
+    when = datetime.fromtimestamp(now or time.time(), timezone.utc)
+    qid = f"Q-{when:%Y%m%d-%H%M%S}-{digest[:8]}"
+    dest = os.path.join(qdir, qid)
+    os.makedirs(qdir, mode=0o700, exist_ok=True)
+    os.chmod(qdir, 0o700)
+    os.makedirs(dest, mode=0o700)
+    payload = os.path.join(dest, "payload.gz")
+    with gzip.open(payload, "wb", compresslevel=6) as g:
+        g.write(data)
+    os.chmod(payload, 0o400)
+    with gzip.open(payload, "rb") as g:
+        if hashlib.sha256(g.read()).hexdigest() != digest:
+            shutil.rmtree(dest, ignore_errors=True)
+            return False, "The quarantined copy does not match the original; nothing was moved."
+    verdict, found, executable = ai_indicators(path)
+    meta = {"id": qid, "path": path, "sha256": digest, "md5": hashlib.md5(data).hexdigest(),
+            "size": st.st_size, "mode": f"{stat.S_IMODE(st.st_mode):04o}", "uid": st.st_uid, "gid": st.st_gid,
+            "owner": _owner_name(st.st_uid), "mtime": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ctime": datetime.fromtimestamp(st.st_ctime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "quarantined": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "by": sanitize_field(_acting_user(), 40), "reason": reason,
+            "type": _file_type(data), "ai_indicators": {"verdict": verdict, "found": found, "executable": executable},
+            "yara": yara_scan(path), "running_pids": processes_running(path)}
+    with open(os.path.join(dest, "metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+    os.chmod(os.path.join(dest, "metadata.json"), 0o600)
+    os.unlink(path)
+    append_tamper_evident_log(cfg, 0.0, "CONTAINED", "-", f"Quarantined {qid}: {path} SHA256:{digest} size {st.st_size} by "
+                              f"{meta['by']}: {reason}", queue=False)
+    msg = [f"[OK] {path} moved to quarantine {qid} (SHA-256 {digest}); recorded in the audit vault.",
+           f"     Type: {meta['type'] or 'unknown'}" + (f" | AI indicators: {verdict} ({', '.join(found)})" if verdict else "")
+           + (f" | YARA: {', '.join(meta['yara'])}" if meta["yara"] else "")]
+    if meta["running_pids"]:
+        msg.append(f"[!!] Still running from this file: PID {', '.join(map(str, meta['running_pids']))}. Moving the file does "
+                   "not stop them: see the process tree, then stop them (sudo kill PID) once the evidence is kept.")
+    msg.append(f"     Undo: sudo cybershield --restore {qid} --reason TEXT")
+    return True, "\n".join(msg)
+
+
+def _load_quarantine(qid, qdir=QUARANTINE_DIR):
+    if not QID_RE.match(str(qid or "")):
+        return None, "Give the quarantine id (Q-YYYYMMDD-HHMMSS-xxxxxxxx, see sudo cybershield --quarantine-list)."
+    try:
+        with open(os.path.join(qdir, qid, "metadata.json"), "r", encoding="utf-8") as f:
+            return json.load(f), ""
+    except (OSError, ValueError):
+        return None, f"No quarantined item {qid}."
+
+
+def restore_file(cfg, qid, reason, to=None, qdir=QUARANTINE_DIR):
+    """Root: puts a quarantined file back (original or given path) with its owner, permissions and times; recorded."""
+    if os.geteuid() != 0:
+        return False, "Restoring needs root."
+    reason = sanitize_field(reason or "", 300)
+    if len(reason) < 10:
+        return False, "Give the reason with --reason (at least 10 characters)."
+    meta, err = _load_quarantine(qid, qdir)
+    if err:
+        return False, err
+    if meta.get("restored"):
+        return False, f"{qid} was already restored on {meta['restored']}."
+    target = os.path.abspath(to or meta["path"])
+    if os.path.lexists(target):
+        return False, f"{target} exists: restore elsewhere with --to PATH."
+    with gzip.open(os.path.join(qdir, qid, "payload.gz"), "rb") as g:
+        data = g.read()
+    if hashlib.sha256(data).hexdigest() != meta["sha256"]:
+        return False, f"The quarantined copy of {qid} no longer matches its recorded SHA-256; not restored."
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chown(target, int(meta["uid"]), int(meta["gid"]))
+    os.chmod(target, int(meta["mode"], 8))
+    mt = _utc_epoch(meta["mtime"])
+    os.utime(target, (mt, mt))
+    meta.update(restored=utc_stamp(), restored_to=target, restored_by=sanitize_field(_acting_user(), 40), restore_reason=reason)
+    mpath = os.path.join(qdir, qid, "metadata.json")
+    os.chmod(mpath, 0o600)
+    with open(mpath, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+    append_tamper_evident_log(cfg, 0.0, "CONTAINED", "-", f"Restored {qid} to {target} SHA256:{meta['sha256']} by "
+                              f"{meta['restored_by']}: {reason}", queue=False)
+    return True, f"[OK] {qid} restored to {target} (owner, permissions and modification time as before); recorded in the vault."
+
+
+def quarantine_list(qdir=QUARANTINE_DIR):
+    if os.geteuid() != 0:
+        return "The quarantine is readable by root only: sudo cybershield --quarantine-list"
+    try:
+        ids = sorted((d for d in os.listdir(qdir) if QID_RE.match(d)), reverse=True)
+    except OSError:
+        ids = []
+    if not ids:
+        return "The quarantine is empty."
+    out = ["Quarantine (newest first): compressed, root-only, never executable.", ""]
+    for qid in ids:
+        meta, _ = _load_quarantine(qid, qdir)
+        if not meta:
+            continue
+        state = f"restored to {meta['restored_to']} on {meta['restored']}" if meta.get("restored") else "in quarantine"
+        out += [f"  {qid}  {meta['path']}  ({meta['size']} bytes, {meta.get('type', '')[:50]})",
+                f"      SHA-256 {meta['sha256']} | {state} | by {meta['by']}: {meta['reason']}"]
+        extra = [f"AI {meta['ai_indicators']['verdict']}" if meta.get("ai_indicators", {}).get("verdict") else "",
+                 f"YARA {', '.join(meta['yara'])}" if meta.get("yara") else ""]
+        if any(extra):
+            out.append("      " + " | ".join(x for x in extra if x))
+    out += ["", "Restore: sudo cybershield --restore ID --reason TEXT [--to PATH]   |   analyse a copy offline, never run it."]
+    return "\n".join(out)
+
+
+def quarantine_check(qdir=QUARANTINE_DIR):
+    """(status, check, detail) for --doctor: the quarantine folder must stay root-only."""
+    name = "Quarantine"
+    try:
+        st = os.stat(qdir)
+    except OSError:
+        return ("OK", name, "empty (no folder yet)")
+    if st.st_uid != 0 or stat.S_IMODE(st.st_mode) & 0o077:
+        return ("FAIL", name, f"{qdir} must be owned by root with mode 0700 (is {stat.S_IMODE(st.st_mode):04o}): sudo chmod 700 {qdir}")
+    try:
+        n = sum(1 for d in os.listdir(qdir) if QID_RE.match(d))
+    except OSError:
+        n = 0
+    return ("OK", name, f"{n} item(s), root-only")
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -5242,6 +5465,7 @@ def doctor(cfg, runner=command_output, now=None):
     add(*rtc_check(now=now))
     add(*exceptions_check(cfg, now=now))
     add(*content_check(cfg, now=now))
+    add(*quarantine_check())
 
     try:
         where = vault_paths(cfg)["dir"]
@@ -5790,9 +6014,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
             if kind in ("cases", "case"):
                 lines = []
                 if kind == "case":
-                    replay_case(key, out=lines.append, interactive=False)
-                    lines.append(f"\nInvestigate and answer the questions in a terminal: cybershield --replay {key}"
-                                 f"\nSolution: cybershield --solution {key}")
+                    replay_case(key, out=lines.append)
                 body = "\n".join(lines) if kind == "case" else cases_text()
             else:
                 body = (academy_text(data=data) if kind == "overview" else academy_text(key, data=data) if kind == "module"
@@ -5801,7 +6023,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
                 mark_progress(key, "read", utc_stamp())
             txt.configure(state="normal")
             txt.delete("1.0", "end")
-            txt.insert("1.0", body + ("\n\nQuiz and lab run in a terminal: cybershield --quiz " + key if kind == "lesson" else ""))
+            txt.insert("1.0", body + ("\n\nPractice in a terminal: cybershield --lab " + key + "   |   on a real alert: "
+                                      "cybershield --lesson ALERT" if kind == "lesson" else ""))
             txt.configure(state="disabled")
         lst.bind("<<ListboxSelect>>", show)
         lst.selection_set(0)
@@ -5981,30 +6204,19 @@ def launch_triage_gui(alert_data, cfg=None):
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
 
-    # 4. Learn: the rule's teaching card, in the same step format (never part of the evidence)
-    lcard = load_learn().get(alert_data.get("id", ""))
-    if lcard:
-        card(tabs[3], f"{t['l_what']}: {lcard['what']}\n\n{t['l_why']}: {lcard['why']}\n\n"
-                      f"{t['l_attacker']}: {lcard['attacker']}")
-        for n, step in enumerate(lcard.get("steps", []), 1):
-            code_step(tabs[3], t["l_step"].format(n=n, title=step["title"]), step["cmd"])
-        if lcard.get("lab"):
-            lab = lcard["lab"]
-            code_step(tabs[3], t["l_lab"] + "  (" + t["l_expect"].format(rid=lab["expect"]) + ")",
-                      lab["cmd"] + (f"\n# {t['l_undo']}\n{lab['cleanup']}" if lab.get("cleanup") else "")
-                      + f"\n# Guided (waits for the detection, always undoes, records it as an exercise):"
-                      f"\ncybershield --lab {alert_data.get('id', '')}")
-        rule_refs = alert_data.get("refs") or next((r.get("refs") for r in load_sigma_rules("linux")
-                                                    if r.get("id") == alert_data.get("id")), [])
-        provisions = related_provisions(rule_refs, jurisdiction(cfg))
-        if provisions:
-            card(tabs[3], t["l_provisions"] + "\n" + "\n".join(f"• {label} — {title}" for label, title, _, _ in provisions))
-        card(tabs[3], t["l_refs"] + ": " + "  ".join(lcard.get("refs", [])) + f"\n{t['l_note']}")
-        card(tabs[3], f"Full lesson (concept, the rule's logic, annotated log line, steps with example output, quiz): "
-                      f"cybershield --lesson {alert_data.get('id', '')}   |   Dashboard > Academy")
-
-    else:
+    # 4. Learn: the rule's full lesson applied to this alert's own log line (teaching, never part of the evidence)
+    lesson_body = lesson_text(alert_data.get("id", ""), jurisdiction(cfg), alert=alert_data)
+    if lesson_body.startswith("No rule"):
         card(tabs[3], t["l_none"])
+    else:
+        l_box = tk.Text(tabs[3], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,
+                        insertbackground=FG_TEXT)
+        l_scroll = tk.Scrollbar(tabs[3], command=l_box.yview)
+        l_box.configure(yscrollcommand=l_scroll.set)
+        l_scroll.pack(side="right", fill="y")
+        l_box.pack(fill="both", expand=True)
+        l_box.insert("1.0", lesson_body)
+        l_box.configure(state="disabled")
 
     # 5. Reports: what protects each report and how to read and check one (teaching, not evidence)
     rep_box = tk.Text(tabs[4], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Monospace", 9), padx=10, pady=8,
@@ -6190,6 +6402,9 @@ def main(argv=None):
     g.add_argument("--close", metavar="REF", help="close an alert with --verdict tp|fp|benign (root)")
     g.add_argument("--reopen", metavar="REF", help="reopen a closed alert (root)")
     g.add_argument("--cases", action="store_true", help="alerts grouped into incidents, with their state")
+    g.add_argument("--quarantine", metavar="PATH", help="move a suspicious file into the quarantine (root), with --reason")
+    g.add_argument("--restore", metavar="QID", help="put a quarantined file back (root), with --reason [--to PATH]")
+    g.add_argument("--quarantine-list", action="store_true", help="list the quarantine (root)")
     g.add_argument("--metrics", action="store_true", help="per-rule triage metrics: FP rate, MTTA, MTTR, SLA breaches")
     g.add_argument("--triage", nargs="?", const=1, type=int, metavar="N", help="open the console for the N-th most recent alert")
     g.add_argument("--demo", action="store_true", help="open the console with a sample alert")
@@ -6221,11 +6436,11 @@ def main(argv=None):
     g.add_argument("--rollback-content", action="store_true", help="restore the content saved before the last update (root)")
     g.add_argument("--trust-content-key", metavar="FILE.pub", help="trust the Ed25519 key content packs are signed with (root)")
     g.add_argument("--case-studies", action="store_true", help="Academy case studies: recorded incidents to investigate")
-    g.add_argument("--replay", metavar="CASE", help="replay a case through the detection engine (nothing written) and investigate it")
-    g.add_argument("--solution", metavar="CASE", help="the commented solution of a case")
+    g.add_argument("--replay", metavar="CASE", help="replay a case through the detection engine (nothing written), with the "
+                   "investigation explained step by step from its evidence")
     g.add_argument("--academy", nargs="?", const="", metavar="MODULE", help="CyberShield Academy: modules and progress (or one module)")
-    g.add_argument("--lesson", metavar="RULE", help="full lesson for a rule: concept, the rule's logic, annotated log line, steps with example output")
-    g.add_argument("--quiz", metavar="RULE", help="quiz for a lesson (records your best score)")
+    g.add_argument("--lesson", metavar="RULE|ALERT", help="full lesson for a rule, or for an alert (--list number or digest): "
+                   "applied to its own log line")
     g.add_argument("--glossary", nargs="?", const="", metavar="TERM", help="teaching glossary (all terms, or those matching TERM)")
     g.add_argument("--lab", nargs="?", const="", metavar="RULE", help="guided lab exercise for a rule (no RULE: list them); run as your user")
     g.add_argument("--lab-record", metavar="SPEC", help=argparse.SUPPRESS)  # used by --lab through sudo
@@ -6243,6 +6458,7 @@ def main(argv=None):
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
+    ap.add_argument("--to", metavar="PATH", help="with --restore: where to put the file instead of its original path")
     ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
     ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
@@ -6385,25 +6601,35 @@ def main(argv=None):
         return rollback_content(cfg)
     if a.trust_content_key:
         return trust_content_key(cfg, a.trust_content_key)
+    if a.quarantine or a.restore:
+        ok, msg = (quarantine_file(cfg, a.quarantine, a.reason) if a.quarantine else restore_file(cfg, a.restore, a.reason, a.to))
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.quarantine_list:
+        print(quarantine_list())
+        return 0
     if a.case_studies:
         print(cases_text())
         return 0
     if a.replay:
         return replay_case(a.replay)
-    if a.solution:
-        print(solution_text(a.solution))
-        return 0
     if a.academy is not None:
         print(academy_text(a.academy or None))
         return 0
     if a.lesson:
-        text = lesson_text(a.lesson, jurisdiction(cfg))
+        alert = None
+        rid = a.lesson
+        if not re.fullmatch(r"cs-[a-z]{3}-\d{3}", a.lesson):
+            alert, err = resolve_alert(cfg, a.lesson)
+            if err:
+                print(err, file=sys.stderr)
+                return 1
+            rid = alert.get("id", "")
+        text = lesson_text(rid, jurisdiction(cfg), alert=alert)
         print(text)
         if not text.startswith("No rule"):
-            mark_progress(a.lesson, "read", utc_stamp())
+            mark_progress(rid, "read", utc_stamp())
         return 0
-    if a.quiz:
-        return run_quiz(a.quiz)
     if a.lab is not None:
         return run_lab(a.lab, cfg, a.yes) if a.lab else (print(lab_list()) or 0)
     if a.lab_record:

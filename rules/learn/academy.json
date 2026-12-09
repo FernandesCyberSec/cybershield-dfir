@@ -1,5 +1,5 @@
 {
- "_comment": "CyberShield Academy: teaching content, not part of the evidence. Modules group the rules into a path; each full lesson has objectives, concept, an annotated sample log line (it must trigger its rule: tests/test_academy.py), a step-by-step investigation with example output, benign/malicious indicators and a quiz.",
+ "_comment": "CyberShield Academy: teaching content, not part of the evidence. Modules group the rules into a path; each full lesson has objectives, concept, an annotated sample log line (it must trigger its rule: tests/test_academy.py), a step-by-step investigation with example output, and benign/malicious indicators.",
  "modules": [
   {
    "id": "M1",
@@ -323,41 +323,6 @@
     "Runs from /tmp, /var/tmp, /dev/shm or a hidden path",
     "Written by a web server, a database or another service account",
     "@reboot jobs or a job every minute that you did not create"
-   ],
-   "quiz": [
-    {
-     "q": "FIM reports CREATED category=cron path=/etc/cron.d/x. What does FIM NOT tell you?",
-     "options": [
-      "The file's hash",
-      "Which program wrote it",
-      "The file's owner",
-      "That it did not exist before"
-     ],
-     "answer": 1,
-     "why": "FIM compares states; it never sees the writer. auditd (ausearch -k cs_persist -f PATH) does."
-    },
-    {
-     "q": "A new cron file appears 1 minute after apt upgrade, and dpkg -S finds no package for it. What does CyberShield do?",
-     "options": [
-      "Ignores it: a package was running",
-      "Alerts with context=package-script",
-      "Deletes it",
-      "Waits for the next upgrade"
-     ],
-     "answer": 1,
-     "why": "Packages own their cron files. A file created during a package run but shipped by no package is exactly what an intruder hiding behind an upgrade looks like."
-    },
-    {
-     "q": "In an audit record, which field still names the person who logged in after they ran sudo?",
-     "options": [
-      "uid",
-      "euid",
-      "auid",
-      "comm"
-     ],
-     "answer": 2,
-     "why": "auid (audit user id, the login uid) is set at login and survives sudo and su; uid/euid change to root."
-    }
    ]
   },
   "cs-lin-015": {
@@ -417,41 +382,6 @@
     "Restart=always on something unknown",
     "A unit whose name imitates a system one (systemd-update.service, dbus-helper.service)",
     "Created by a service account or outside any login session you can explain"
-   ],
-   "quiz": [
-    {
-     "q": "Where are units shipped by Debian/Ubuntu/Mint packages normally installed?",
-     "options": [
-      "/etc/systemd/system",
-      "/lib/systemd/system",
-      "~/.config/systemd/user",
-      "/run/systemd"
-     ],
-     "answer": 1,
-     "why": "Packages install in /lib (/usr/lib)/systemd/system; /etc/systemd/system is for local units and overrides, so new files there deserve attention."
-    },
-    {
-     "q": "Why are systemd changes during a package run not alerted even when no package owns the file?",
-     "options": [
-      "systemd cannot be attacked",
-      "Packages enable services by creating .wants links that no package owns",
-      "FIM does not watch systemd",
-      "It would need root"
-     ],
-     "answer": 1,
-     "why": "deb-systemd-helper creates the enable links at install time; they are owned by no package, so requiring ownership would alert on every installation."
-    },
-    {
-     "q": "Which directive makes a killed service come back by itself?",
-     "options": [
-      "WantedBy=",
-      "ExecStart=",
-      "Restart=",
-      "After="
-     ],
-     "answer": 2,
-     "why": "Restart=always/on-failure tells systemd to restart it; WantedBy decides when it is started at boot."
-    }
    ]
   },
   "cs-lin-013": {
@@ -515,30 +445,6 @@
     "A change written by a service process or outside any login session",
     "A key with command= or from= options you did not set",
     "Logins with an unknown fingerprint"
-   ],
-   "quiz": [
-    {
-     "q": "An attacker adds a key to authorized_keys and you change the account's password. Can they still log in?",
-     "options": [
-      "No, the password changed",
-      "Yes, key login does not use the password",
-      "Only after a reboot",
-      "Only as root"
-     ],
-     "answer": 1,
-     "why": "Public-key authentication is independent of the password: remove the key, not only the password."
-    },
-    {
-     "q": "How do you tie a successful login to a line of authorized_keys?",
-     "options": [
-      "By the key comment",
-      "By the SHA256 fingerprint in 'Accepted publickey' and ssh-keygen -lf",
-      "By the file size",
-      "By the port number"
-     ],
-     "answer": 1,
-     "why": "The fingerprint is computed from the key itself; the comment is free text anyone can set."
-    }
    ]
   },
   "cs-lin-016": {
@@ -590,30 +496,6 @@
     "Almost any appearance of the file on a desktop or server",
     "A library outside package ownership",
     "Names imitating system libraries"
-   ],
-   "quiz": [
-    {
-     "q": "Why can a preload rootkit hide from ps and ls?",
-     "options": [
-      "It deletes them",
-      "It is loaded into them and changes what their library calls return",
-      "It edits the kernel",
-      "It changes the PATH"
-     ],
-     "answer": 1,
-     "why": "The library is injected into every dynamically linked program and can filter the results of calls such as readdir."
-    },
-    {
-     "q": "What is the right recovery after a confirmed preload rootkit?",
-     "options": [
-      "Delete the file and carry on",
-      "Reboot only",
-      "Collect evidence, then rebuild or check offline: the running system cannot be trusted",
-      "Change the root password"
-     ],
-     "answer": 2,
-     "why": "Anything you run on a hooked system may lie; check from trusted media and, ideally, reinstall."
-    }
    ]
   },
   "cs-lin-034": {
@@ -667,30 +549,6 @@
     "Invoke commands that download, decode or start network connections",
     "A hook calling a script in /tmp, /opt or a hidden path",
     "Created by a program other than a package tool or an editor run by an administrator"
-   ],
-   "quiz": [
-    {
-     "q": "Why is an APT hook attractive to an intruder?",
-     "options": [
-      "It hides files",
-      "It runs as root at every package operation, re-creating a removed backdoor",
-      "It disables the firewall",
-      "It changes passwords"
-     ],
-     "answer": 1,
-     "why": "Updates happen regularly and as root: a hook turns each one into a re-infection."
-    },
-    {
-     "q": "Which command shows the hooks APT will actually use?",
-     "options": [
-      "cat /etc/apt/sources.list",
-      "apt-config dump | grep -i invoke",
-      "dpkg -l",
-      "apt list --upgradable"
-     ],
-     "answer": 1,
-     "why": "apt-config dump merges every configuration file in the order APT reads them."
-    }
    ]
   },
   "cs-lin-035": {
@@ -738,30 +596,6 @@
     "A source pointing to an unknown host or an IP address",
     "A key with no matching source, or trusted globally (trusted.gpg) instead of with signed-by",
     "Changes no one remembers making"
-   ],
-   "quiz": [
-    {
-     "q": "Why is 'signed-by=' better than putting a key in trusted.gpg.d?",
-     "options": [
-      "It is faster",
-      "It limits the key to that one source instead of trusting it for every repository",
-      "It encrypts the downloads",
-      "It is required by Mint"
-     ],
-     "answer": 1,
-     "why": "A globally trusted key can sign packages for any source; signed-by scopes the trust."
-    },
-    {
-     "q": "An attacker controls a source and its key. What can they do?",
-     "options": [
-      "Nothing without root",
-      "Serve a newer version of any package, installed as a normal update",
-      "Only read your files",
-      "Only slow APT down"
-     ],
-     "answer": 1,
-     "why": "APT installs the highest version it trusts: this is a supply-chain backdoor."
-    }
    ]
   },
   "cs-lin-018": {
@@ -822,30 +656,6 @@
     "Stopped from a session and never restarted",
     "Stopped right before other suspicious detections",
     "Masked (systemctl mask) so it cannot start"
-   ],
-   "quiz": [
-    {
-     "q": "auid=4294967295 in an audit record means:",
-     "options": [
-      "root did it",
-      "the action did not come from a login session",
-      "the record is corrupt",
-      "user 4294967295 exists"
-     ],
-     "answer": 1,
-     "why": "4294967295 is (unsigned) -1: no login uid was set, typical of services and boot jobs."
-    },
-    {
-     "q": "Why does stopping a logging service matter even if nothing else happens?",
-     "options": [
-      "It uses CPU",
-      "Everything after the stop is unrecorded by that source: a blind spot",
-      "It deletes old logs",
-      "It changes the clock"
-     ],
-     "answer": 1,
-     "why": "Defence impairment is about creating blind spots for what comes next."
-    }
    ]
   },
   "cs-lin-019": {
@@ -911,41 +721,6 @@
     "rm, truncate, shred or > on auth.log, syslog, audit logs or wtmp/btmp from a session",
     "Deletion right after other detections",
     "History of the same session also cleared (cs-lin-020)"
-   ],
-   "quiz": [
-    {
-     "q": "Why does the rule judge rm by the files it touched, not by the program name?",
-     "options": [
-      "rm is always malicious",
-      "An attacker uses the same rm, gzip and mv as the rotation jobs",
-      "rm cannot be audited",
-      "To save CPU"
-     ],
-     "answer": 1,
-     "why": "Excluding the program would also exclude the attacker; only the exact files of a known rotation are safe to exclude."
-    },
-    {
-     "q": "What does syscall=263 mean on x86-64?",
-     "options": [
-      "open",
-      "unlinkat (delete)",
-      "execve",
-      "rename"
-     ],
-     "answer": 1,
-     "why": "263 is unlinkat; ausearch -i translates it for you."
-    },
-    {
-     "q": "Logs were deleted. Where do the earlier detections survive?",
-     "options": [
-      "Nowhere",
-      "In /tmp",
-      "In the HMAC-chained vault and its remote mirror",
-      "In the shell history"
-     ],
-     "answer": 2,
-     "why": "The vault is separate, chained and can be mirrored, precisely for this case."
-    }
    ]
   },
   "cs-lin-021": {
@@ -1001,30 +776,6 @@
     "Rules removed and not re-added",
     "auditing disabled (audit_enabled=0)",
     "Followed by actions those rules would have recorded"
-   ],
-   "quiz": [
-    {
-     "q": "Which auditctl setting prevents rules from being changed until the next reboot?",
-     "options": [
-      "-e 0",
-      "-e 1",
-      "-e 2",
-      "-D"
-     ],
-     "answer": 2,
-     "why": "-e 2 locks the configuration; an attacker then has to reboot, which is itself visible."
-    },
-    {
-     "q": "Why are CONFIG_CHANGE records with auid=4294967295 excluded?",
-     "options": [
-      "They are fake",
-      "They come from the boot loading the rules, not from a session",
-      "They cannot be parsed",
-      "They are always benign attacks"
-     ],
-     "answer": 1,
-     "why": "At boot the rules are loaded by a service, with no login uid."
-    }
    ]
   },
   "cs-lin-020": {
@@ -1076,30 +827,6 @@
     "Cleared in the same session as other detections",
     "Linked to /dev/null",
     "History of root or a service account emptied"
-   ],
-   "quiz": [
-    {
-     "q": "Why is shell history weak evidence?",
-     "options": [
-      "It is encrypted",
-      "It is written late, per shell, and easy to edit",
-      "It is only kept for root",
-      "It is stored in the kernel"
-     ],
-     "answer": 1,
-     "why": "Treat it as a hint; auditd records what was executed independently."
-    },
-    {
-     "q": "Bash trims the oldest lines at HISTFILESIZE. How does CyberShield avoid alerting on that?",
-     "options": [
-      "It ignores history",
-      "It fingerprints lines and reports only shrinking that is not removal of the oldest ones",
-      "It waits a day",
-      "It needs root"
-     ],
-     "answer": 1,
-     "why": "Per-line fingerprints distinguish 'oldest lines dropped' from 'emptied or edited'."
-    }
    ]
   },
   "cs-lin-031": {
@@ -1143,19 +870,6 @@
    "malicious": [
     "Flags removed from logs or system binaries and not set back",
     "Followed by deletion of the same files (cs-lin-019)"
-   ],
-   "quiz": [
-    {
-     "q": "Can root delete a file with the immutable flag?",
-     "options": [
-      "Yes, root can do anything",
-      "No, not until the flag is removed",
-      "Only after a reboot",
-      "Only with rm -f"
-     ],
-     "answer": 1,
-     "why": "The flag blocks root too; that is why removing it is the telling step."
-    }
    ]
   },
   "cs-lin-032": {
@@ -1199,19 +913,6 @@
    "malicious": [
     "Executables or scripts made immutable in /tmp, /var/tmp or /dev/shm",
     "A process that re-creates its file when deleted"
-   ],
-   "quiz": [
-    {
-     "q": "Why would malware make its own file immutable?",
-     "options": [
-      "To run faster",
-      "So that rm and cleanup tools fail, even as root",
-      "To hide it from ls",
-      "To encrypt it"
-     ],
-     "answer": 1,
-     "why": "Until someone runs chattr -i, deletion fails with 'Operation not permitted'."
-    }
    ]
   },
   "cs-lin-022": {
@@ -1251,19 +952,6 @@
    ],
    "malicious": [
     "NTP switched off by someone before other activity (to confuse timelines)"
-   ],
-   "quiz": [
-    {
-     "q": "Why does an unsynchronised clock matter for an investigation?",
-     "options": [
-      "It slows the system",
-      "Events no longer line up across sources, so the timeline cannot be trusted",
-      "It deletes logs",
-      "It disables sudo"
-     ],
-     "answer": 1,
-     "why": "Correlation across sources depends on a shared, correct time."
-    }
    ]
   },
   "cs-lin-023": {
@@ -1303,19 +991,6 @@
    ],
    "malicious": [
     "Clock set by hand from a session shortly before or after other detections"
-   ],
-   "quiz": [
-    {
-     "q": "With the RTC in local time, when do jumps of about one hour appear?",
-     "options": [
-      "Every boot",
-      "At daylight-saving changes and on dual-boot",
-      "Never",
-      "Only on servers"
-     ],
-     "answer": 1,
-     "why": "The RTC carries local time, so the OS shifts by the DST offset; keep it in UTC on Linux."
-    }
    ]
   },
   "cs-lin-003": {
@@ -1382,41 +1057,6 @@
     "Many attempts from one address or many addresses for one account",
     "Attempts on existing accounts",
     "A success from an address that was failing"
-   ],
-   "quiz": [
-    {
-     "q": "'Failed password for invalid user admin' means:",
-     "options": [
-      "admin's password is wrong",
-      "there is no account named admin on this machine",
-      "admin is locked",
-      "the key was rejected"
-     ],
-     "answer": 1,
-     "why": "'invalid user' is sshd's way of saying the account does not exist."
-    },
-    {
-     "q": "What turns a guessing campaign into an incident?",
-     "options": [
-      "More than 100 attempts",
-      "Attempts from abroad",
-      "A successful login from the guessing source",
-      "The use of port 22"
-     ],
-     "answer": 2,
-     "why": "Failures are attempts; a success means access was obtained."
-    },
-    {
-     "q": "Which setting makes password guessing useless against SSH?",
-     "options": [
-      "MaxAuthTries 3",
-      "PasswordAuthentication no (keys only)",
-      "Port 2222",
-      "LoginGraceTime 30"
-     ],
-     "answer": 1,
-     "why": "Moving the port or limiting tries only reduces noise; without password authentication there is nothing to guess."
-    }
    ]
   },
   "cs-lin-011": {
@@ -1480,30 +1120,6 @@
     "Failures for root through su from a user who should not need it",
     "Failures on a terminal no one should be using",
     "A series that ends in a success followed by unusual commands"
-   ],
-   "quiz": [
-    {
-     "q": "In pam_unix(su:auth), what is 'su'?",
-     "options": [
-      "The user",
-      "The PAM service (program) that asked for the password",
-      "The terminal",
-      "The result"
-     ],
-     "answer": 1,
-     "why": "The name in brackets before ':auth' is the service that called PAM."
-    },
-    {
-     "q": "For su, which field names the account whose password was being guessed?",
-     "options": [
-      "ruser",
-      "logname",
-      "user",
-      "uid"
-     ],
-     "answer": 2,
-     "why": "user= is the target account; ruser= is who was asking."
-    }
    ]
   },
   "cs-lin-012": {
@@ -1557,19 +1173,6 @@
    "malicious": [
     "Repeated attempts on root or another user's account",
     "From a session that should not need root (a service account, a web shell)"
-   ],
-   "quiz": [
-    {
-     "q": "Why is cs-lin-012 a separate rule from cs-lin-011?",
-     "options": [
-      "It reads another log",
-      "It fires only when failures repeat for one account in a time window",
-      "It is for SSH",
-      "It is more severe by default"
-     ],
-     "answer": 1,
-     "why": "It correlates many events into one alert, which is what turns noise into a signal."
-    }
    ]
   },
   "cs-lin-005": {
@@ -1625,30 +1228,6 @@
     "Created outside your control, especially with a login shell and a password",
     "Names that imitate system accounts (sysadmin, support, backup1)",
     "Added to sudo or adm"
-   ],
-   "quiz": [
-    {
-     "q": "Which value shows an account cannot log in interactively?",
-     "options": [
-      "UID=1001",
-      "shell=/usr/sbin/nologin",
-      "home=/home/x",
-      "GID=1001"
-     ],
-     "answer": 1,
-     "why": "nologin refuses interactive logins; system accounts normally have it."
-    },
-    {
-     "q": "passwd -S shows 'L'. What does it mean?",
-     "options": [
-      "Logged in",
-      "The password is locked",
-      "Linked to LDAP",
-      "Last login today"
-     ],
-     "answer": 1,
-     "why": "L means locked: no password login until one is set or unlocked."
-    }
    ]
   },
   "cs-lin-006": {
@@ -1697,19 +1276,6 @@
    ],
    "malicious": [
     "Any second account with UID 0"
-   ],
-   "quiz": [
-    {
-     "q": "An account 'toor' has UID 0. What can it do?",
-     "options": [
-      "Only read files",
-      "Everything root can do",
-      "Nothing until added to sudo",
-      "Only log in locally"
-     ],
-     "answer": 1,
-     "why": "Privileges follow the UID, not the name."
-    }
    ]
   },
   "cs-lin-008": {
@@ -1759,19 +1325,6 @@
    "malicious": [
     "www-data or nobody with a shell, especially after web server activity",
     "A password set on a service account"
-   ],
-   "quiz": [
-    {
-     "q": "Why is www-data with /bin/bash dangerous?",
-     "options": [
-      "It slows the web server",
-      "A web shell running as www-data can now log in or be used interactively as a normal account",
-      "It deletes logs",
-      "It changes the UID"
-     ],
-     "answer": 1,
-     "why": "Service accounts are meant to be unusable for logins."
-    }
    ]
   },
   "cs-lin-017": {
@@ -1826,19 +1379,6 @@
    "malicious": [
     "sed, echo, python or an editor writing /etc/passwd or /etc/shadow",
     "Changes that add a UID 0 or a known password hash"
-   ],
-   "quiz": [
-    {
-     "q": "Why is editing /etc/passwd with sed suspicious when useradd exists?",
-     "options": [
-      "sed is slow",
-      "It bypasses the tools' checks and their log lines, changing accounts silently",
-      "sed cannot write files",
-      "It needs a reboot"
-     ],
-     "answer": 1,
-     "why": "The account tools validate and log; a direct edit leaves only the audit record."
-    }
    ]
   },
   "cs-lin-001": {
@@ -1897,30 +1437,6 @@
     "Commands from /tmp or /dev/shm, inline shells, downloads piped to a shell",
     "sudo by a service account",
     "PWD in a web root or a hidden folder"
-   ],
-   "quiz": [
-    {
-     "q": "Which sudo field shows the folder the command was run from?",
-     "options": [
-      "TTY",
-      "PWD",
-      "USER",
-      "COMMAND"
-     ],
-     "answer": 1,
-     "why": "PWD is the working directory; a hidden or temporary folder is a clue."
-    },
-    {
-     "q": "Why is cs-lin-001 recorded but not queued by default?",
-     "options": [
-      "It is never useful",
-      "sudo is normal administration; its value is as a searchable record when investigating",
-      "It cannot be detected",
-      "It is a duplicate"
-     ],
-     "answer": 1,
-     "why": "Queuing every sudo would bury real alerts; the vault keeps every one."
-    }
    ]
   },
   "cs-lin-002": {
@@ -1975,19 +1491,6 @@
     "su to root on a system where root should be locked",
     "su from a service account",
     "Switching to another person's account"
-   ],
-   "quiz": [
-    {
-     "q": "On a default Ubuntu or Mint, why does 'su -' to root usually fail?",
-     "options": [
-      "su is not installed",
-      "root has no password (locked)",
-      "It needs SSH",
-      "Only works on servers"
-     ],
-     "answer": 1,
-     "why": "Ubuntu-based systems lock root and use sudo instead."
-    }
    ]
   },
   "cs-lin-007": {
@@ -2034,30 +1537,6 @@
     "NOPASSWD: ALL for a user or a service account",
     "Rules written with tee, echo or sed instead of visudo",
     "Files with misleading names in sudoers.d"
-   ],
-   "quiz": [
-    {
-     "q": "What does 'web ALL=(ALL) NOPASSWD: ALL' grant?",
-     "options": [
-      "Nothing without a password",
-      "Full root to web with no password",
-      "Read-only access",
-      "Only web server commands"
-     ],
-     "answer": 1,
-     "why": "ALL commands, as ALL users, NOPASSWD: complete root."
-    },
-    {
-     "q": "Why edit sudoers with visudo?",
-     "options": [
-      "It is faster",
-      "It checks the syntax before saving, so a mistake cannot lock you out of sudo",
-      "It encrypts the file",
-      "It is required by law"
-     ],
-     "answer": 1,
-     "why": "A syntax error in sudoers breaks sudo for everyone."
-    }
    ]
   },
   "cs-lin-029": {
@@ -2116,19 +1595,6 @@
    "malicious": [
     "A network-facing program trying to read credentials or run a shell",
     "A new denial right after suspicious network activity"
-   ],
-   "quiz": [
-    {
-     "q": "What does a DENIED record prove?",
-     "options": [
-      "The system is compromised",
-      "A confined program tried something its profile does not allow, and was blocked",
-      "AppArmor is off",
-      "The file was deleted"
-     ],
-     "answer": 1,
-     "why": "It is an attempted action that was stopped; the context says whether it is benign."
-    }
    ]
   },
   "cs-lin-030": {
@@ -2182,19 +1648,6 @@
    "malicious": [
     "execve, ptrace or socket calls from a document viewer or browser renderer",
     "Kills right after opening a downloaded file"
-   ],
-   "quiz": [
-    {
-     "q": "A PDF viewer is killed by seccomp for syscall 59 (execve). Most likely?",
-     "options": [
-      "Low memory",
-      "The document tried to make the viewer start another program, which its sandbox forbids",
-      "A font is missing",
-      "The disk is full"
-     ],
-     "answer": 1,
-     "why": "Viewers never need to start programs while rendering; an exploit does."
-    }
    ]
   },
   "cs-lin-024": {
@@ -2254,30 +1707,6 @@
     "Any other program reading it",
     "Reads together with searches for keys, tokens or .env files",
     "Reads by a process whose parent is a downloaded file or an AI agent"
-   ],
-   "quiz": [
-    {
-     "q": "Why does a decoy credential give so few false positives?",
-     "options": [
-      "It is encrypted",
-      "No legitimate program uses it, so any read is suspicious",
-      "auditd ignores normal programs",
-      "It is hidden"
-     ],
-     "answer": 1,
-     "why": "By design nothing needs it; that is what makes the signal strong."
-    },
-    {
-     "q": "The decoy was read by python3. What do you look at next?",
-     "options": [
-      "The decoy's content",
-      "python3's parent process and the script it ran",
-      "The firewall",
-      "The kernel version"
-     ],
-     "answer": 1,
-     "why": "python3 is only the interpreter; the script and whoever started it are the actor."
-    }
    ]
   },
   "cs-lin-025": {
@@ -2332,30 +1761,6 @@
    "malicious": [
     "A burst in a remote session you do not recognise",
     "Followed by downloads, credential searches or new persistence"
-   ],
-   "quiz": [
-    {
-     "q": "What distinguishes automated discovery from an administrator?",
-     "options": [
-      "The commands used",
-      "The pace: many distinct discovery commands within seconds",
-      "Running as root",
-      "Using SSH"
-     ],
-     "answer": 1,
-     "why": "The same commands are used by both; the speed and the burst are the tell."
-    },
-    {
-     "q": "Why does the rule group by session (ses)?",
-     "options": [
-      "To save memory",
-      "So that one actor's burst is counted together and unrelated users are not mixed",
-      "auditd requires it",
-      "To find the IP"
-     ],
-     "answer": 1,
-     "why": "The session ties the commands to one login."
-    }
    ]
   },
   "cs-lin-004": {
@@ -2414,30 +1819,6 @@
    "malicious": [
     "The targeted software is installed and the alert is followed by unusual outbound connections or new processes",
     "Alerts from this machine towards others (it may be compromised)"
-   ],
-   "quiz": [
-    {
-     "q": "A Priority 1 exploit alert targets port 8080, and nothing listens on 8080. What does that mean?",
-     "options": [
-      "The machine is compromised",
-      "The attempt could not have succeeded on this host",
-      "Suricata is broken",
-      "The port is hidden"
-     ],
-     "answer": 1,
-     "why": "An IDS alert is an attempt; impact depends on the target."
-    },
-    {
-     "q": "In [1:2024897:3], what is 2024897?",
-     "options": [
-      "The packet number",
-      "The signature id (sid)",
-      "The source port",
-      "The priority"
-     ],
-     "answer": 1,
-     "why": "gid:sid:rev; the sid identifies the signature to look up."
-    }
    ]
   },
   "cs-lin-009": {
@@ -2482,19 +1863,6 @@
     "Scans from inside your network",
     "This machine scanning others",
     "Recon followed by Priority 1 alerts or logins"
-   ],
-   "quiz": [
-    {
-     "q": "When does a Priority 2 scan alert matter most?",
-     "options": [
-      "Always",
-      "When the same source then attempts exploits or logins, or when this machine is the scanner",
-      "Never",
-      "Only at night"
-     ],
-     "answer": 1,
-     "why": "Context turns background into a lead."
-    }
    ]
   },
   "cs-lin-010": {
@@ -2537,19 +1905,6 @@
    ],
    "malicious": [
     "Rarely on their own; evasion techniques can cause some anomalies, but then higher-priority alerts usually appear too"
-   ],
-   "quiz": [
-    {
-     "q": "'SURICATA STREAM excessive retransmissions' most often means:",
-     "options": [
-      "An attack",
-      "A lossy or congested network path",
-      "Malware",
-      "A port scan"
-     ],
-     "answer": 1,
-     "why": "It is an engine event about TCP behaviour, typically packet loss."
-    }
    ]
   },
   "cs-lin-027": {
@@ -2613,19 +1968,6 @@
     "Programs in /tmp, /dev/shm, Downloads or hidden folders",
     "Scripts started by a document viewer, a cron job or a web server",
     "AI calls together with credential reads (cs-lin-024)"
-   ],
-   "quiz": [
-    {
-     "q": "Which detail most strongly suggests malware here?",
-     "options": [
-      "The use of HTTPS",
-      "The program runs from a hidden folder in /tmp",
-      "UID 1000",
-      "Port 443"
-     ],
-     "answer": 1,
-     "why": "Legitimate software is installed, not dropped into temporary hidden folders."
-    }
    ]
   },
   "cs-lin-028": {
@@ -2669,19 +2011,6 @@
    "malicious": [
     "Unknown programs retrying to many hosts",
     "Programs in hidden or temporary folders"
-   ],
-   "quiz": [
-    {
-     "q": "Why are repeated denies more suspicious than one?",
-     "options": [
-      "They use more bandwidth",
-      "Normal programs give up; command-and-control implants keep retrying",
-      "OpenSnitch is misconfigured",
-      "They mean the firewall failed"
-     ],
-     "answer": 1,
-     "why": "Persistence in reaching out is characteristic of C2 beacons."
-    }
    ]
   },
   "cs-lin-026": {
@@ -2736,19 +2065,6 @@
     "Agents started by scripts, cron, a document or a web server",
     "Prompts asking for secrets, credentials or to disable security",
     "Agents run from /tmp or hidden folders"
-   ],
-   "quiz": [
-    {
-     "q": "What does --dangerously-skip-permissions change?",
-     "options": [
-      "It speeds up the model",
-      "The agent runs commands and edits files without asking",
-      "It disables networking",
-      "It hides the agent"
-     ],
-     "answer": 1,
-     "why": "Confirmations are the human check; without them the agent acts alone with your rights."
-    }
    ]
   },
   "cs-lin-033": {
@@ -2806,19 +2122,6 @@
    "malicious": [
     "Downloaded programs with a key you did not create",
     "Scripts that pass model output to a shell (subprocess, os.system, eval)"
-   ],
-   "quiz": [
-    {
-     "q": "Why is an API key embedded in a downloaded program a red flag?",
-     "options": [
-      "Keys are large",
-      "Legitimate software asks for your key; carrying someone's key is how LLM-enabled malware gets model access",
-      "Keys slow the program",
-      "It is illegal to download keys"
-     ],
-     "answer": 1,
-     "why": "Embedded keys are a hallmark of LameHug-style malware."
-    }
    ]
   }
  }

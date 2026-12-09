@@ -1,5 +1,5 @@
 {
- "_comment": "Case studies (teaching, synthetic events): each case's logs are replayed through the engine; 'expect' lists the rules that must fire, in order (checked by tests and by content-pack validation).",
+ "_comment": "Case studies (teaching, synthetic events): each case's logs are replayed through the engine; 'expect' lists the rules that must fire, in order; 'analysis' explains the investigation step by step, each step citing the log lines (1-based) it is based on. Checked by tests and by content-pack validation.",
  "cases": [
   {
    "id": "night-ssh",
@@ -149,63 +149,6 @@
     "cs-lin-014",
     "cs-lin-019"
    ],
-   "questions": [
-    {
-     "q": "Which account was compromised, and how?",
-     "options": [
-      "root, by an exploit",
-      "deploy, by password guessing that succeeded",
-      "mint, by a stolen SSH key",
-      "None: the attempts all failed"
-     ],
-     "answer": 1,
-     "why": "Six failures for deploy from 203.0.113.77, then 'Accepted password for deploy' from the same address at 03:12:41."
-    },
-    {
-     "q": "What do the six commands in session 12 within seconds tell you?",
-     "options": [
-      "An administrator at work",
-      "Automated discovery right after login (a script or tool)",
-      "A backup job",
-      "Package updates"
-     ],
-     "answer": 1,
-     "why": "whoami, id, uname, hostname, ip and ss in 6 seconds, all children of the same bash: cs-lin-025."
-    },
-    {
-     "q": "How did the intruder make sure to come back?",
-     "options": [
-      "A new user account",
-      "A cron job, /etc/cron.d/sysupdate, written as root through sudo",
-      "An SSH key",
-      "A systemd service"
-     ],
-     "answer": 1,
-     "why": "sudo tee /etc/cron.d/sysupdate at 03:13:31, and FIM saw the file at 03:13:52."
-    },
-    {
-     "q": "auth.log.1 was deleted at the end. Where does the evidence of the break-in still exist?",
-     "options": [
-      "Nowhere",
-      "In the CyberShield vault (detections made before the wipe) and its remote mirror, plus auditd's record of the deletion",
-      "Only in bash history",
-      "In /tmp"
-     ],
-     "answer": 1,
-     "why": "The detections were sealed in the HMAC-chained vault as they happened; the wipe itself was recorded by auditd (cs-lin-019)."
-    },
-    {
-     "q": "What do you do first?",
-     "options": [
-      "Delete the cron file",
-      "Preserve the evidence (export the reports), then block 203.0.113.77, lock deploy and remove the cron job",
-      "Reboot",
-      "Change the root password"
-     ],
-     "answer": 1,
-     "why": "Evidence first (RFC 3227), then contain: block the source, lock the account, disable the persistence; then rotate deploy's credentials and switch SSH to keys only."
-    }
-   ],
    "solution": {
     "timeline": [
      "03:12:10-03:12:25  six failed passwords for deploy from 203.0.113.77 (cs-lin-003 at the fifth)",
@@ -236,7 +179,60 @@
      "A CI account does not need full sudo",
      "Log wiping did not hide the incident because detections were sealed elsewhere as they happened"
     ]
-   }
+   },
+   "analysis": [
+    {
+     "title": "How did the intruder get in?",
+     "evidence": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      7
+     ],
+     "explanation": "Lines show password guesses for the existing account deploy from 203.0.113.77, every 3 seconds (cs-lin-003 fires at the fifth). Then 'Accepted password for deploy from 203.0.113.77' at 03:12:41: the same address that was guessing logged in. Initial access by password guessing (T1110.001) on a valid account (T1078)."
+    },
+    {
+     "title": "What did they do first?",
+     "evidence": [
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+     ],
+     "explanation": "Six programs started in login session 12 (ses=12) within 6 seconds, all children of the same bash (ppid=9100): whoami, id, uname, hostname, ip, ss. auid=1001 is deploy. That pace is a script, not a person (cs-lin-025, T1082/T1033/T1016)."
+    },
+    {
+     "title": "How did they become root and stay?",
+     "evidence": [
+      23,
+      24
+     ],
+     "explanation": "deploy ran 'sudo tee /etc/cron.d/sysupdate' from /tmp (PWD=/tmp): deploy had sudo rights. 21 seconds later FIM records the new cron file, owned by root, context=interactive (no package was installing): persistence (cs-lin-014, T1053.003)."
+    },
+    {
+     "title": "How did they cover their tracks, and what survived?",
+     "evidence": [
+      27,
+      30
+     ],
+     "explanation": "auditd recorded rm deleting /var/log/auth.log.1 (syscall=263 unlinkat, nametype=DELETE) by auid=1001 in session 12, through sudo (process tree: bash > sudo rm > rm). The deletion did not erase the earlier detections: they were sealed in the HMAC-chained vault (and its mirror) when they happened (cs-lin-019)."
+    },
+    {
+     "title": "What do you do, in order?",
+     "evidence": [],
+     "explanation": "1) Preserve: export the incident and volatile-state reports. 2) Contain: block 203.0.113.77, lock deploy and end its session. 3) Eradicate: quarantine /etc/cron.d/sysupdate (keeps it, hashed, for analysis). 4) Recover: rotate deploy's credentials, set PasswordAuthentication no, reduce deploy's sudo rights. 5) Verify the vault against what is left in /var/log."
+    }
+   ]
   },
   {
    "id": "helpful-download",
@@ -293,63 +289,6 @@
     "cs-lin-027",
     "cs-lin-015"
    ],
-   "questions": [
-    {
-     "q": "Which detection should have stopped mint before running the file?",
-     "options": [
-      "cs-lin-024",
-      "cs-lin-033: the download carried a Hugging Face API key",
-      "cs-lin-015",
-      "None"
-     ],
-     "answer": 1,
-     "why": "AI_INDICATORS verdict=key at 11:20:00, 45 seconds before the script ran."
-    },
-    {
-     "q": "What did the script do first after starting?",
-     "options": [
-      "Opened a web page",
-      "Read the decoy credentials (~/.aws/credentials)",
-      "Deleted logs",
-      "Created an account"
-     ],
-     "answer": 1,
-     "why": "cs-lin-024 at 11:20:47 by python3 pid 7200, the process of ImageGenPro.py (see its process tree)."
-    },
-    {
-     "q": "Why does the call to router.huggingface.co matter?",
-     "options": [
-      "It is a normal update check",
-      "It is how LameHug-style malware gets commands from a model, and a likely exfiltration channel",
-      "It downloads images",
-      "It is OpenSnitch's own traffic"
-     ],
-     "answer": 1,
-     "why": "Same PID 7200, right after reading credentials: the model is used as a command channel and the HTTPS call can carry data out."
-    },
-    {
-     "q": "How would the malware run again after a reboot?",
-     "options": [
-      "It would not",
-      "A user systemd unit, ~/.config/systemd/user/imagegen-update.service",
-      "A cron job in /etc/cron.d",
-      "An SSH key"
-     ],
-     "answer": 1,
-     "why": "User units need no root and start at the user's next login (cs-lin-015, watched since v4.25)."
-    },
-    {
-     "q": "Which credentials must be considered exposed?",
-     "options": [
-      "None, it read a decoy",
-      "Any real credential the script could read as mint: rotate them at their providers",
-      "Only the root password",
-      "Only the Hugging Face key in the file"
-     ],
-     "answer": 1,
-     "why": "The decoy proves it searched for secrets; anything readable by mint may have been taken."
-    }
-   ],
    "solution": {
     "timeline": [
      "11:20:00  FIM: ImageGenPro.py in Downloads embeds a Hugging Face key (cs-lin-033)",
@@ -376,7 +315,44 @@
      "Decoys turn credential theft into an early, high-confidence alert",
      "User-level persistence needs no root: watch the user's own unit and autostart folders"
     ]
-   }
+   },
+   "analysis": [
+    {
+     "title": "Was there a warning before the file ran?",
+     "evidence": [
+      1
+     ],
+     "explanation": "FIM scanned the download at 11:20:00: verdict=key, indicators=key:huggingface,endpoint:huggingface, exec=yes. A downloaded program carrying someone's API key is the signature of LameHug-style malware (cs-lin-033). It ran 45 seconds later."
+    },
+    {
+     "title": "What did it do once started?",
+     "evidence": [
+      4,
+      5,
+      6
+     ],
+     "explanation": "auditd recorded python3 starting ImageGenPro.py as pid 7200 from bash (pid 7100). Two seconds later the same pid 7200 opened the decoy ~/.aws/credentials read-only (cs-lin-024): it was searching for secrets."
+    },
+    {
+     "title": "Where did it send what it found?",
+     "evidence": [
+      7
+     ],
+     "explanation": "OpenSnitch logged PID 7200 (CMDLINE python3 /home/mint/Downloads/ImageGenPro.py) connecting to router.huggingface.co:443 right after reading the credentials (cs-lin-027): the AI API is both its command channel and a plausible exfiltration path."
+    },
+    {
+     "title": "How would it come back?",
+     "evidence": [
+      8
+     ],
+     "explanation": "FIM recorded a new user unit ~/.config/systemd/user/imagegen-update.service owned by mint (cs-lin-015): it would start at mint's next login, without root (T1543.002)."
+    },
+    {
+     "title": "What do you do, in order?",
+     "evidence": [],
+     "explanation": "1) Preserve the reports. 2) Stop pid 7200 and deny python3 for that script in OpenSnitch. 3) systemctl --user disable --now imagegen-update.service; quarantine the unit and ImageGenPro.py. 4) Rotate every credential readable by mint and revoke the embedded key at Hugging Face. 5) Review session 3's commands (ausearch -k cs_exec, ses=3)."
+    }
+   ]
   }
  ]
 }

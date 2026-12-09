@@ -16,7 +16,9 @@ def test_case_replays_to_its_expected_detections(case):
     got = cs.replay(case["logs"])
     assert [d["id"] for d in got] == case["expect"]
     assert all(d["time"] for d in got)                                        # event times, not replay time
-    assert len(case["questions"]) >= 3 and all(0 <= q["answer"] < len(q["options"]) for q in case["questions"])
+    assert "questions" not in case and len(case["analysis"]) >= 3
+    for step in case["analysis"]:
+        assert step["explanation"] and all(1 <= k <= len(case["logs"]) for k in step["evidence"])
     assert case["solution"]["timeline"] and case["solution"]["response"]
 
 
@@ -49,18 +51,19 @@ def test_line_epoch_formats():
     assert cs.line_epoch("Dec  9 11:20:00 oem x") is None
 
 
-def test_case_quiz_progress_and_solution(tmp_path):
+def test_case_explains_each_step_from_its_evidence(tmp_path):
     case = CASES[0]
-    answers = iter(["ABCD"[q["answer"]] for q in case["questions"]])
     out = []
     prog = str(tmp_path / "p.json")
-    assert cs.replay_case(case["id"], ask=lambda p: next(answers), out=out.append, progress_file=prog) == 0
+    assert cs.replay_case(case["id"], out=out.append, progress_file=prog) == 0
     text = "\n".join(out)
-    assert "nothing is written to the vault" in text and "process tree:" in text and "Score 5/5" in text
-    assert cs.load_progress(prog)["lessons"]["case:" + case["id"]]["quiz"] == 100.0
-    assert "203.0.113.77" in cs.solution_text(case["id"]) and "ATT&CK" in cs.solution_text(case["id"])
+    assert "nothing is written to the vault" in text and "process tree:" in text and "ANALYSIS, STEP BY STEP" in text
+    assert "[line 7, auth.log] " + case["logs"][6]["line"] in text                 # the real recorded line, whole
+    assert "(proctitle decoded: ss -tlnp)" in text and "SUMMARY" in text and "203.0.113.77" in text
+    assert "Your answer" not in text and "Score" not in text
+    assert cs.load_progress(prog)["lessons"]["case:" + case["id"]]["read"]
     assert cs.replay_case("nope", out=out.append) == 2 and "No case" in cs.solution_text("nope")
-    assert case["id"] in cs.cases_text(prog=cs.load_progress(prog)) and "[100%]" in cs.cases_text(prog=cs.load_progress(prog))
+    assert "[studied]" in cs.cases_text(prog=cs.load_progress(prog))
 
 
 def test_content_validation_replays_the_cases(tmp_path):
@@ -79,6 +82,10 @@ def test_content_validation_replays_the_cases(tmp_path):
     data["cases"][0]["expect"] = ["cs-lin-003"]
     json.dump(data, open(d / "cases.json", "w"))
     assert any("case night-ssh: replay gives" in p for p in cs.validate_content(str(d)))
+    data["cases"][0]["expect"] = cs.load_cases()["cases"][0]["expect"]
+    data["cases"][0]["analysis"][0]["evidence"] = [999]
+    json.dump(data, open(d / "cases.json", "w"))
+    assert any("cites a line that does not exist" in p for p in cs.validate_content(str(d)))
 
 
 def test_user_systemd_units_are_watched():

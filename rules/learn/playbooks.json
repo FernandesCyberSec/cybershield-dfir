@@ -38,8 +38,8 @@
     {
      "phase": "Contain",
      "title": "Disable it, keeping a copy",
-     "cmd": "sudo mv {path} /root/ && sudo ls -l /root/$(basename {path})",
-     "why": "Out of /etc/cron.d the job no longer runs; the copy stays for analysis (quarantine comes in a later version).",
+     "cmd": "sudo cybershield --quarantine {path} --reason 'unknown cron job, incident {rule}'",
+     "why": "Out of /etc/cron.d the job no longer runs; the quarantine keeps it compressed, hashed and recorded in the vault (undo: --restore).",
      "changes_system": true
     },
     {
@@ -95,8 +95,8 @@
     {
      "phase": "Eradicate",
      "title": "Move the unit out, keeping a copy",
-     "cmd": "sudo mv {path} /root/ && sudo systemctl daemon-reload",
-     "why": "systemd forgets it after the reload.",
+     "cmd": "sudo cybershield --quarantine {path} --reason 'unknown systemd unit, incident {rule}' && sudo systemctl daemon-reload",
+     "why": "systemd forgets it after the reload; the quarantine keeps it for analysis.",
      "changes_system": true
     },
     {
@@ -174,8 +174,8 @@
     {
      "phase": "Contain",
      "title": "Disable the preload",
-     "cmd": "sudo mv /etc/ld.so.preload /root/ld.so.preload.$(date +%s)",
-     "why": "New programs stop loading the library; running ones keep it until restarted.",
+     "cmd": "sudo cybershield --quarantine /etc/ld.so.preload --reason 'unexpected preload, incident {rule}'",
+     "why": "New programs stop loading the library; running ones keep it until restarted. Quarantine each listed library too.",
      "changes_system": true
     },
     {
@@ -218,7 +218,7 @@
     {
      "phase": "Contain",
      "title": "Remove it, keeping a copy",
-     "cmd": "sudo mv {path} /root/ && sudo apt update",
+     "cmd": "sudo cybershield --quarantine {path} --reason 'unknown APT source, key or hook, incident {rule}' && sudo apt update",
      "why": "apt stops using it; the update shows nothing else is broken.",
      "changes_system": true
     },
@@ -511,6 +511,13 @@
      "cmd": "sudo cat {path} | head -50; sha256sum {path}",
      "why": "Look for embedded API keys and endpoints; check the hash on a reputation service.",
      "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Quarantine the downloaded file",
+     "cmd": "sudo cybershield --quarantine {path} --reason 'AI indicators in a download, incident {rule}'",
+     "why": "Removes it from Downloads so nobody runs it, keeping a hashed copy (type, AI indicators and YARA matches recorded).",
+     "changes_system": true
     },
     {
      "phase": "Contain",

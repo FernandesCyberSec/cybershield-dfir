@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.26.0] - 2026-12-09 (content 2026.12.09.5)
+### Added
+- **File quarantine**: `sudo cybershield --quarantine PATH --reason TEXT`, `--quarantine-list`, `--restore QID --reason TEXT [--to PATH]`. Compressed, read-only, root-only store with SHA-256/MD5, owner, permissions, times, file type, AI indicators, optional YARA matches and the processes still running from the file; copy verified before removal; vault records; operating-system files, links and CyberShield's own files refused; restore checks the hash, never overwrites and restores owner, mode and mtime. `--doctor` checks the store stays root-only. The persistence, APT and AI playbooks contain with it; glossary term "Quarantine".
+- **Lessons applied to the real evidence**: `cybershield --lesson ALERT` and the console's Learn tab quote the alert's whole log line (now kept with each detection), show the recorded value of each field the lesson explains and adapt the investigation commands to the alert's path, address or account.
+- Case studies explain the investigation **step by step, each step quoting the recorded lines** it relies on (audit command lines decoded); validation checks every cited line exists.
+
+### Removed
+- Quizzes (`--quiz`, the questions of the case studies) and `--solution` (the summary is now part of `--replay`): the Academy teaches by explanation from the evidence.
+
 ## [4.25.0] - 2026-12-09 (content 2026.12.09.4)
 ### Added
 - **Replay and case studies**: `cybershield --replay CASE` runs a case's recorded log lines through the daemon's own pipeline (rules, audit event assembly, correlation on event time, process lineage) without writing anything, shows the detections and quizzes the analyst; `--solution CASE`; `--case-studies`. Two cases in `rules/learn/cases.json` (content): "night-ssh" and "helpful-download". Cases are part of signed content packs; validation replays them and refuses a pack whose cases no longer produce their expected detections. Also in Learn > Academy.
