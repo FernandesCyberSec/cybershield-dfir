@@ -1616,6 +1616,42 @@
     ]
   },
   {
+    "id": "cs-lin-038",
+    "title": "System or Log Disk Nearly Full",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/health.log",
+    "keyword_groups": [
+      [
+        "cybershield-health: "
+      ],
+      [
+        "DISK_LOW",
+        "DISK_CRITICAL"
+      ]
+    ],
+    "cvss": 7.1,
+    "severity": "HIGH",
+    "sla": "4 h (High)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:H",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "CWE-400 (Uncontrolled Resource Consumption)",
+    "sensor": "CyberShield health monitor (statvfs of / and /var/log every 5 min)",
+    "compliance": "ISO/IEC 27001:2022 A.8.6, A.8.15 | NIST CSF 2.0 PR.IR-04, PR.PS-04",
+    "refs": [
+      "ISO27001-A.8.6",
+      "ISO27001-A.8.15",
+      "CSF-PR.IR-04",
+      "CSF-PR.PS-04"
+    ],
+    "note": "The line says which filesystem and how much is free; DISK_OK is written when it falls back under 85%.",
+    "falsepositives": [
+      "Large downloads, virtual machine disks or backups written to the system disk",
+      "Snapshots kept on the system disk (Timeshift)"
+    ],
+    "sigma_id": "3c7a9e52-6b1d-4f08-8e2a-9d4c1b7f0a26"
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

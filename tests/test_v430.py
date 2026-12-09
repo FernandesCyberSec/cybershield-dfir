@@ -150,7 +150,7 @@ def test_declared_answers_posture_and_priorities(tmp_path):
     assert by["CTL-MFA"][0] == "PASS" and by["CTL-OFFLINE"][0] == "FAIL" and by["CTL-RESTORE"][0] == "PARTIAL"
     assert by["CTL-IRCONTACTS"] == ("UNKNOWN", "not answered yet: cybershield --risk-profile")
     score, assessed, total = cs.posture(results)
-    assert total == 15 and 0 <= score <= 100
+    assert total == len(DATA["controls"]) and 0 <= score <= 100
     fake = [({"id": "A", "weight": 3}, "PASS", ""), ({"id": "B", "weight": 1}, "FAIL", ""), ({"id": "C", "weight": 2}, "PARTIAL", ""),
             ({"id": "D", "weight": 3}, "UNKNOWN", "")]
     assert cs.posture(fake) == (round(100 * (3 + 1) / 6), 3, 4)
@@ -164,11 +164,12 @@ def test_declared_answers_posture_and_priorities(tmp_path):
 
 def test_profile_saved_privately_and_interactive(tmp_path):
     path = str(tmp_path / "cfg" / "risk-profile.json")
-    answers = iter(["s", "partly", "", "no"])
+    answers = iter(["", "s", "partly", "", "no"])            # the first question is CTL-BACKUP-MANUAL
     out = []
     cs.risk_profile_interactive(DATA, ask=lambda prompt: next(answers), out=out.append, path=path)
     saved = cs.load_risk_profile(path)
     declared = [c["id"] for c in DATA["controls"] if c["check"] == "declared"]
+    assert [k for k, _, _ in cs.profile_questions(DATA)] == ["CTL-BACKUP-MANUAL"] + declared
     assert saved["answers"] == {declared[0]: "yes", declared[1]: "partly", declared[3]: "no"}
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and "never sent anywhere" in out[0]
 
@@ -176,7 +177,7 @@ def test_profile_saved_privately_and_interactive(tmp_path):
 def test_shipped_controls_are_valid_and_complete():
     refs = cs.load_references()
     assert cs.control_problems(DATA, refs) == []
-    assert len(DATA["controls"]) == 15 and {c["check"] for c in DATA["controls"]} == set(cs.CONTROL_CHECKS) | {"declared"}
+    assert len(DATA["controls"]) >= 16 and {c["check"] for c in DATA["controls"]} == set(cs.CONTROL_CHECKS) | {"declared"}
     for c in DATA["controls"]:
         assert any(r.startswith("CIS-") for r in c["refs"]) and any(r.startswith("CSF-") for r in c["refs"]), c["id"]
 

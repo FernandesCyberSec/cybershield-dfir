@@ -4,6 +4,23 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.31.0] - 2026-12-09 (content 2026.12.09.10)
+### Added
+- **Risk register** (`cybershield --risks`, dashboard **Risk > Risk register**): six scenarios for a home computer (ransomware, online account takeover, laptop or disk stolen, remote intrusion, malware staying hidden, data loss), likelihood and impact 1-5, inherent and residual risk on a 5 x 5 matrix (Low <= 4, Medium <= 9, High <= 16, Critical). Related detections of the last 90 days not closed as false positive or benign raise the likelihood (+1, +1 more if one was confirmed); each control in place lowers likelihood or impact by a stated amount (half for PARTIAL). Lists the treatments that would lower each risk most. Scenarios live in `controls.json` and are validated with the content.
+- **Privacy scan** (`cybershield --privacy-scan`, **Risk > Privacy scan**), read-only: personal files outside encryption by folder, virtual machine disks and ISO images, links already pointing into an encrypted volume, and leaks (Trash, thumbnails, the recently-opened list, Downloads older than 30 days, unencrypted swap, OpenSnitch history in a file, Firefox and Thunderbird profiles), with what to do.
+- Control **CTL-PRIVATEDATA** (personal data kept in an encrypted volume; CIS 3.6, 3.5, 3.2; ISO/IEC 27001 A.8.24, A.8.10). When the disk is not encrypted but this control passes, `--controls` names it as a compensating control.
+- **Disk nearly full**: rule **cs-lin-038** (score 7.1, queued) from health-monitor lines `DISK_LOW` (90%) and `DISK_CRITICAL` (97%) for `/` and `/var/log`, `DISK_OK` under 85%, one line per crossing; full lesson in M1, playbook "Disk nearly full", Wazuh rule 100252; **System disk** line in `--doctor` (warning at 90%, failure at 97%).
+- **Evidence on an encrypted volume**: `sudo cybershield --set-evidence-dir FOLDER` (recorded in the vault, kept by the installer); reports are refused while a folder under /media, /mnt or /run/media is not on a mounted volume, instead of being written unencrypted in its place.
+- `sudo cybershield --archive-evidence FOLDER [--to DIR]`: tar archive (owners, modes and times kept), compared with the folder (`tar --compare`), SHA-256 sidecar, digest sealed in the vault; the original is not touched.
+- References: CIS 3.2, 3.5, 3.11; ISO/IEC 27001:2022 A.8.6, A.8.10; NIST CSF 2.0 PR.IR-04. Glossary: "Risk register" (57 terms).
+
+### Changed
+- **Backups assessed more fairly**: no automatic backup but regular copies by hand to an external disk (a new question in `--risk-profile`) is PARTIAL, not FAIL; Timeshift settings readable only by root give UNKNOWN ("needs sudo") instead of "no backup".
+- `--risk-profile` and the dashboard questions include that question (five in all).
+
+### Fixed
+- Output cut short (`cybershield --controls | head`) no longer ends with a `BrokenPipeError` traceback.
+
 ## [4.30.0] - 2026-12-09 (content 2026.12.09.9)
 ### Added
 - **Risk: control self-assessment** (`cybershield --controls [CTL-ID]`, dashboard **Risk** menu). Fifteen controls for a home Linux computer, eleven checked on the machine with the evidence and command shown (security updates pending; automatic updates, Linux Mint's or unattended-upgrades; operating system end of support; disk encryption under /; ufw enabled with incoming refused; SSH with passwords, RDP or VNC listening on the network; Timeshift or Déjà Dup schedules; screen lock and idle delay; daily account in sudo; CyberShield, auditd and clock synchronisation; AppArmor) and four declared (an offline or off-site backup copy, restore tested in the last six months, two-factor sign-in on important accounts, incident contacts written down). Each shows why it matters, the related control insurers commonly ask about, the fix, and its CIS Controls v8.1 Safeguard (with Implementation Group), NIST CSF 2.0 subcategory and ISO/IEC 27001:2022 Annex A control. A weighted **posture** and **priorities** ordered by the points each fix would add.

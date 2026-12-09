@@ -248,6 +248,9 @@ xh = os.environ.get("XHASH", "").strip()
 extra = [h for h in (xh.lower().replace("-", "").split(",") if xh else prev.get("extra_hashes", [])) if h in ("md5", "sha1")]
 if extra:
     cfg["extra_hashes"] = extra
+# Evidence folder (sudo cybershield --set-evidence-dir): kept across reinstalls.
+if prev.get("evidence_dir"):
+    cfg["evidence_dir"] = prev["evidence_dir"]
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2, ensure_ascii=False)
 EOF_PY

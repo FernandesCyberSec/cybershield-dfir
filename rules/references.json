@@ -773,6 +773,39 @@
    "doc": "FAIR",
    "provision": "2.1",
    "title": "Risk: the probable frequency and probable magnitude of future loss"
+  },
+  "ISO27001-A.8.6": {
+   "doc": "ISO27001",
+   "provision": "A.8.6",
+   "title": "Capacity management"
+  },
+  "CSF-PR.IR-04": {
+   "doc": "CSF",
+   "provision": "PR.IR-04",
+   "title": "Adequate resource capacity to ensure availability is maintained"
+  },
+  "CIS-3.2": {
+   "doc": "CIS",
+   "provision": "3.2",
+   "title": "Establish and Maintain a Data Inventory",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-3.5": {
+   "doc": "CIS",
+   "provision": "3.5",
+   "title": "Securely Dispose of Data",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-3.11": {
+   "doc": "CIS",
+   "provision": "3.11",
+   "title": "Encrypt Sensitive Data at Rest",
+   "note": "Implementation Groups 2 and 3"
+  },
+  "ISO27001-A.8.10": {
+   "doc": "ISO27001",
+   "provision": "A.8.10",
+   "title": "Information deletion"
   }
  }
 }

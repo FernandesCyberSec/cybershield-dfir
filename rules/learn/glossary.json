@@ -420,6 +420,16 @@
    "refs": [
     "FAIR-2.1"
    ]
+  },
+  {
+   "term": "Risk register",
+   "definition": "The list of the risks being managed: for each scenario, its likelihood and impact before and after controls, the evidence, the owner and the treatment chosen.",
+   "in_cybershield": "cybershield --risks, and Risk > Risk register in the dashboard: six scenarios, scored 1-5 x 1-5.",
+   "refs": [
+    "ISO27005-7",
+    "CSF-ID.RA-05",
+    "CSF-ID.RA-06"
+   ]
   }
  ]
 }

@@ -170,6 +170,6 @@ def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeyp
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     labels, radios, text = seen["result"]
-    assert len(labels) == 2 and radios == 12                # four questions, yes / partly / no each
-    assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 4
+    assert len(labels) == 4 and radios == 15                # five questions, yes / partly / no each
+    assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 5
     assert "CONTROL SELF-ASSESSMENT" in text and "CTL-MFA" in text

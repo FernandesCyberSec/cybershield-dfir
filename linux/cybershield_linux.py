@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.30.0"
+__version__ = "4.31.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1054,18 +1054,83 @@ def boot_clock():
         return time.monotonic()
 
 
-class HealthMonitor:
-    """Writes clock problems to the health log, read by Sigma rules cs-lin-022/023 like any other log."""
+DISK_PATHS = ("/", "/var/log")          # the system, and where the logs and the vault are written
+DISK_WARN_PCT = 90                      # DISK_LOW (cs-lin-038)
+DISK_CRIT_PCT = 97                      # DISK_CRITICAL (cs-lin-038)
+DISK_CLEAR_PCT = 85                     # DISK_OK once usage falls back below this
 
-    def __init__(self, log_path=HEALTH_LOG, ntp=ntp_status, wall=time.time, boot=boot_clock):
+
+def disk_usage(path, statvfs=os.statvfs):
+    """(percent used as df shows it, bytes free for ordinary users, total bytes) of the filesystem holding `path`."""
+    st = statvfs(path)
+    used = (st.f_blocks - st.f_bfree) * st.f_frsize
+    avail = st.f_bavail * st.f_frsize
+    return (100.0 * used / (used + avail) if used + avail else 0.0), avail, st.f_blocks * st.f_frsize
+
+
+def _gib(n):
+    return f"{n / 2**30:.1f}GiB"
+
+
+def disk_checks(paths=DISK_PATHS, statvfs=os.statvfs, stat=os.stat):
+    """[(path, percent, free)] for each different filesystem among `paths` (/var/log is often on the same one as /)."""
+    seen, out = set(), []
+    for p in paths:
+        try:
+            dev = stat(p).st_dev
+            if dev in seen:
+                continue
+            seen.add(dev)
+            pct, free, _ = disk_usage(p, statvfs)
+            out.append((p, pct, free))
+        except OSError:
+            continue
+    return out
+
+
+def system_disk_check(paths=DISK_PATHS, statvfs=os.statvfs, stat=os.stat):
+    name = "System disk"
+    rows = disk_checks(paths, statvfs, stat)
+    if not rows:
+        return ("WARN", name, "could not read the disk usage")
+    worst = max(rows, key=lambda r: r[1])
+    detail = "; ".join(f"{p} {pct:.0f}% used, {_gib(free)} free" for p, pct, free in rows)
+    if worst[1] >= DISK_CRIT_PCT:
+        return ("FAIL", name, detail + f": {worst[0]} is nearly full; programs, logs and the vault cannot write. "
+                "Free space now (cybershield --playbook cs-lin-038)")
+    if worst[1] >= DISK_WARN_PCT:
+        return ("WARN", name, detail + f": above {DISK_WARN_PCT}%, free space before it fills (cybershield --playbook cs-lin-038)")
+    return ("OK", name, detail)
+
+
+class HealthMonitor:
+    """Writes clock and disk-space problems to the health log, read by Sigma rules cs-lin-022/023/038 like any other log."""
+
+    def __init__(self, log_path=HEALTH_LOG, ntp=ntp_status, wall=time.time, boot=boot_clock, disks=None):
         self.log_path, self.ntp, self.wall, self.boot = log_path, ntp, wall, boot
+        self.disks = disks or disk_checks
         self.ref = (wall(), boot())
         self.last_ntp_check = None
         self.reported = None          # last NTP state written ('no' or 'yes')
         self.state = "unknown"
+        self.disk_level = {}          # path -> 'low' / 'critical' last written
 
     def _line(self, text):
         return f"{iso_utc()} {sanitize_field(os.uname().nodename, 64)} cybershield-health: {text}"
+
+    def _disk_lines(self):
+        """One line when a filesystem crosses 90% or 97%, and one when it is back under 85% (no repeats in between)."""
+        out = []
+        for path, pct, free in self.disks():
+            level = "critical" if pct >= DISK_CRIT_PCT else "low" if pct >= DISK_WARN_PCT else None
+            was = self.disk_level.get(path)
+            if level and level != was and not (was == "critical" and level == "low"):
+                out.append(self._line(f"DISK_{level.upper()} mount={path} used={pct:.0f}% free={_gib(free)}"))
+                self.disk_level[path] = level
+            elif was and pct < DISK_CLEAR_PCT:
+                out.append(self._line(f"DISK_OK mount={path} used={pct:.0f}% free={_gib(free)}"))
+                self.disk_level.pop(path, None)
+        return out
 
     def check(self):
         lines = []
@@ -1085,6 +1150,7 @@ class HealthMonitor:
             elif self.state == "yes" and self.reported == "no":
                 lines.append(self._line("CLOCK_SYNCHRONISED ntp=yes"))
                 self.reported = "yes"
+            lines += self._disk_lines()
         if lines:
             os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
             _append_private(self.log_path, "\n".join(lines) + "\n")
@@ -2399,6 +2465,9 @@ def execute_forensic_action(action, alert_data, cfg=None, base_dir=None):
 
     Every report gets a SHA-256 sidecar (<report>.sha256, sha256sum format); as root it is also sealed in the vault."""
     cfg = cfg or load_config()
+    problem = None if base_dir else evidence_dir_problem(evidence_base(cfg))
+    if problem:
+        raise RuntimeError(problem)
     old_umask = os.umask(0o077)
     try:
         path = _execute_forensic_action(action, alert_data, cfg, base_dir or evidence_base(cfg))
@@ -4393,7 +4462,7 @@ def validate_content(d):
                 problems.append(f"case {case.get('id')}: step '{step.get('title')}' cites a line that does not exist")
     steps = [(f"playbook {pid}", st) for pid, b in books.get("playbooks", {}).items() for st in b.get("steps", [])]
     steps += [(f"card {rid}", st) for rid, c in cards.items() if isinstance(c, dict) for st in c.get("steps", [])]
-    problems += control_problems(load_controls([os.path.join(d, "controls.json")]), refs)
+    problems += control_problems(load_controls([os.path.join(d, "controls.json")]), refs, [r["id"] for r in rules])
     for rid, lesson in academy.get("lessons", {}).items():
         problems += [f"lesson {rid}: '{w.get('title')}' has a placeholder to edit by hand" for w in lesson.get("walkthrough", [])
                      if PLACEHOLDER_RE.search(w.get("cmd", ""))]
@@ -4969,11 +5038,11 @@ def _gsettings(probe, schema, key):
 
 
 def _ctl_backup(probe, ctl):
-    found, system_only = [], False
+    found, system_only, ts_denied = [], False, False
     try:
         ts = probe.read("/etc/timeshift/timeshift.json")
     except PermissionError:
-        ts = None
+        ts, ts_denied = None, True
     if ts:
         try:
             cfg = json.loads(ts)
@@ -4989,7 +5058,14 @@ def _ctl_backup(probe, ctl):
         last = _gsettings(probe, "org.gnome.DejaDup", "last-backup").strip("'") or "never"
         found.append(f"Déjà Dup scheduled (last backup: {last})")
         system_only = False
+    manual = (getattr(probe, "answers", None) or {}).get("CTL-BACKUP-MANUAL")
     if not found:
+        if manual in ("yes", "partly"):
+            return "PARTIAL", ("no automatic backup found; you declared " + ("regular" if manual == "yes" else "occasional") +
+                               " copies by hand to an external disk (they depend on remembering)"
+                               + ("; Timeshift settings are readable by root only" if ts_denied else ""))
+        if ts_denied:
+            return "UNKNOWN", "Timeshift settings are readable by root only: sudo cybershield --controls CTL-BACKUP"
         return "FAIL", "no scheduled backup found (Timeshift schedule or Déjà Dup)"
     return ("PARTIAL" if system_only else "PASS"), "; ".join(found) + (": your personal files are not in it" if system_only else "")
 
@@ -5040,12 +5116,217 @@ def _ctl_apparmor(probe, ctl):
     return ("FAIL", "AppArmor is disabled") if state else ("UNKNOWN", "AppArmor is not available on this kernel")
 
 
+# --------------------------------------------------------------------------- privacy scan (v4.31)
+
+PERSONAL_EXT = {".pdf", ".doc", ".docx", ".odt", ".rtf", ".xls", ".xlsx", ".ods", ".csv", ".ppt", ".pptx", ".odp",
+                ".jpg", ".jpeg", ".png", ".heic", ".gif", ".webp", ".mp4", ".mov", ".mkv", ".avi", ".mp3", ".m4a",
+                ".kdbx", ".pem", ".key", ".p12", ".pfx", ".ovpn", ".eml", ".zip", ".7z", ".tar", ".gz"}
+VM_DISK_EXT = {".vdi", ".vmdk", ".qcow2", ".vhd", ".vhdx", ".ova", ".iso"}
+PRIVACY_SKIP_DIRS = {".cache", ".mozilla", ".thunderbird", ".config", ".var", ".vscode", ".java", ".dotnet", ".npm",
+                     ".cargo", ".rustup", ".gradle", ".m2", "node_modules", "snap", ".git", "__pycache__", ".ZAP"}
+PRIVACY_MAX_FILES = 200_000
+DOWNLOADS_OLD_DAYS = 30
+
+
+def encrypted_mounts(probe):
+    """Mount points of encrypted filesystems (dm-crypt: LUKS or VeraCrypt), from /proc/mounts and /sys."""
+    out = []
+    for line in (probe.read("/proc/mounts") or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not parts[0].startswith("/dev/"):
+            continue
+        src, mnt = parts[0], parts[1].replace("\\040", " ")
+        name = os.path.basename(src)
+        dm = name if name.startswith("dm-") else None
+        if src.startswith("/dev/mapper/") and probe.root == "/":
+            dm = os.path.basename(os.path.realpath(src))
+        uuid = (probe.read(f"/sys/class/block/{dm}/dm/uuid") or "") if dm and dm.startswith("dm-") else ""
+        if uuid.startswith("CRYPT-") or name.startswith(("veracrypt", "luks-")):
+            out.append(mnt)
+    return out
+
+
+def _under(path, mounts):
+    return any(path == m or path.startswith(m.rstrip("/") + "/") for m in mounts)
+
+
+def privacy_scan(probe=None, home=None):
+    """What personal data sits outside encryption in a home folder, and where it leaks: dict of findings."""
+    import pwd
+    probe = probe or HostProbe()
+    if home is None:
+        try:
+            home = pwd.getpwnam(probe.user).pw_dir
+        except KeyError:
+            home = os.path.expanduser("~")
+    root_home = probe.path(home)
+    enc = encrypted_mounts(probe)
+    home_encrypted = _under(home, enc) or "/" in enc
+    res = {"home": home, "encrypted_mounts": enc, "home_encrypted": home_encrypted, "personal": {}, "vm": {},
+           "protected_links": [], "trash": (0, 0), "thumbnails": (0, 0), "recent": 0, "downloads_old": (0, 0),
+           "swap": [], "app_history": [], "truncated": False}
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root_home):
+        rel = os.path.relpath(dirpath, root_home)
+        top = rel.split(os.sep)[0] if rel != "." else "."
+        keep = []
+        for d in dirnames:
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full):
+                target = os.path.realpath(full)
+                if _under(target, enc) and rel in (".", "Desktop"):
+                    res["protected_links"].append((d if rel == "." else os.path.join(rel, d), target))
+                continue
+            if d in PRIVACY_SKIP_DIRS or d.startswith("."):       # program data; the Trash is counted below
+                continue
+            keep.append(d)
+        dirnames[:] = keep
+        for f in filenames:
+            full = os.path.join(dirpath, f)
+            if os.path.islink(full):
+                if rel in (".", "Desktop") and _under(os.path.realpath(full), enc):
+                    res["protected_links"].append((os.path.join(rel, f) if rel != "." else f, os.path.realpath(full)))
+                continue
+            seen += 1
+            if seen > PRIVACY_MAX_FILES:
+                res["truncated"] = True
+                break
+            ext = os.path.splitext(f)[1].lower()
+            bucket = res["personal"] if ext in PERSONAL_EXT else res["vm"] if ext in VM_DISK_EXT else None
+            if bucket is not None:
+                try:
+                    size = os.path.getsize(full)
+                except OSError:
+                    continue
+                n, s = bucket.get(top, (0, 0))
+                bucket[top] = (n + 1, s + size)
+        if res["truncated"]:
+            break
+
+    def count(path):
+        n = s = 0
+        for dp, _, fs in os.walk(os.path.join(root_home, path)):
+            for f in fs:
+                try:
+                    s += os.path.getsize(os.path.join(dp, f))
+                    n += 1
+                except OSError:
+                    pass
+        return n, s
+    res["trash"] = count(".local/share/Trash/files")
+    res["thumbnails"] = count(".cache/thumbnails")
+    try:
+        with open(os.path.join(root_home, ".local/share/recently-used.xbel"), "r", encoding="utf-8", errors="replace") as f:
+            res["recent"] = f.read().count("<bookmark ")
+    except OSError:
+        pass
+    n = s = 0
+    for dp, _, fs in os.walk(os.path.join(root_home, "Downloads")):
+        for f in fs:
+            try:
+                st = os.stat(os.path.join(dp, f))
+            except OSError:
+                continue
+            if probe.now - st.st_mtime > DOWNLOADS_OLD_DAYS * 86400:
+                n, s = n + 1, s + st.st_size
+    res["downloads_old"] = (n, s)
+    for line in (probe.read("/proc/swaps") or "").splitlines()[1:]:
+        dev = line.split()[0] if line.split() else ""
+        if dev and not (dev.startswith("/dev/mapper/") or dev.startswith("/dev/dm-") or "/" in enc):
+            res["swap"].append(dev)
+    conf = os.path.join(root_home, ".config/opensnitch/settings.conf")
+    try:
+        text = open(conf, "r", encoding="utf-8", errors="replace").read()
+        m = re.search(r"^\[database\].*?^type=(\d)", text, re.M | re.S)
+        db = re.search(r"^\[database\].*?^file=(.+)$", text, re.M | re.S)
+        if m and m.group(1) == "1" and db and not _under(db.group(1).strip(), enc):
+            res["app_history"].append(("OpenSnitch connection history", db.group(1).strip()))
+    except OSError:
+        pass
+    for profile in ("Firefox", "Thunderbird"):
+        d = os.path.join(root_home, ".mozilla/firefox" if profile == "Firefox" else ".thunderbird")
+        if os.path.isdir(d) and not home_encrypted:
+            res["app_history"].append((f"{profile} profile (history, saved logins, mail)", d.replace(root_home, home, 1)))
+    return res
+
+
+def _sz(n):
+    return f"{n / 2**30:.1f} GiB" if n >= 2**30 else f"{n / 2**20:.1f} MiB" if n >= 2**20 else f"{n // 1024} KiB"
+
+
+def privacy_text(res):
+    enc = res["encrypted_mounts"]
+    out = ["PRIVACY SCAN — personal data outside encryption, and where it leaks (read-only; nothing was changed)", "",
+           "Encrypted volumes mounted: " + (", ".join(enc) if enc else "none"),
+           f"Home folder {res['home']}: " + ("on an encrypted volume" if res["home_encrypted"] else "NOT encrypted"), ""]
+    if res["protected_links"]:
+        out.append("PROTECTED (links into an encrypted volume)")
+        out += [f"  {name} -> {target}" for name, target in sorted(res["protected_links"])]
+        out.append("")
+    if not res["home_encrypted"]:
+        items = sorted(res["personal"].items(), key=lambda kv: -kv[1][1])
+        out.append("PERSONAL FILES OUTSIDE ENCRYPTION (documents, photos, videos, keys, archives), by folder")
+        out += [f"  {_sz(s):>10}  {n:>6} files  ~/{top if top != '.' else ''}" for top, (n, s) in items[:15]] or ["  none found"]
+        if res["vm"]:
+            out += ["", "VIRTUAL MACHINE DISKS AND ISO IMAGES OUTSIDE ENCRYPTION (they can hold anything typed or saved in them)"]
+            out += [f"  {_sz(s):>10}  {n:>6} files  ~/{top}" for top, (n, s) in sorted(res["vm"].items(), key=lambda kv: -kv[1][1])]
+        out.append("")
+    leaks = [("Trash (deleted files are still on the disk)", res["trash"]), ("Thumbnails (previews of photos and documents)",
+             res["thumbnails"]), (f"Downloads older than {DOWNLOADS_OLD_DAYS} days", res["downloads_old"])]
+    out.append("LEAKS")
+    for label, (n, s) in leaks:
+        out.append(f"  {'[!]' if n else '[ok]'} {label}: {n} files, {_sz(s)}")
+    out.append(f"  {'[!]' if res['recent'] else '[ok]'} Recently opened files list: {res['recent']} entries (names and paths)")
+    out.append(f"  {'[!]' if res['swap'] else '[ok]'} Swap: " + (", ".join(res["swap"]) + " is not encrypted (memory, including open "
+               "documents, can be written there)" if res["swap"] else "none outside encryption"))
+    for label, path in res["app_history"]:
+        out.append(f"  [!] {label}: {path}")
+    out += ["", "WHAT TO DO (each command only affects what it names)",
+            "  Move personal folders into the encrypted volume and leave a link (keep ~/Downloads: CyberShield watches it).",
+            "  Empty the Trash, then release the freed blocks:   gio trash --empty && sudo fstrim -v /",
+            "  Clear thumbnails and the recent-files list:      rm -rf ~/.cache/thumbnails/* && rm -f ~/.local/share/recently-used.xbel",
+            "  Protect what cannot move: a primary password in Firefox and Thunderbird, a passphrase on SSH keys.",
+            "Related control: cybershield --controls CTL-PRIVATEDATA. Teaching aid, not part of the evidence. MIT License | no warranty."]
+    if res["truncated"]:
+        out.insert(5, f"(Scan stopped after {PRIVACY_MAX_FILES} files: results are partial.)")
+    return "\n".join(out)
+
+
+def personal_outside(res):
+    """(files, bytes) of personal files outside encryption, Trash included."""
+    if res["home_encrypted"]:
+        return 0, 0
+    n = sum(v[0] for v in res["personal"].values()) + res["trash"][0]
+    s = sum(v[1] for v in res["personal"].values()) + res["trash"][1]
+    return n, s
+
+
+PRIVATEDATA_FEW_FILES = 25
+
+
+def _ctl_privatedata(probe, ctl):
+    res = privacy_scan(probe)
+    n, s = personal_outside(res)
+    links = len(res["protected_links"])
+    if res["home_encrypted"]:
+        return "PASS", "the home folder is on an encrypted volume"
+    if not res["encrypted_mounts"]:
+        return "FAIL", f"no encrypted volume mounted; {n} personal file(s) ({_sz(s)}) in the home folder and Trash"
+    detail = f"{links} folder(s) or file(s) linked into an encrypted volume; {n} personal file(s) ({_sz(s)}) still outside"
+    leaks = [k for k, v in (("Trash", res["trash"][0]), ("thumbnails", res["thumbnails"][0]), ("swap", len(res["swap"]))) if v]
+    detail += (f"; leaks: {', '.join(leaks)} (cybershield --privacy-scan)" if leaks else "")
+    if links and n <= PRIVATEDATA_FEW_FILES and not res["trash"][0]:
+        return "PASS", detail
+    return ("PARTIAL" if links else "FAIL"), detail
+
+
 CONTROL_CHECKS = {"updates": _ctl_updates, "autoupdate": _ctl_autoupdate, "eol": _ctl_eol, "encryption": _ctl_encryption,
                   "firewall": _ctl_firewall, "remote": _ctl_remote, "backup": _ctl_backup, "screenlock": _ctl_screenlock,
-                  "admin": _ctl_admin, "monitoring": _ctl_monitoring, "apparmor": _ctl_apparmor}
+                  "admin": _ctl_admin, "monitoring": _ctl_monitoring, "apparmor": _ctl_apparmor,
+                  "privatedata": _ctl_privatedata}
 
 
-def control_problems(data, refs):
+def control_problems(data, refs, rule_ids=None):
     """Why a controls file could not be used by this engine (empty list = valid)."""
     problems, seen = [], set()
     if not data.get("controls"):
@@ -5074,6 +5355,15 @@ def control_problems(data, refs):
         for k in ("title", "why", "evidence"):
             if not c.get(k):
                 problems.append(f"control {cid}: no {k}")
+    for sc in data.get("scenarios", []):
+        sid = sc.get("id", "?")
+        if sc.get("likelihood") not in range(1, 6) or sc.get("impact") not in range(1, 6) or not sc.get("threat"):
+            problems.append(f"scenario {sid}: likelihood and impact 1-5 and a threat are required")
+        for c in sc.get("controls", []):
+            if c.get("id") not in seen or c.get("on") not in ("likelihood", "impact") or not 0 < float(c.get("by", 0)) <= 3:
+                problems.append(f"scenario {sid}: bad control entry {c}")
+        if rule_ids is not None and set(sc.get("rules", [])) - set(rule_ids):
+            problems.append(f"scenario {sid}: unknown rules {sorted(set(sc.get('rules', [])) - set(rule_ids))}")
     return problems
 
 
@@ -5121,6 +5411,7 @@ def assess_controls(probe=None, data=None, profile=None):
     probe, data = probe or HostProbe(), data or load_controls()
     profile = load_risk_profile() if profile is None else profile
     answers = profile.get("answers", {})
+    probe.answers = answers                       # checks that also weigh a declared answer (manual backups)
     out = []
     for ctl in data.get("controls", []):
         try:
@@ -5156,6 +5447,10 @@ def controls_text(results, juris="EU", only=None):
     for ctl, status, ev in shown:
         out.append(f"[{status:<7}] {ctl['id']:<15} {ctl['title']}   (weight {ctl.get('weight', 1)})")
         out.append(f"          Evidence: {ev}")
+        if ctl["id"] == "CTL-ENCRYPTION" and status == "FAIL" and \
+                any(c["id"] == "CTL-PRIVATEDATA" and s == "PASS" for c, s, _ in results):
+            out.append("          Compensating control: personal data is kept in an encrypted volume (CTL-PRIVATEDATA). A lost or "
+                       "stolen disk still exposes the system, program data and anything left outside it.")
         if only or status != "PASS":
             out.append(f"          Checked with: {ctl.get('evidence', '')}")
             out.append(f"          Why it matters: {ctl.get('why', '')}")
@@ -5181,6 +5476,100 @@ def controls_text(results, juris="EU", only=None):
     return "\n".join(out)
 
 
+def profile_questions(data=None):
+    """[(answer key, title, question)]: the declared controls and the extra questions some checked controls ask."""
+    data = data or load_controls()
+    out = []
+    for c in data.get("controls", []):
+        if c.get("check") == "declared":
+            out.append((c["id"], c["title"], c["question"]))
+        elif c.get("manual_question"):
+            out.append((c["id"] + "-MANUAL", c["title"] + " (by hand)", c["manual_question"]))
+    return out
+
+
+# --------------------------------------------------------------------------- risk register (v4.31)
+
+RISK_WINDOW_DAYS = 90
+RISK_LEVELS = ((4, "Low"), (9, "Medium"), (16, "High"), (25, "Critical"))      # likelihood x impact, 5 x 5
+
+
+def risk_level(score):
+    return next(label for top, label in RISK_LEVELS if score <= top)
+
+
+def detections_by_rule(cfg, days=RISK_WINDOW_DAYS, now=None):
+    """{rule: (detections not closed as false positive or benign, of which confirmed true positive)} in the window."""
+    try:
+        states = alert_states(cfg)
+    except OSError:
+        states = {}
+    out = {}
+    for r in aggregate_detections(recent_detections(cfg, days * 24, now), states):
+        verdicts = {states.get(d, {}).get("verdict") for d in r.get("digests", [])}
+        if verdicts <= {"fp", "benign"} and verdicts:
+            continue
+        n, tp = out.get(r["rule_id"], (0, 0))
+        out[r["rule_id"]] = (n + 1, tp + (1 if "tp" in verdicts else 0))
+    return out
+
+
+def risk_register(results, detections, data=None):
+    """[(scenario, row)] with likelihood and impact before and after the controls, the score, its level, the evidence
+    and the treatments that would reduce it most. Transparent arithmetic on a 5 x 5 scale (ISO/IEC 27005 style)."""
+    data = data or load_controls()
+    status = {c["id"]: s for c, s, _ in results}
+    rows = []
+    for sc in data.get("scenarios", []):
+        seen = sum(detections.get(r, (0, 0))[0] for r in sc.get("rules", []))
+        confirmed = sum(detections.get(r, (0, 0))[1] for r in sc.get("rules", []))
+        l0 = min(5, sc["likelihood"] + (1 if seen else 0) + (1 if confirmed else 0))
+        i0 = sc["impact"]
+        red = {"likelihood": 0.0, "impact": 0.0}
+        gaps = []
+        for c in sc.get("controls", []):
+            st = status.get(c["id"], "UNKNOWN")
+            credit = CONTROL_CREDIT.get(st, 0.0)
+            red[c["on"]] += c["by"] * credit
+            if credit < 1:
+                gaps.append((c["by"] * (1 - credit), c["id"], st, c["on"]))
+        l1 = max(1, round(l0 - red["likelihood"] + 1e-9))
+        i1 = max(1, round(i0 - red["impact"] + 1e-9))
+        gaps.sort(key=lambda g: -g[0])
+        rows.append((sc, {"l0": l0, "i0": i0, "inherent": l0 * i0, "l1": l1, "i1": i1, "residual": l1 * i1,
+                          "seen": seen, "confirmed": confirmed, "gaps": gaps}))
+    rows.sort(key=lambda x: (-x[1]["residual"], -x[1]["inherent"]))
+    return rows
+
+
+def risk_text(rows, results, days=RISK_WINDOW_DAYS):
+    titles = {c["id"]: c["title"] for c, _, _ in results}
+    out = ["RISK REGISTER — this computer (educational self-assessment; not an audit, insurance or certification opinion)",
+           "Likelihood and impact on a 1-5 scale; risk = likelihood x impact (Low <= 4, Medium <= 9, High <= 16, Critical above).",
+           f"Inherent: before controls (raised by detections of the last {days} days). Residual: after the controls in place "
+           "(cybershield --controls).", "",
+           f"{'Scenario':<40} {'Inherent':>12}   {'Residual':>12}"]
+    for sc, r in rows:
+        out.append(f"{sc['title'][:40]:<40} {r['inherent']:>3} {risk_level(r['inherent']):<8}   {r['residual']:>3} {risk_level(r['residual']):<8}")
+    out.append("")
+    for sc, r in rows:
+        out += [f"{sc['id']}  {sc['title']}", f"  Threat: {sc['threat']}",
+                f"  Likelihood {r['l0']} -> {r['l1']}, impact {r['i0']} -> {r['i1']}: risk {r['inherent']} ({risk_level(r['inherent'])})"
+                f" -> {r['residual']} ({risk_level(r['residual'])})"]
+        out.append(f"  Evidence: {r['seen']} related detection(s) in {days} days not closed as false positive or benign"
+                   + (f", {r['confirmed']} confirmed true positive" if r["confirmed"] else "")
+                   + (f" (rules {', '.join(sc['rules'])})" if sc.get("rules") else " (no rule observes this scenario)"))
+        if r["gaps"]:
+            out.append("  Treat: " + "; ".join(f"{cid} {titles.get(cid, '')} [{st}] lowers {on}" for _, cid, st, on in r["gaps"][:3]))
+        else:
+            out.append("  Treat: every related control is in place; accept, or transfer (insurance) what remains.")
+        out.append("")
+    out += ["Method: ISO 31000:2018 and ISO/IEC 27005:2022 (risk = likelihood and consequence); the scales, the starting values",
+            "and how much each control lowers them are CyberShield's judgement for a home computer, shown so you can disagree.",
+            "Treatments: reduce (controls), avoid, transfer (insurance) or accept (ISO 31000 6.5). MIT License | no warranty."]
+    return "\n".join(out)
+
+
 def risk_profile_interactive(data=None, ask=input, out=print, path=None):
     """Asks the questions only you can answer (backups kept offline, restore tested, two-factor sign-in, incident contacts)."""
     data, path = data or load_controls(), path or risk_profile_path()
@@ -5188,9 +5577,9 @@ def risk_profile_interactive(data=None, ask=input, out=print, path=None):
     answers = dict(prev)
     out("Questions only you can answer. They are stored in your home folder (" + path + "), never sent anywhere.\n"
         "Answer yes, partly or no (Enter keeps the previous answer).\n")
-    for ctl in [c for c in data.get("controls", []) if c.get("check") == "declared"]:
-        out(f"{ctl['id']}: {ctl['question']}")
-        a = ask(f"  [{prev.get(ctl['id'], '-')}] > ").strip().lower()
+    for key, _, question in profile_questions(data):
+        out(f"{key}: {question}")
+        a = ask(f"  [{prev.get(key, '-')}] > ").strip().lower()
         if a in ("y", "yes", "s", "sim"):
             a = "yes"
         elif a in ("p", "partly", "partially", "parcialmente"):
@@ -5198,7 +5587,7 @@ def risk_profile_interactive(data=None, ask=input, out=print, path=None):
         elif a in ("n", "no", "nao", "não"):
             a = "no"
         if a in DECLARED_ANSWERS:
-            answers[ctl["id"]] = a
+            answers[key] = a
     save_risk_profile(answers, path)
     out("\n[OK] Saved. See the result: cybershield --controls")
     return 0
@@ -5563,6 +5952,105 @@ def parse_auto_open(value):
     if not 0.0 <= v <= 10.0:
         raise ValueError("the score must be between 0 and 10")
     return v
+
+
+# --------------------------------------------------------------------------- evidence on an encrypted volume (v4.31)
+
+REMOVABLE_PREFIXES = ("/media/", "/mnt/", "/run/media/")
+GENERIC_MOUNTS = ("/", "/media", "/mnt", "/run", "/run/media")
+
+
+def evidence_dir_problem(path, ismount=os.path.ismount):
+    """Why evidence must not be written to `path` now (None if it can): a folder on a removable or encrypted volume
+    (VeraCrypt, a USB disk) is refused while that volume is not mounted, so evidence never lands unencrypted on the
+    system disk in its place."""
+    p = os.path.abspath(path)
+    if not p.startswith(REMOVABLE_PREFIXES):
+        return None
+    a = p
+    while a not in ("/", ""):
+        if a not in GENERIC_MOUNTS and ismount(a):
+            return None
+        a = os.path.dirname(a)
+    return (f"{p} is on a volume that is not mounted. Mount it first (VeraCrypt); CyberShield does not write evidence "
+            "to the unencrypted system disk in its place.")
+
+
+def set_evidence_dir(cfg, path, config_path=None):
+    """Root: where reports and evidence are written (config.json, atomic), recorded in the vault."""
+    if os.geteuid() != 0:
+        return False, "Changing the evidence folder needs root: sudo cybershield --set-evidence-dir FOLDER"
+    new = os.path.abspath(os.path.expanduser(path)) if path not in ("", "default") else ""
+    if new:
+        problem = evidence_dir_problem(new)
+        if problem:
+            return False, problem
+        if not os.path.isdir(new):
+            return False, f"{new} does not exist: create it first (mkdir -p) so its owner is the one you want."
+    cfg_path = config_path or CONFIG_FILE
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        st = os.stat(cfg_path)
+    except FileNotFoundError:
+        data, st = {}, None
+    except (OSError, ValueError) as e:
+        return False, f"Cannot read {cfg_path}: {e}"
+    old = data.get("evidence_dir", "") or "(default: ~/Desktop/evidence)"
+    data["evidence_dir"] = new
+    tmp = cfg_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    if st:
+        os.chown(tmp, st.st_uid, st.st_gid)
+        os.chmod(tmp, st.st_mode & 0o7777)
+    else:
+        os.chmod(tmp, 0o644)
+    os.replace(tmp, cfg_path)
+    who = sanitize_field(_acting_user(), 64)
+    append_tamper_evident_log(cfg, 0.0, "CONFIG", "-", f"Evidence folder changed from {sanitize_field(old, 200)} to "
+                              f"{sanitize_field(new or '(default)', 200)} by {who}", queue=False)
+    note = (" Reports are refused while that volume is not mounted, rather than written unencrypted."
+            if new.startswith(REMOVABLE_PREFIXES) else "")
+    return True, f"[OK] Reports and evidence now go to {new or 'the default folder (~/Desktop/evidence)'}.{note} Recorded in the audit vault."
+
+
+def archive_evidence(cfg, src, dest=None, runner=None, now=None):
+    """Root: a tar archive of an evidence folder (owners, modes and times kept), compared with the original, with a
+    SHA-256 sidecar and the digest sealed in the vault. The original is never touched."""
+    runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True))
+    if os.geteuid() != 0:
+        return False, "Archiving evidence needs root (it reads every file and seals the digest): sudo cybershield --archive-evidence FOLDER"
+    src = os.path.abspath(os.path.expanduser(src)).rstrip("/")
+    if not os.path.isdir(src) or os.path.islink(src):
+        return False, f"{src} is not a folder."
+    dest = os.path.abspath(os.path.expanduser(dest)) if dest else os.path.join(evidence_base(cfg), "Archives")
+    problem = evidence_dir_problem(dest)
+    if problem:
+        return False, problem
+    if dest == src or dest.startswith(src + "/"):
+        return False, "The archive cannot be written inside the folder being archived."
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    stamp = datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+    name = f"{re.sub(r'[^A-Za-z0-9._-]', '_', os.path.basename(src))}-{stamp}.tar"
+    out = os.path.join(dest, name)
+    parent, base = os.path.dirname(src), os.path.basename(src)
+    r = runner(["tar", "-cpf", out, "-C", parent, base])
+    if r.returncode != 0:
+        return False, f"tar failed: {(r.stderr or '').strip()[:300]}"
+    r = runner(["tar", "-df", out, "-C", parent, base])
+    if r.returncode != 0:
+        return False, f"[MISMATCH] the archive differs from the folder (files changing while archiving?): {(r.stdout + r.stderr).strip()[:300]}"
+    files = len([l for l in runner(["tar", "-tf", out]).stdout.splitlines() if l and not l.endswith("/")])
+    digest = sha256_file(out)
+    with open(out + ".sha256", "w", encoding="utf-8") as f:
+        f.write(f"{digest}  {name}\n")
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Evidence archived: {sanitize_field(name, 120)} from "
+                              f"{sanitize_field(src, 160)} ({files} files, compared with the original) SHA256:{digest}", queue=False)
+    return True, (f"[OK] {out}\n     {files} files, identical to {src} (tar --compare), SHA-256 {digest}\n"
+                  f"     Digest sealed in the audit vault; sidecar {name}.sha256 beside it.\n"
+                  f"     The original was not touched. Check the archive later with: cd '{dest}' && sha256sum -c '{name}.sha256'")
 
 
 def set_auto_open(cfg, value, config_path=None):
@@ -6368,6 +6856,7 @@ def doctor(cfg, runner=command_output, now=None):
         add("OK" if pct >= 5 and free >= 500 * 2**20 else "FAIL", "Vault disk space", f"{free // 2**20} MiB free ({pct:.0f}%)")
     except OSError as e:
         add("WARN", "Vault disk space", str(e))
+    add(*system_disk_check())
     add(*resources_check(runner))
     if os.path.exists(AUDIT_LOG):
         add(*audit_rate_check(runner, now=now))
@@ -6595,7 +7084,9 @@ DASH_TEXT = {
            "footer": "MIT License · educational and lab use only · no warranty · ATT&CK matches are hypotheses, not attribution",
            "result": "Scan result", "close": "Close", "saved": "Saved", "reports": "Reports", "glossary": "Glossary", "academy": "Academy", "content": "Content updates",
            "labs": "Lab exercises", "controls": "Control self-assessment", "profile": "Questions only you can answer…",
-           "assessing": "Assessing the controls on this computer (a few seconds)…", "save": "Save and assess"},
+           "assessing": "Assessing the controls on this computer (a few seconds)…", "save": "Save and assess",
+           "privacy": "Privacy scan", "scanning": "Scanning your home folder (read-only)…",
+           "risks": "Risk register"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -6854,6 +7345,47 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         win.after(150, poll)
         return win
 
+    def risks_window():
+        win, done = result_window(t["risks"], t["assessing"], wrap="word"), []
+
+        def work():                                          # no Tk calls here: Tkinter is not thread-safe
+            results = assess_controls()
+            done.append(risk_text(risk_register(results, detections_by_rule(cfg)), results))
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            if not done:
+                win.after(150, poll)
+                return
+            win.text_box.configure(state="normal")
+            win.text_box.delete("1.0", "end")
+            win.text_box.insert("1.0", done[0], "hang")
+            win.text_box.configure(state="disabled")
+        threading.Thread(target=work, daemon=True).start()
+        win.after(150, poll)
+        return win
+
+    def privacy_window():
+        win, done = result_window(t["privacy"], t["scanning"], wrap="word"), []
+
+        def work():                                          # no Tk calls here: Tkinter is not thread-safe
+            done.append(privacy_text(privacy_scan()))
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            if not done:
+                win.after(150, poll)
+                return
+            win.text_box.configure(state="normal")
+            win.text_box.delete("1.0", "end")
+            win.text_box.insert("1.0", done[0], "hang")
+            win.text_box.configure(state="disabled")
+        threading.Thread(target=work, daemon=True).start()
+        win.after(150, poll)
+        return win
+
     def profile_window():
         """The questions only the user can answer, as choices; saved in the user's home folder."""
         data, prev = load_controls(), load_risk_profile().get("answers", {})
@@ -6871,13 +7403,13 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         button(bottom, t["save"], save, True).pack(side="right")
         button(bottom, t["close"], win.destroy).pack(side="right", padx=(0, 6))
         label(bottom, f"Stored only in {risk_profile_path()}", 8, fg=MUTED).pack(side="left")
-        for ctl in [c for c in data.get("controls", []) if c.get("check") == "declared"]:
+        for key, title, question in profile_questions(data):
             box = tk.Frame(win, bg=CARD, padx=12, pady=8)
             box.pack(fill="x", padx=12, pady=(10, 0))
-            label(box, f"{ctl['id']}: {ctl['title']}", 9, True, bg=CARD).pack(anchor="w")
-            tk.Label(box, text=ctl["question"], bg=CARD, fg=FG, font=("Sans", 9), justify="left", anchor="w",
+            label(box, f"{key}: {title}", 9, True, bg=CARD).pack(anchor="w")
+            tk.Label(box, text=question, bg=CARD, fg=FG, font=("Sans", 9), justify="left", anchor="w",
                      wraplength=760).pack(anchor="w", pady=(2, 4))
-            choice[ctl["id"]] = var = tk.StringVar(value=prev.get(ctl["id"], ""))
+            choice[key] = var = tk.StringVar(value=prev.get(key, ""))
             row = tk.Frame(box, bg=CARD)
             row.pack(anchor="w")
             for ans in DECLARED_ANSWERS:
@@ -6891,6 +7423,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         menu = tk.Menu(mb, tearoff=0, bg=CARD, fg=FG, activebackground=ACCENT, activeforeground="white")
         menu.add_command(label=t["controls"], command=controls_window)
         menu.add_command(label=t["profile"], command=profile_window)
+        menu.add_command(label=t["privacy"], command=privacy_window)
+        menu.add_command(label=t["risks"], command=risks_window)
         mb.configure(menu=menu)
         return mb
 
@@ -7430,6 +7964,14 @@ def main(argv=None):
                    "with --step N --result: record a step (root)")
     g.add_argument("--controls", nargs="?", const="", metavar="CTL-ID", help="control self-assessment of this computer (risk): "
                    "evidence, why each control matters, how to fix; run without sudo for the desktop settings")
+    g.add_argument("--set-evidence-dir", metavar="FOLDER", help="root: where reports and evidence are written (for example "
+                   "inside a VeraCrypt volume; refused while it is not mounted); 'default' restores ~/Desktop/evidence")
+    g.add_argument("--archive-evidence", metavar="FOLDER", help="root: tar archive of an evidence folder, compared with the "
+                   "original, SHA-256 sidecar and digest sealed in the vault (the original is not touched); --to sets where")
+    g.add_argument("--risks", action="store_true", help="risk register: six scenarios for a home computer, likelihood and "
+                   "impact before and after the controls, raised by recent detections, with the treatments that help most")
+    g.add_argument("--privacy-scan", action="store_true", help="personal data outside encryption and where it leaks (Trash, "
+                   "thumbnails, swap, program history); read-only")
     g.add_argument("--risk-profile", action="store_true", help="answer the questions only you can (offline backup, restore "
                    "tested, two-factor sign-in, incident contacts); stored in your home folder")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
@@ -7441,7 +7983,8 @@ def main(argv=None):
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
-    ap.add_argument("--to", metavar="PATH", help="with --restore: where to put the file instead of its original path")
+    ap.add_argument("--to", metavar="PATH", help="with --restore: where to put the file instead of its original path; with --archive-evidence: "
+                    "the folder for the archive (default: the evidence folder's Archives)")
     ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
     ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
@@ -7604,6 +8147,18 @@ def main(argv=None):
         return 0
     if a.risk_profile:
         return risk_profile_interactive()
+    if a.privacy_scan:
+        print(privacy_text(privacy_scan()))
+        return 0
+    if a.risks:
+        results = assess_controls()
+        print(risk_text(risk_register(results, detections_by_rule(cfg)), results))
+        return 0
+    if a.set_evidence_dir is not None or a.archive_evidence:
+        ok, msg = (set_evidence_dir(cfg, a.set_evidence_dir) if a.set_evidence_dir is not None
+                   else archive_evidence(cfg, a.archive_evidence, a.to))
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.lesson:
         alert = None
         rid = a.lesson
@@ -7661,5 +8216,17 @@ def main(argv=None):
     return 0
 
 
+def run_cli(argv=None):
+    """main(), quiet when the output is cut short (cybershield --controls | head): the way the Python documentation
+    recommends handling SIGPIPE, so the reader's exit is not reported as an error."""
+    try:
+        code = main(argv)
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 141                                   # 128 + SIGPIPE, as the shell reports it
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_cli())

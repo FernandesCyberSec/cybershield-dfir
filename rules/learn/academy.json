@@ -19,7 +19,8 @@
    ],
    "lessons": [
     "cs-lin-022",
-    "cs-lin-023"
+    "cs-lin-023",
+    "cs-lin-038"
    ],
    "terms": [
     "auditd",
@@ -273,7 +274,7 @@
     "Controls need evidence. A questionnaire asks 'do you back up?'; an assessor asks 'how do you know?'. That is why every line of cybershield --controls shows its evidence and the command that produced it, and why the four answers only you can give (cybershield --risk-profile) are labelled as declared: they are weaker evidence, as in any audit. The CIS Controls v8.1 Implementation Group 1 (IG1) is the published minimum, 'essential cyber hygiene'; most of the controls checked here are IG1 Safeguards, each mapped also to NIST CSF 2.0 and ISO/IEC 27001:2022 Annex A.",
     "Inherent risk is the risk before controls; residual risk is what remains after them. Treating a risk means choosing one of four options (ISO 31000 6.5; ISO/IEC 27005 clause 8): reduce it with controls, avoid it by stopping the activity, transfer it (insurance, a contract) or accept it knowingly. Insurance transfers the financial consequence, not the event: the files are still encrypted, the data still leaked. This is why insurers price, and sometimes refuse, cover according to the controls in place: an uncontrolled risk is not insurable at a reasonable price.",
     "How insurers look at it. Before offering cover and setting its price, cyber insurers commonly ask about a short list of key controls: two-factor sign-in for remote and administrator access; email and web filtering; encrypted, tested backups kept away from the computer; control of administrator accounts; endpoint detection and response; patching and vulnerability management; an incident response plan; security awareness training; hardening, including closing remote desktop; logging and monitoring; replacing or isolating end-of-life systems; and supply-chain risk management. Insurance transfers part of the financial loss, not the incident: the controls are what make the incident less likely and smaller. Each control in cybershield --controls says which of these it relates to.",
-    "Quantifying risk. Matrices of 'low, medium, high' are quick but hard to compare or add up. FAIR (Factor Analysis of Information Risk; the Open Group standards O-RT and O-RA, and the FAIR Institute's model) defines risk as the probable frequency and probable magnitude of future loss. Loss event frequency comes from how often a threat acts and how often it succeeds; loss magnitude adds primary losses (recovery, replacement) and secondary ones (fines, reputation). The result is a range in money per year, which is what a board, or an insurer, can weigh against the cost of a control. The next CyberShield version builds a risk register for this computer on these ideas.",
+    "Quantifying risk. Matrices of 'low, medium, high' are quick but hard to compare or add up. FAIR (Factor Analysis of Information Risk; the Open Group standards O-RT and O-RA, and the FAIR Institute's model) defines risk as the probable frequency and probable magnitude of future loss. Loss event frequency comes from how often a threat acts and how often it succeeds; loss magnitude adds primary losses (recovery, replacement) and secondary ones (fines, reputation). The result is a range in money per year, which is what a board, or an insurer, can weigh against the cost of a control. cybershield --risks keeps to the simpler qualitative method, so every step can be checked by hand: six scenarios for a home computer (ransomware, account takeover, theft, remote intrusion, hidden malware, data loss), each with a likelihood and an impact from 1 to 5, the likelihood raised by related detections of the last 90 days and both lowered by the controls in place, giving the inherent and the residual risk and the treatments that would lower it most.",
     "Limits, honestly. This is a self-assessment of one home computer, for learning; it is not an audit, an insurance assessment or a certification. The weights (1 to 3) are CyberShield's judgement of how much risk each control removes, not a standard's. A high posture does not mean safe, and a low one does not mean compromised: it shows where effort would reduce risk most. PRACTICE: run cybershield --risk-profile, then cybershield --controls; fix the first priority, run it again, and write down what changed and why."
    ],
    "lessons": [],
@@ -287,7 +288,8 @@
     "CIS Implementation Group 1",
     "Posture (control self-assessment)",
     "Cyber insurance",
-    "FAIR"
+    "FAIR",
+    "Risk register"
    ]
   }
  ],
@@ -2291,6 +2293,67 @@
     "Hidden files or folders in /tmp or /dev/shm",
     "Files with AI indicators (cs-lin-033) or followed by credential reads (cs-lin-024) and connections (cs-lin-027)",
     "Run by a document viewer or browser (cs-lin-036)"
+   ]
+  },
+  "cs-lin-038": {
+   "objectives": [
+    "Read a disk-space warning and tell which filesystem it is about",
+    "Find what filled the disk, and free space without losing evidence",
+    "Explain why a full disk is a security problem, not only an inconvenience"
+   ],
+   "concept": "Every record CyberShield keeps (logs, the vault, quarantine, reports) needs free space on the system disk. When the filesystem fills, writes fail: programs crash, the journal drops messages, auditd can stop recording, and the vault cannot add entries, so detections made while it is full are lost. Ordinary users hit the wall before root does, because ext4 keeps about 5% reserved for root; that is why a desktop can misbehave while system services still run. The health monitor checks / and /var/log every five minutes and writes DISK_LOW at 90%, DISK_CRITICAL at 97% and DISK_OK when usage falls back under 85%. Most of the time the cause is ordinary (virtual machine disks, downloads, snapshots), but filling a disk on purpose is also a way to stop logging, so a sudden fill right after other detections deserves a look.",
+   "sample": "2026-12-09T16:05:00.000Z oem cybershield-health: DISK_LOW mount=/ used=93% free=17.2GiB",
+   "fields": [
+    [
+     "DISK_LOW",
+     "the filesystem passed 90% (DISK_CRITICAL: 97%, almost nothing left)"
+    ],
+    [
+     "mount=/",
+     "which filesystem: / is the system; /var/log appears only when the logs are on a separate one"
+    ],
+    [
+     "used=93%",
+     "how full it is, as df shows it (the 5% reserved for root is not counted as free)"
+    ],
+    [
+     "free=17.2GiB",
+     "the space ordinary programs can still use"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "See how full each filesystem is",
+     "cmd": "df -h / /var/log",
+     "expect": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p6  246G  229G  4,3G  99% /",
+     "interpret": "Use% is what the warning reports. Avail is what your programs can still write; root has a small reserve beyond it."
+    },
+    {
+     "title": "Find what grew, largest first",
+     "cmd": "sudo du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -20",
+     "expect": "151G\t/home/mint/VirtualBox VMs\n22G\t/home/mint/.local",
+     "interpret": "-x stays on this filesystem. Virtual machines, downloads, caches and snapshots are the usual answers; a large file you do not recognise is the one to explain."
+    },
+    {
+     "title": "Check nothing is filling it right now",
+     "cmd": "sudo find / -xdev -type f -mmin -60 -size +100M -exec ls -lh {} \\; 2>/dev/null",
+     "expect": "-rw------- 1 mint mint 32G Dec  9 15:58 /home/mint/VirtualBox VMs/Kali/Kali.vdi",
+     "interpret": "Large files changed in the last hour: a running virtual machine or a download is ordinary; a file growing in /tmp or a log growing without end is not."
+    },
+    {
+     "title": "After freeing space, check nothing was lost",
+     "cmd": "sudo cybershield --doctor | grep -E 'System disk|Audit vault|Log '",
+     "expect": "[OK  ] System disk  / 76% used, 57.0GiB free\n[OK  ] Audit vault  [VERIFIED] All 6434 audit entries intact",
+     "interpret": "The vault chain must still verify; if detections happened while the disk was full, compare their times with the gaps in the logs."
+    }
+   ],
+   "benign": [
+    "Virtual machine disks, downloads or backups written to the system disk",
+    "Snapshots kept on the system disk"
+   ],
+   "malicious": [
+    "A disk filled quickly right after other detections, especially by a file in /tmp or a growing log",
+    "Log or vault write errors followed by activity that left no record"
    ]
   }
  }

@@ -696,6 +696,42 @@
      "without": "sudo grep -oE ' user=[a-z_][a-z0-9_-]*' /var/log/auth.log | sort | uniq -c | sort -rn | head"
     }
    ]
+  },
+  "disk-full": {
+   "title": "Disk nearly full",
+   "rules": [
+    "cs-lin-038"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "How full, and what grew",
+     "cmd": "df -h / /var/log && sudo du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -15",
+     "why": "Tells which filesystem and which folders take the space, before anything is moved or deleted.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Is something filling it now",
+     "cmd": "sudo find / -xdev -type f -mmin -60 -size +100M -exec ls -lh {} \\; 2>/dev/null",
+     "why": "A file growing fast in /tmp or an endless log is a different problem from old virtual machines.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Free space that is safe to free",
+     "cmd": "sudo apt clean && sudo journalctl --vacuum-size=200M && df -h /",
+     "why": "Removes downloaded package files and old journal entries only; move large personal files (virtual machines, videos) to another disk rather than deleting them.",
+     "changes_system": true
+    },
+    {
+     "phase": "Recover",
+     "title": "Check the vault and the logs",
+     "cmd": "sudo cybershield --doctor",
+     "why": "The vault must still verify; detections made while the disk was full may be missing, so note the period in any report.",
+     "changes_system": false
+    }
+   ]
   }
  }
 }

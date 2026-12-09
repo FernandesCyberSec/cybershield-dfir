@@ -768,5 +768,18 @@
    "https://attack.mitre.org/techniques/T1204/002/",
    "https://attack.mitre.org/techniques/T1105/"
   ]
+ },
+ "cs-lin-038": {
+  "what": "The system or log disk passed 90% (or 97%).",
+  "why": "A full disk stops programs, logs and the audit vault from writing: detections made then are lost.",
+  "attacker": "No technique; filling a disk on purpose can stop logging.",
+  "steps": [
+   {
+    "title": "How full, and what grew",
+    "cmd": "df -h / /var/log && sudo du -xh --max-depth=2 / 2>/dev/null | sort -rh | head -15"
+   }
+  ],
+  "lab": null,
+  "refs": []
  }
 }
