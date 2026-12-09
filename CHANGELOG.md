@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.26.1] - 2026-12-09 (content 2026.12.09.6)
+### Fixed
+- cs-lin-019 alerted twice at 10:18 on AIDE's daily check rotating its own report (`rm`, `gzip`, `mv` of `/var/log/aide/aide.log*` by `_aide`, outside any session; seen on 2026-12-09). Excluded by file, like dmesg and process accounting; any other file in the same event still alerts. The lesson mentions it.
+- A lesson applied to a real alert showed "(not in this line)" for fields written with another service or process id (`pam_unix(su-l:auth)` against the example's `pam_unix(sudo:auth)`, `sshd[1234]` against `sshd[7781]`); they are now matched as fields.
+
 ## [4.26.0] - 2026-12-09 (content 2026.12.09.5)
 ### Added
 - **File quarantine**: `sudo cybershield --quarantine PATH --reason TEXT`, `--quarantine-list`, `--restore QID --reason TEXT [--to PATH]`. Compressed, read-only, root-only store with SHA-256/MD5, owner, permissions, times, file type, AI indicators, optional YARA matches and the processes still running from the file; copy verified before removal; vault records; operating-system files, links and CyberShield's own files refused; restore checks the hash, never overwrites and restores owner, mode and mtime. `--doctor` checks the store stays root-only. The persistence, APT and AI playbooks contain with it; glossary term "Quarantine".

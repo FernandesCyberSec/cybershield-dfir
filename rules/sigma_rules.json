@@ -825,13 +825,15 @@
     "note": "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log.",
     "path_exclude": [
       "^/var/log/dmesg(\\.[0-9]+)?(\\.gz|\\.new)?$",
-      "^/var/log/account/pacct\\.[0-9]+\\.gz$"
+      "^/var/log/account/pacct\\.[0-9]+\\.gz$",
+      "^/var/log/aide/aide\\.log(\\.[0-9]+)?(\\.gz|\\.new)?$"
     ],
     "falsepositives": [
       "Administrators cleaning old logs by hand",
       "Applications rotating their own logs (fix them at the source when possible, e.g. rkhunter APPEND_LOG=1, AIDE with >> instead of >)",
       "dmesg.service rotating /var/log/dmesg at boot with savelog (rm, gzip, mv): excluded only when every file of the event is a dmesg log",
       "The acct package's daily job deleting the oldest compressed process-accounting archive (pacct.N.gz): excluded by file",
+      "AIDE's daily check rotating its own report (/var/log/aide/aide.log*) with savelog: excluded by file",
       "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary",
       "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
     ],

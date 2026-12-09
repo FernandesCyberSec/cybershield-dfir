@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.26.0"
+__version__ = "4.26.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3905,6 +3905,16 @@ def evidence_fields(lesson, line):
                     vals.append(f"{name}={m.group(1)}")
             rows.append((key, " ".join(vals) or None, meaning))
         else:
+            m = re.match(r"([\w.-]+)\(", key)              # pam_unix(sudo:auth) -> pam_unix(...) with any service
+            if m:
+                hit = re.search(rf"{re.escape(m.group(1))}\([^)]*\)", line)
+                rows.append((key, hit.group(0) if hit else None, meaning))
+                continue
+            m = re.match(r"([\w.-]+)\[\d+\]", key)          # sshd[7781] -> sshd[any pid]
+            if m:
+                hit = re.search(rf"{re.escape(m.group(1))}\[\d+\]", line)
+                rows.append((key, hit.group(0) if hit else None, meaning))
+                continue
             word = key.split("[")[0].split(":")[0].strip()
             rows.append((key, word if word and word in line else None, meaning))
     return rows

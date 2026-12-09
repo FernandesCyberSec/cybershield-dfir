@@ -663,7 +663,7 @@
     "Read an auditd SYSCALL record for a deletion",
     "Separate routine rotation from destruction using the program, the session and the files"
    ],
-   "concept": "Deleting, renaming or emptying files in /var/log destroys evidence (ATT&CK T1685.006). auditd watches /var/log with key cs_logwipe. Logs are also rotated every day by logrotate, journald, package tools and some boot jobs, so the rule excludes those programs and, for jobs that use generic tools (rm, gzip, mv) such as dmesg's or process accounting's daily savelog, it judges the files touched: only when every file of the event is that job's own rotated log.",
+   "concept": "Deleting, renaming or emptying files in /var/log destroys evidence (ATT&CK T1685.006). auditd watches /var/log with key cs_logwipe. Logs are also rotated every day by logrotate, journald, package tools and some boot jobs, so the rule excludes those programs and, for jobs that use generic tools (rm, gzip, mv) such as the daily savelog of dmesg, process accounting and AIDE's own report, it judges the files touched: only when every file of the event is that job's own rotated log.",
    "sample": "type=SYSCALL msg=audit(1796813514.221:1204): arch=c000003e syscall=263 success=yes exit=0 a0=ffffff9c a1=55d2c8 a2=0 a3=0 items=2 ppid=3120 pid=3388 auid=1000 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts0 ses=3 comm=\"rm\" exe=\"/usr/bin/rm\" subj=unconfined key=\"cs_logwipe\"",
    "fields": [
     [
@@ -714,7 +714,7 @@
    "benign": [
     "logrotate, journald, dpkg/apt (excluded by binary)",
     "Boot jobs recreating their own log outside any session (gpu-manager, Xorg)",
-    "Daily rotation of dmesg and process accounting archives (excluded by file)",
+    "Daily rotation of dmesg, process accounting and AIDE report archives (excluded by file)",
     "An administrator freeing space, documented"
    ],
    "malicious": [
