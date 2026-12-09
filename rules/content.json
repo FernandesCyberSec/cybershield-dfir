@@ -1,5 +1,5 @@
 {
  "_comment": "Version of the program's content (rules, playbooks, Academy, glossary, references). Content packs carry it; the installer never replaces newer content with older.",
- "content_version": "2026.12.09.10",
- "engine_min": "4.31.0"
+ "content_version": "2026.12.09.11",
+ "engine_min": "5.0.0"
 }

@@ -4,6 +4,34 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.0.0] - 2026-12-09 (content 2026.12.09.11)
+A new major version: content packs for 5.x need engine 5.0.0 (new `explanations.json`, new fields in `controls.json`).
+
+### Added
+- **Risk centre** (`cybershield --risk-centre [RSK-ID]`, dashboard **Risk > Risk centre**, tabs Overview, Register, Treatment, Controls): 5 x 5 heat map with inherent and residual positions; key risk indicators (risks above appetite, decisions missing or overdue, control tests due, alerts untriaged over 24 h, posture trend); treatment plan.
+- **Treatment decisions** (`cybershield --treat RSK-ID --option mitigate|transfer|accept|avoid --owner NAME --reason TEXT [--due YYYY-MM-DD] [--days N]`): owner and reason required, accepted risks get a review date (at most 365 days), earlier decisions kept in a history. **Risk appetite** (`--appetite Low|Medium|High`, default Medium).
+- **Questions a risk professional asks**, answered from this computer: for each scenario (`cybershield --risks RSK-ID`) asset, threat and vulnerability; cause, event and consequence; why this likelihood (with the alerts per rule) and this impact; inherent versus residual; appetite; the four treatments for this scenario; owner and review; early warning; physical side; the alerts that touched it. For each control (`cybershield --controls CTL-ID`) what risk it reduces and how; whether it works (evidence, last and next test, last change of status); its type; what still covers each scenario if it fails silently; frameworks; whether insurers ask for it.
+- **Control tests kept**: every assessment records each control's status, evidence and its SHA-256 in `~/.config/cybershield/control-tests.jsonl`, each line chaining the previous one; next test due by control (`test_every_days`); risk history for the trend (`risk-history.jsonl`, at most hourly).
+- **Explained detections** (`rules/learn/explanations.json`, validated content): EXP-AUDIT-RELOAD (cs-lin-021 `op=remove_rule` within 3 minutes of dpkg, apt or the CyberShield installer; never `audit_enabled=0`), EXP-INSTALLER-EXTRACT (cs-lin-037 from `/tmp/cybershield-install.*`), EXP-MAINT-LOGS (cs-lin-019) and EXP-MAINT-SERVICE (cs-lin-015) inside a declared maintenance window. Recorded, sealed and exported with the reason; not queued, not notified, not counted as risk. `cybershield --explained` lists them with why they are benign and how to check.
+- **Maintenance windows**: `sudo cybershield --maintenance MINUTES --reason TEXT` (1-240 min, reason recorded in the vault; `--maintenance 0` closes it), with a history used by the what-changed comparison.
+- **What changed, explained** (`sudo cybershield --changes`, and every 6 hours by the service): snapshot of accounts, privileged groups, sudo rules, SUID/SGID programs, desktop autostart, listening ports (exposed or loopback), packages and the persistence files; each change explained by the package that ships the file (dpkg.log and dpkg-query), the CyberShield installer, a system account created during an installation, or a maintenance window. New rule **cs-lin-039** "Unexplained Change to Accounts, Privileges or Exposure" (score 7.4) for unexplained changes in the categories the file integrity monitor does not already cover; full lesson in M4, playbook, Wazuh rule 100253.
+- **Decoys**: the installer also plants an unused SSH private key (`~/.ssh/id_ed25519_backup` and root's) without a `.pub` file; `sudo cybershield --decoys` shows each decoy, whether it is intact and watched, and how many times something read it.
+- **Vault seals**: daily (and `sudo cybershield --seal`) count, last digest and time of the last entry, copied to the evidence folder and the mirror folder; `--verify` checks every copy and reports a vault that no longer matches a seal.
+- The triage console's Learn tab: **"Which risk does this alert touch?"** with a button that opens the scenario in the risk centre (`--risk-centre-gui`).
+- Academy: M10 on managing risk (owners, decisions, appetite, control tests, KRIs, the loop with detection); M5 on seals and narrow benign explanations. Glossary: eight terms (65 in all).
+
+### Changed
+- **The risk register counts only the triage queue**: alerts that reached the queue in the last 90 days and were not closed as false positive or benign, a burst in the same second once; the evidence line names the count per rule. Below-threshold, excepted and explained detections no longer raise a risk you cannot triage.
+- `--top` shows *explained*, *excepted* and *not queued* in the state column, with a legend.
+- `--verify` says between which two entries the chain broke.
+- Scenarios carry asset, vulnerability, cause, event, consequence, why the impact, early warning, physical side and the meaning of each treatment; controls carry their type (preventive, detective, corrective, recovery) and test frequency. Both validated.
+- `--days` has no fixed default any more (30 for `--except`, 180 for an accepted risk).
+
+### Fixed
+- CI failed on 4.30.0 and 4.31.0 because `SHA256SUMS.txt` was not regenerated after the last edits of those versions (their rewritten commits carry the right file). A new test (`tests/test_checksums.py`) runs the same checks as CI, so a stale checksum file fails locally before a release.
+- The installer printed "v4.27" in its banner, the service description and its last message since 4.27: it now reads the version from the engine.
+- The release workflow failed for 4.31.0 when the release was created at the same moment by the content-pack upload (`Release.tag_name already exists`): it now creates the release only if missing, accepts that race, always attaches the installer and refreshes the notes.
+
 ## [4.31.0] - 2026-12-09 (content 2026.12.09.10)
 ### Added
 - **Risk register** (`cybershield --risks`, dashboard **Risk > Risk register**): six scenarios for a home computer (ransomware, online account takeover, laptop or disk stolen, remote intrusion, malware staying hidden, data loss), likelihood and impact 1-5, inherent and residual risk on a 5 x 5 matrix (Low <= 4, Medium <= 9, High <= 16, Critical). Related detections of the last 90 days not closed as false positive or benign raise the likelihood (+1, +1 more if one was confirmed); each control in place lowers likelihood or impact by a stated amount (half for PARTIAL). Lists the treatments that would lower each risk most. Scenarios live in `controls.json` and are validated with the content.

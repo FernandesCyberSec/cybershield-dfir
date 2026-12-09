@@ -55,9 +55,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt \
-              --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
-          fi
+          # The release may be created at the same moment by someone publishing a content pack to it: create it if it
+          # is missing (a failure because it now exists is fine), then always attach and refresh the notes.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag || \
+            gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md

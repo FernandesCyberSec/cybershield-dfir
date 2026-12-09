@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-4.31.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-4.31.0.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-4.31.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-4.31.0.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-5.0.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-5.0.0.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-5.0.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-5.0.0.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-4.31.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-5.0.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -309,7 +309,7 @@ cybershield --lesson 1             # the same lesson applied to alert 1 of --lis
 cybershield --lab cs-lin-014       # practise: a real detection on your machine, undone afterwards
 ```
 
-Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, the lab, the playbook and the references. **Applied to a real alert** (`--lesson ALERT`, and the triage console's Learn tab), the lesson quotes that alert's whole log line, shows the value of every field it explains as recorded, and adapts the investigation commands to the alert's own path, address or account. Progress (lessons read, labs detected, cases studied) is kept in `~/.local/share/cybershield`. All 37 Linux rules have full lessons. Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
+Each full lesson has objectives, the concept, **how the rule decides** (generated from the compiled rule, so it can never disagree with the engine), an **annotated example log line** (a test checks that it really triggers the rule), an **investigation step by step with example output and how to read it**, benign vs malicious indicators, the lab, the playbook and the references. **Applied to a real alert** (`--lesson ALERT`, and the triage console's Learn tab), the lesson quotes that alert's whole log line, shows the value of every field it explains as recorded, and adapts the investigation commands to the alert's own path, address or account. Progress (lessons read, labs detected, cases studied) is kept in `~/.local/share/cybershield`. All 39 Linux rules have full lessons. Also in the dashboard (**Learn > Academy**) and linked from the triage console's Learn tab.
 
 ### Risk: control self-assessment (v4.30)
 
@@ -341,11 +341,33 @@ sudo cybershield --archive-evidence ~/evidence --to /media/veracrypt1/Evidencias
 * **Disk nearly full (cs-lin-038)**: the health monitor writes `DISK_LOW` at 90% and `DISK_CRITICAL` at 97% for `/` and `/var/log`; a full disk stops logs and the vault from writing. Also a **System disk** line in `--doctor`.
 * Dashboard: **Risk > Risk register** and **Risk > Privacy scan**.
 
+### Version 5: trust in the data, and managing risk (v5.0)
+
+```bash
+cybershield --risk-centre          # heat map, key risk indicators, treatment plan (Dashboard > Risk > Risk centre: tabs)
+cybershield --risks RSK-ACCOUNT    # one scenario, with the questions a risk professional asks, answered from this computer
+cybershield --treat RSK-ACCOUNT --option mitigate --owner "$USER" --reason "two-factor on e-mail and bank" --due 2027-01-31
+cybershield --appetite Medium      # the highest residual level you accept; scenarios above it need a decision
+sudo cybershield --changes         # what changed since the last snapshot, each change with what explains it
+sudo cybershield --maintenance 30 --reason "moving logs to the encrypted volume"   # declare planned work first
+cybershield --explained            # detections explained by an installation or a maintenance window, and how to check
+sudo cybershield --decoys          # the decoy files: intact, watched, read or not
+sudo cybershield --seal            # seal the vault now (also daily); --verify then catches a rebuilt chain
+```
+
+* **Risk centre** (Overview, Register, Treatment, Controls): a 5 x 5 heat map with each scenario before and after the controls; key risk indicators (risks above appetite, decisions missing or overdue, control tests due, alerts untriaged over 24 h, posture trend); a treatment decision per scenario with **owner, reason, due date**, and a **review date** for accepted risks (at most a year); every control test kept with its evidence and SHA-256 (chained records) and a next test date by control type; and, for every scenario and control, the questions a risk professional asks (asset, threat, vulnerability; cause, event, consequence; why this likelihood and impact; inherent versus residual; appetite; treatment options; owner; early warning; the physical side; which controls still cover a scenario if one fails silently; which frameworks and insurers ask for it).
+* **Only what can be triaged counts as risk**: the register counts alerts that reached the queue and were not closed as false positive or benign, shown per rule. `--top` tells queued, explained, excepted and below-threshold detections apart.
+* **Explained detections** (`explanations.json`, content): an audit-rule reload during an installation (never `audit_enabled=0`), the installer running from its own temporary folder, logs cleaned or a service created inside a declared **maintenance window**. They are recorded and sealed, but kept out of the queue and the risk register. The program no longer alerts about its own installation.
+* **What changed, explained** (baseline drift, every 6 hours): accounts, privileged groups, sudo rules, SUID/SGID programs, autostart entries, ports open to the network, packages and persistence files, each change tied to the package that ships it (dpkg.log), the CyberShield installer or a maintenance window. Unexplained changes to accounts, privileges, SUID, autostart or exposed ports raise **cs-lin-039**.
+* **Decoys**: a second kind, an unused SSH key (no `.pub`, so desktop keyrings never read it), next to the cloud credentials decoy.
+* **Vault seals**: the count and last digest, daily, copied to the evidence and mirror folders; `--verify` names the two entries around a break and catches a chain rebuilt by someone holding the key.
+* The triage console's Learn tab says **which risk the alert touches**, with a button that opens it in the risk centre.
+
 CyberShield is a professional tool and a teaching tool, kept in separate layers: the vault, the forensic reports and the SIEM export hold only facts and method; the explanations live in the console and the command line, and are marked "not part of the evidence".
 
 * **A learning card for every Linux rule** (`rules/learn/linux.json`), in the same step format as the triage console: what it is, why it matters, the attacker's side (ATT&CK), numbered investigation steps with their commands, a **safe lab exercise** with the alert to expect and the command that undoes it, and references. Shown in the console's **4. Learn** tab and by `cybershield --explain RULE`.
 * **Guided lab exercises (v4.20):** `cybershield --lab` lists them; `cybershield --lab cs-lin-014` (as your normal user) shows the command and its undo, asks you to type RUN, runs it, waits up to 2 minutes for the expected detection and reports how many seconds it took. The undo always runs, also on Ctrl+C or an error. The exercise is recorded in the audit vault as a `LAB` record (not a detection), and the alerts it raised are closed as *benign* with the exercise id, so the queue stays about real activity.
-* **Glossary (v4.20):** `cybershield --glossary` (or `--glossary custody`) explains 57 terms used by the program and the reports (exhibit, order of volatility, TTP, RTC, significant incident...), says where each appears in CyberShield and cites the related provisions. Also a **Glossary** and a **Lab exercises** window in the dashboard.
+* **Glossary (v4.20):** `cybershield --glossary` (or `--glossary custody`) explains 65 terms used by the program and the reports (exhibit, order of volatility, TTP, RTC, significant incident...), says where each appears in CyberShield and cites the related provisions. Also a **Glossary** and a **Lab exercises** window in the dashboard.
 * **Top N:** `cybershield --top 10 --hours 24` lists the most severe detections of a period, with their triage state.
 * **ATT&CK actor hypotheses:** `cybershield --actors --hours 24` compares the techniques detected in the period with what MITRE ATT&CK® documents for 230 groups and campaigns (offline, `integrations/attack/attack_groups.json`, regenerated with `tools/attack_groups.py` from the official STIX data). Each technique weighs by rarity (a technique used by 2 groups says much more than one used by 120); at least 3 different techniques are needed. The output starts with a warning that shared techniques **do not prove** who attacked, lists the alternative explanations, and explains the calculation ("Why these groups?").
 

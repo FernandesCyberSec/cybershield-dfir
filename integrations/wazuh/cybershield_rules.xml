@@ -398,6 +398,16 @@
     <group>linux,sigma,high,</group>
   </rule>
 
+  <rule id="100253" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-039$</field>
+    <description>CyberShield cs-lin-039: Unexplained Change to Accounts, Privileges or Exposure on $(host) (score 7.4)</description>
+    <mitre>
+      <id>T1098</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

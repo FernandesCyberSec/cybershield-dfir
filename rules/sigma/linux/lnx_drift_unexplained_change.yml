@@ -1,0 +1,41 @@
+title: Unexplained Change to Accounts, Privileges or Exposure
+id: 7f2c4e81-3a9d-4b6e-9c15-2d8e0a4b6f39
+status: experimental
+description: "Comparing two snapshots of this computer, CyberShield found a change that no package installation (dpkg.log), CyberShield installer run or declared maintenance window explains: a new or changed local account, a new member of a privileged group (sudo, adm, docker, lxd, disk...), a changed sudo rule, a new SUID or SGID program, a new desktop autostart entry or a new port open to the network. These are the changes an intruder makes to keep or widen access; on a home computer almost every legitimate one comes with an installation or a decision you remember."
+references:
+    - https://attack.mitre.org/techniques/T1136/001/
+    - https://attack.mitre.org/techniques/T1098/
+    - https://attack.mitre.org/techniques/T1548/
+    - https://attack.mitre.org/techniques/T1547/013/
+author: Joao Fernandes
+date: 2026-12-09
+tags:
+    - attack.persistence
+    - attack.privilege_escalation
+    - attack.t1136.001
+    - attack.t1098
+    - attack.t1548.001
+    - attack.t1548.003
+    - attack.t1547.013
+logsource:
+    product: linux
+    service: cybershield_behaviour
+detection:
+    selection:
+        - 'cybershield-drift: UNEXPLAINED'
+    condition: selection
+falsepositives:
+    - "A change you made by hand outside a maintenance window (adding yourself to a group, a sudo rule, an app that starts at login): declare a window first with sudo cybershield --maintenance 30 --reason TEXT"
+    - "Software installed without dpkg (AppImage, Flatpak, snap, pip, a .run installer) that adds an autostart entry or opens a port"
+level: high
+cybershield:
+    id: cs-lin-039
+    cvss: 7.4
+    sla: 4 h (High)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0003 Persistence
+    mitre: 'T1098 Account Manipulation'
+    cwe: CWE-269 (Improper Privilege Management)
+    sensor: CyberShield what-changed snapshots (every 6 h and sudo cybershield --changes)
+    references: [ISO27001-A.8.9, ISO27001-A.8.2, ISO27001-A.5.18, CSF-DE.CM-09]
+    note: "The line names the category, the change and the item. sudo cybershield --changes shows it with the before and after values, the ATT&CK technique and the command to check it."

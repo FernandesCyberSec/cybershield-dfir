@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.31.0"
+__version__ = "5.0.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -232,13 +232,20 @@ def check_vault(cfg):
         return 3, "[UNVERIFIED] No read access to the audit log. Run: sudo cybershield --verify"
 
     expected = GENESIS
+    digests = []
     for idx, line in enumerate(lines, 1):
         if " | PREV_HASH:" not in line:
-            return 2, f"[TAMPER] Missing chain value at line {idx}."
+            return 2, f"[TAMPER] Missing chain value at line {idx}{_gap_where(lines, idx)}."
         recorded = line.rsplit(" | PREV_HASH:", 1)[1].strip()
         if not hmac.compare_digest(recorded, expected):
-            return 2, f"[TAMPER] Broken chain at line {idx}."
+            return 2, f"[TAMPER] Broken chain at line {idx}{_gap_where(lines, idx)}."
         expected = chain_digest(line, key)
+        digests.append(expected)
+    for seal in read_seals(cfg):
+        n = seal.get("count", 0)
+        if n > len(digests) or not hmac.compare_digest(str(seal.get("last_digest")), digests[n - 1] if n else GENESIS):
+            return 2, (f"[TAMPER] The seal of {seal.get('sealed')} recorded {n} entries ending in {str(seal.get('last_digest'))[:16]}; "
+                       f"the vault no longer matches it: entries up to {seal.get('last_entry_time')} were removed or rewritten.")
 
     if lines or head:
         if head is None:
@@ -266,7 +273,79 @@ def check_vault(cfg):
         except OSError as e:
             mirror_note = f" Remote mirror not readable ({e.strerror}): cross-check skipped."
     mode = "HMAC-SHA256" if key else "plain SHA-256, no key: anyone with write access could rebuild the chain"
-    return 0, f"[VERIFIED] All {len(lines)} audit entries intact ({mode}).{mirror_note}"
+    seals = read_seals(cfg)
+    seal_note = (f" {len(seals)} daily seal(s) match, the last of {seals[-1].get('sealed')}." if seals else "")
+    return 0, f"[VERIFIED] All {len(lines)} audit entries intact ({mode}).{mirror_note}{seal_note}"
+
+
+def _entry_time(line):
+    return line[1:line.index("]")] if line.startswith("[") and "]" in line else "?"
+
+
+def _gap_where(lines, idx):
+    """' (between <time of the last good entry> and <time of this one>)' for a break at line idx (1-based)."""
+    before = _entry_time(lines[idx - 2]) if idx >= 2 else "the start of the vault"
+    return f": after the entry of {before} and before the one of {_entry_time(lines[idx - 1])}"
+
+
+# Daily seals (v5.0): the count and last digest of the vault, written once a day to the vault folder and copied to
+# the evidence folder and the remote mirror folder when they are mounted. A seal kept elsewhere proves later that
+# nothing before it was removed or rewritten, even by someone who holds the vault key and rebuilds the chain.
+
+SEAL_INTERVAL_SEC = 24 * 3600
+SEAL_FILE = "cybershield-seals.jsonl"
+
+
+def seal_paths(cfg):
+    out = [os.path.join(vault_paths(cfg)["dir"], SEAL_FILE)]
+    for d in (str(cfg.get("evidence_dir") or "").strip(), str(cfg.get("net_log_dir") or "").strip()):
+        if d and os.path.isdir(d):
+            out.append(os.path.join(d, f"cybershield-{sanitize_field(os.uname().nodename, 64)}-seals.jsonl"))
+    return out
+
+
+def read_seals(cfg):
+    """Every seal found in any copy (the union, oldest first): a copy that lost lines does not hide the others."""
+    seen = {}
+    for p in seal_paths(cfg):
+        try:
+            with open(p, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        s = json.loads(line)
+                        seen[(s["count"], s["last_digest"])] = s
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        except OSError:
+            continue
+    return sorted(seen.values(), key=lambda s: s["count"])
+
+
+def write_seal(cfg, now=None):
+    """Appends today's seal to every copy that lacks it. Returns the seal (or None if the vault is empty)."""
+    head = _read_head(vault_paths(cfg)["head"])
+    if not head or not head["count"]:
+        return None
+    try:
+        lines = _read_vault_lines(vault_paths(cfg)["log"])
+    except OSError:
+        return None
+    seal = {"sealed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now or time.time())), "count": head["count"],
+            "last_digest": head["last_digest"], "last_entry_time": _entry_time(lines[-1]) if lines else "?",
+            "host": sanitize_field(os.uname().nodename, 64)}
+    seal["fingerprint"] = hashlib.sha256(json.dumps(seal, sort_keys=True).encode()).hexdigest()[:16]
+    for p in seal_paths(cfg):
+        try:
+            with open(p, encoding="utf-8") as f:
+                have = {json.loads(l).get("count") for l in f if l.strip()}
+        except (OSError, ValueError):
+            have = set()
+        if seal["count"] not in have:
+            try:
+                _append_private(p, json.dumps(seal) + "\n", 0o640)
+            except OSError as e:
+                warn(f"seal copy {p}: {e}")
+    return seal
 
 
 def verify_vault(vault_path=None, cfg=None):
@@ -606,6 +685,12 @@ def process_alert(cfg, alert):
     if exc:                                   # still evidence: recorded and exported, marked, just not queued or notified
         queue = False
         title = f"{title} [excepted by {exc['id']} until {exc['expires']}]"
+    else:
+        exp, seen = explain_detection(cfg, alert, alert.get("_line", ""))
+        if exp:                               # the same: evidence kept, with the reason, out of the queue and the risk
+            queue = False
+            alert["explained"] = exp["id"]
+            title = f"{title} [explained: {exp['id']} {exp['title']}; {seen}]"
     alert.pop("_line", None)
     return append_tamper_evident_log(cfg, alert.get("cvss", 0), alert.get("severity", "INFO"),
                                      alert.get("mitre", ""), title, alert=alert, queue=queue)
@@ -863,6 +948,495 @@ def package_window_left(now=None, logs=PACKAGE_LOGS):
         except OSError:
             continue
     return int(left + 1) if left > 0 else 0
+
+
+# --------------------------------------------------------------------------- explained detections (v5.0)
+# A detection that coincides with a known, authorised activity (a package being installed, the CyberShield installer,
+# a maintenance window an administrator declared) is still recorded, sealed and exported, but marked with the
+# explanation and kept out of the queue and of the risk register. Each explanation is narrow: a list of rules, the
+# window it needs and, where it can, text of the log line that must be present (the expected program), so an attacker
+# acting during an update is not explained away. Defined in explanations.json (content), shown in the lessons.
+
+EXPLANATIONS_PATHS = ["/etc/cybershield/explanations.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "explanations.json")]
+MAINTENANCE_FILE = "/etc/cybershield/maintenance.json"
+MAINTENANCE_MAX_MIN = 240
+EXPLANATION_WINDOWS = ("package", "maintenance", "always")
+
+
+def load_explanations(paths=None):
+    for p in paths or EXPLANATIONS_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("explanations"), list):
+                return data
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"explanations": []}
+
+
+def explanation_problems(data, rule_ids=None):
+    problems, seen = [], set()
+    for e in data.get("explanations", []):
+        eid = e.get("id", "?")
+        if not re.fullmatch(r"EXP-[A-Z0-9-]+", str(eid)) or eid in seen:
+            problems.append(f"explanation {eid}: id must be EXP-... and unique")
+        seen.add(eid)
+        for k in ("title", "why", "check"):
+            if not (isinstance(e.get(k), str) and e[k].strip()):
+                problems.append(f"explanation {eid}: missing {k}")
+        if e.get("window") not in EXPLANATION_WINDOWS:
+            problems.append(f"explanation {eid}: window must be one of {', '.join(EXPLANATION_WINDOWS)}")
+        if e.get("window") == "always" and not e.get("line_all"):
+            problems.append(f"explanation {eid}: an 'always' explanation needs line_all (it must be narrow)")
+        if not (isinstance(e.get("rules"), list) and e["rules"]):
+            problems.append(f"explanation {eid}: rules must be a non-empty list")
+        elif rule_ids is not None:
+            problems += [f"explanation {eid}: unknown rule {r}" for r in e["rules"] if r not in rule_ids]
+        for k in ("line_any", "line_all"):
+            if k in e and not (isinstance(e[k], list) and all(isinstance(x, str) and x for x in e[k])):
+                problems.append(f"explanation {eid}: {k} must be a list of texts")
+    return problems
+
+
+def maintenance_path(cfg=None):
+    return str((cfg or {}).get("maintenance_file") or MAINTENANCE_FILE)
+
+
+def active_maintenance(cfg=None, now=None):
+    """The maintenance window open now ({'start','end','reason','by'}) or None."""
+    now = now or time.time()
+    try:
+        with open(maintenance_path(cfg), "r", encoding="utf-8") as f:
+            w = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if isinstance(w, dict) and _utc_epoch(w.get("start")) - 60 <= now <= _utc_epoch(w.get("end")):
+        return w
+    return None
+
+
+def set_maintenance(cfg, minutes, reason, now=None):
+    """Root: declares a maintenance window (at most 4 h) and records it in the vault. Returns (ok, message)."""
+    if os.geteuid() != 0:
+        return False, "Declaring a maintenance window needs root: sudo cybershield --maintenance MINUTES --reason TEXT"
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        return False, "Give the window in minutes (1-240)."
+    reason = sanitize_field(reason or "", 200)
+    if not 1 <= minutes <= MAINTENANCE_MAX_MIN:
+        return False, f"A maintenance window lasts 1 to {MAINTENANCE_MAX_MIN} minutes."
+    if len(reason) < 10:
+        return False, "Say what you are going to do (--reason, at least 10 characters): it goes into the audit vault."
+    now = now or time.time()
+    fmt = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")   # noqa: E731
+    w = {"start": fmt(now), "end": fmt(now + minutes * 60), "reason": reason,
+         "by": sanitize_field(_acting_user(), 40)}
+    path = maintenance_path(cfg)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(w, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    try:
+        _append_private(maintenance_history_path(cfg), json.dumps(w) + "\n", 0o600)
+    except OSError as e:
+        warn(f"maintenance history: {e}")
+    append_tamper_evident_log(cfg, 0.0, "MAINTENANCE", "-", f"Maintenance window {w['start']} to {w['end']} by {w['by']}: "
+                              f"{reason}", queue=False)
+    return True, (f"[OK] Maintenance window open until {w['end']} ({minutes} min): {reason}\n"
+                  "Detections that this kind of work explains (see explanations.json) are recorded and marked, not queued.\n"
+                  "Close it early with: sudo cybershield --maintenance 0")
+
+
+def end_maintenance(cfg):
+    if os.geteuid() != 0:
+        return False, "Closing a maintenance window needs root."
+    w = active_maintenance(cfg)
+    try:
+        os.remove(maintenance_path(cfg))
+    except FileNotFoundError:
+        return True, "[OK] No maintenance window was open."
+    if w:
+        try:
+            _append_private(maintenance_history_path(cfg), json.dumps(dict(w, end=utc_stamp(), ended_early=True)) + "\n", 0o600)
+        except OSError as e:
+            warn(f"maintenance history: {e}")
+    append_tamper_evident_log(cfg, 0.0, "MAINTENANCE", "-", f"Maintenance window closed early by {sanitize_field(_acting_user(), 40)}"
+                              + (f" ({w['reason']})" if w else ""), queue=False)
+    return True, "[OK] Maintenance window closed."
+
+
+def explain_detection(cfg, alert, line, now=None, data=None, package=None, maintenance=None):
+    """The first explanation that holds for this detection: (explanation, what was seen) or (None, None)."""
+    data = data or load_explanations()
+    rid, text = alert.get("id"), line or ""
+    for e in data.get("explanations", []):
+        if rid not in e.get("rules", []):
+            continue
+        if e.get("line_all") and not all(t in text for t in e["line_all"]):
+            continue
+        if e.get("line_any") and not any(t in text for t in e["line_any"]):
+            continue
+        if e["window"] == "package":
+            left = package_window_left(now) if package is None else package
+            if not left:
+                continue
+            seen = f"a package or the CyberShield installer wrote its log less than {PACKAGE_WINDOW_SEC // 60} min before"
+        elif e["window"] == "maintenance":
+            w = active_maintenance(cfg, now) if maintenance is None else maintenance
+            if not w:
+                continue
+            seen = f"maintenance window by {w.get('by')} until {w.get('end')}: {w.get('reason')}"
+        else:
+            seen = "the log line matches the expected program"
+        return e, seen
+    return None, None
+
+
+# --------------------------------------------------------------------------- what changed, explained (v5.0)
+# A snapshot of what decides who can do what on this computer (accounts, privileged groups, sudo rules, SUID programs,
+# autostart entries, exposed network ports, packages and the persistence files the FIM watches), compared with the
+# previous one. Every change is matched against what could explain it: the package that owns the file installed or
+# upgraded at that time (dpkg.log), the CyberShield installer (its log), or a maintenance window someone declared.
+# Changes nothing explains, in the categories the FIM does not already alert on, become a detection (cs-lin-039).
+
+DRIFT_INTERVAL_SEC = 6 * 3600
+DRIFT_KEEP = 30
+DRIFT_NEAR_SEC = 15 * 60                    # a package or installer this close to the file's modification explains it
+PRIV_GROUPS = ("root", "sudo", "wheel", "adm", "admin", "docker", "lxd", "libvirt", "disk", "shadow", "kvm")
+SUID_DIRS = ("/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/usr/lib", "/usr/libexec", "/opt")
+AUTOSTART_GLOBS = ("/etc/xdg/autostart/*.desktop", "/home/*/.config/autostart/*.desktop", "/root/.config/autostart/*.desktop")
+DRIFT_FILE_CATS = ("ssh_keys", "cron", "systemd", "preload", "apt")          # from FIM_TARGETS
+DRIFT_ALERT_CATS = ("account", "group", "sudoers", "suid", "autostart", "port")   # the FIM already alerts on the others
+DRIFT_ATTACK = {"account": "T1136.001 Create Account: Local Account", "group": "T1098 Account Manipulation",
+                "sudoers": "T1548.003 Sudo and Sudo Caching", "suid": "T1548.001 Setuid and Setgid",
+                "autostart": "T1547.013 XDG Autostart Entries", "port": "T1205 / T1571 a new listening service",
+                "ssh_keys": "T1098.004 SSH Authorized Keys", "cron": "T1053.003 Cron", "systemd": "T1543.002 Systemd Service",
+                "preload": "T1574.006 Dynamic Linker Hijacking", "apt": "T1195 / package trust", "package": "-"}
+DRIFT_CHECK = {"account": "getent passwd {name}; sudo grep {name} /var/log/auth.log | tail",
+               "group": "getent group {name}", "sudoers": "sudo cat {path}; sudo visudo -c",
+               "suid": "ls -l {path}; dpkg -S {path}", "autostart": "cat {path}",
+               "port": "sudo ss -ltnup | grep ':{port} '", "package": "grep ' {name}' /var/log/dpkg.log | tail",
+               "ssh_keys": "cat {path}", "cron": "cat {path}", "systemd": "systemctl cat $(basename {path})",
+               "preload": "cat {path}", "apt": "cat {path}"}
+
+
+def _rooted(root, p):
+    return os.path.join(root, p.lstrip("/")) if root and root != "/" else p
+
+
+def _sha_or_none(path):
+    try:
+        return sha256_file(path)
+    except OSError:
+        return None
+
+
+def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
+    """{"taken": epoch, "items": {key: {"cat", "v", "path", "mtime", "exposed"}}}; `root` and `runner` are for tests."""
+    import glob as _glob
+    runner = runner or command_output
+    items = {}
+
+    def add(key, cat, v, path=None, exposed=None):
+        mt = None
+        if path:
+            try:
+                mt = os.lstat(_rooted(root, path)).st_mtime
+            except OSError:
+                pass
+        items[key] = {"cat": cat, "v": v, "path": path, "mtime": mt, "exposed": exposed}
+
+    try:
+        with open(_rooted(root, "/etc/passwd"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\n").split(":")
+                if len(parts) >= 7 and parts[0]:
+                    add(f"account:{parts[0]}", "account", f"uid={parts[2]} gid={parts[3]} home={parts[5]} shell={parts[6]}",
+                        "/etc/passwd")
+    except OSError:
+        pass
+    try:
+        with open(_rooted(root, "/etc/group"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\n").split(":")
+                if len(parts) >= 4 and parts[0] in PRIV_GROUPS:
+                    add(f"group:{parts[0]}", "group", ",".join(sorted(m for m in parts[3].split(",") if m)), "/etc/group")
+    except OSError:
+        pass
+    for pat in ("/etc/sudoers", "/etc/sudoers.d/*"):
+        for real in sorted(_glob.glob(_rooted(root, pat))):
+            path = "/" + os.path.relpath(real, root).lstrip("./") if root not in ("/", "") else real
+            add(f"sudoers:{path}", "sudoers", _sha_or_none(real) or "unreadable", path)
+    for pat in AUTOSTART_GLOBS:
+        for real in sorted(_glob.glob(_rooted(root, pat))):
+            path = "/" + os.path.relpath(real, root) if root not in ("/", "") else real
+            add(f"autostart:{path}", "autostart", _sha_or_none(real) or "unreadable", path)
+    for cat, patterns in FIM_TARGETS:
+        if cat not in DRIFT_FILE_CATS:
+            continue
+        for pat in patterns:
+            for real in sorted(_glob.glob(_rooted(root, pat))):
+                if os.path.isfile(real):
+                    path = "/" + os.path.relpath(real, root) if root not in ("/", "") else real
+                    add(f"{cat}:{path}", cat, _sha_or_none(real) or "unreadable", path)
+    for d in suid_dirs:
+        for dp, dns, fns in os.walk(_rooted(root, d)):
+            for fn in fns:
+                real = os.path.join(dp, fn)
+                try:
+                    st = os.lstat(real)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
+                    path = "/" + os.path.relpath(real, root) if root not in ("/", "") else real
+                    add(f"suid:{path}", "suid", f"mode={stat.S_IMODE(st.st_mode):o} owner={st.st_uid} sha256={_sha_or_none(real)}", path)
+    for line in runner(["ss", "-H", "-ltnup"]).splitlines():
+        f = line.split()
+        if len(f) < 5:
+            continue
+        proto, local = f[0], f[4]
+        addr, _, port = local.rpartition(":")
+        proc = re.search(r'users:\(\("([^"]+)"', line)
+        bare = addr.strip("[]").split("%", 1)[0]
+        exposed = not (bare.startswith("127.") or bare.startswith("::ffff:127.") or bare in ("::1", "localhost"))
+        add(f"port:{proto}:{addr}:{port}", "port", proc.group(1) if proc else "?", None, exposed)
+    for line in runner(["dpkg-query", "-W", "-f", "${Package}\t${Version}\n"]).splitlines():
+        if "\t" in line:
+            name, ver = line.split("\t", 1)
+            add(f"package:{name}", "package", ver)
+    return {"taken": now or time.time(), "items": items}
+
+
+def drift_diff(old, new):
+    """[(key, cat, change, before, after)] with change in added, removed, changed."""
+    a, b = old.get("items", {}), new.get("items", {})
+    out = []
+    for k in sorted(set(a) | set(b)):
+        if k not in a:
+            out.append((k, b[k]["cat"], "added", None, b[k]))
+        elif k not in b:
+            out.append((k, a[k]["cat"], "removed", a[k], None))
+        elif a[k]["v"] != b[k]["v"]:
+            out.append((k, b[k]["cat"], "changed", a[k], b[k]))
+    return out
+
+
+def dpkg_activity(start, end, logs=("/var/log/dpkg.log.1", "/var/log/dpkg.log")):
+    """[(epoch, action, package)] of installs, upgrades and removals between two times (dpkg.log is in local time)."""
+    out = []
+    for p in logs:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 4 and parts[2] in ("install", "upgrade", "remove", "purge"):
+                        try:
+                            t = time.mktime(time.strptime(f"{parts[0]} {parts[1]}", "%Y-%m-%d %H:%M:%S"))
+                        except ValueError:
+                            continue
+                        if start - DRIFT_NEAR_SEC <= t <= end + DRIFT_NEAR_SEC:
+                            out.append((t, parts[2], parts[3].split(":")[0]))
+        except OSError:
+            continue
+    return out
+
+
+def installer_activity(start, end, log="/var/log/cybershield/installer.log"):
+    out = []
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                t = _utc_epoch(line[:20])
+                if t and start - DRIFT_NEAR_SEC <= t <= end + DRIFT_NEAR_SEC:
+                    out.append((t, line.strip()[21:120]))
+    except OSError:
+        pass
+    return out
+
+
+def maintenance_history_path(cfg):
+    return os.path.join(vault_paths(cfg)["dir"], "maintenance-history.jsonl")
+
+
+def maintenance_windows(cfg, start, end):
+    """Windows declared that overlap [start, end]; a window closed early counts until it was closed."""
+    by_start = {}
+    try:
+        with open(maintenance_history_path(cfg), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    w = json.loads(line)
+                except ValueError:
+                    continue
+                by_start[w.get("start")] = w                   # the later line (closed early) replaces the first
+    except OSError:
+        pass
+    return [w for w in by_start.values() if _utc_epoch(w.get("start")) <= end and _utc_epoch(w.get("end")) >= start]
+
+
+def dpkg_owners(paths, runner=None):
+    """{path: package} for the paths a package ships (one dpkg-query call)."""
+    paths = [p for p in paths if p]
+    if not paths:
+        return {}
+    out = {}
+    for line in (runner or command_output)(["dpkg-query", "-S"] + paths).splitlines():
+        if ": " in line:
+            pkgs, path = line.split(": ", 1)
+            out[path.strip()] = pkgs.split(",")[0].split(":")[0].strip()
+    return out
+
+
+def explain_changes(changes, start, end, dpkg=None, installer=None, windows=None, owners=None):
+    """[(change, verdict, why)]: verdict explained, confirm (a maintenance window was open in the interval but the
+    change cannot be tied to it) or unexplained; loopback-only ports are info."""
+    dpkg = dpkg if dpkg is not None else []
+    installer = installer if installer is not None else []
+    windows = windows if windows is not None else []
+    owners = owners or {}
+    by_pkg = {}
+    for t, act, pkg in dpkg:
+        by_pkg.setdefault(pkg, []).append((t, act))
+    out = []
+    for ch in changes:
+        key, cat, change, before, after = ch
+        item = after or before
+        path, name = item.get("path"), key.split(":", 1)[1]
+        t = (after or {}).get("mtime") or None
+        verdict, why = "unexplained", ""
+        if cat == "package":
+            hits = by_pkg.get(name)
+            if hits:
+                verdict, why = "explained", f"dpkg {hits[-1][1]} {name} at {time.strftime('%Y-%m-%d %H:%M', time.localtime(hits[-1][0]))}"
+        elif cat == "port" and not item.get("exposed"):
+            verdict, why = "info", "listening on this computer only (loopback): not reachable from the network"
+        else:
+            pkg = owners.get(path or "")
+            if pkg and pkg in by_pkg:
+                verdict, why = "explained", f"shipped by package {pkg}, {by_pkg[pkg][-1][1]} at {time.strftime('%Y-%m-%d %H:%M', time.localtime(by_pkg[pkg][-1][0]))}"
+            elif path and "cybershield" in path and installer and (t is None or any(abs(t - it) <= DRIFT_NEAR_SEC for it, _ in installer)):
+                verdict, why = "explained", f"CyberShield installer: {installer[-1][1]}"
+            elif cat == "account" and change == "added" and dpkg and re.search(r"uid=(\d+)", item["v"]) and int(re.search(r"uid=(\d+)", item["v"]).group(1)) < 1000:
+                verdict, why = "explained", f"system account created by a package's install script ({', '.join(sorted({p for _, _, p in dpkg})[:3])} installed then)"
+            elif t is not None and dpkg and pkg and any(abs(t - dt) <= DRIFT_NEAR_SEC for dt, _, _ in dpkg):
+                verdict, why = "explained", "changed during a package installation (dpkg.log at the same time)"
+            if verdict == "unexplained":
+                w = [w for w in windows if t is None or _utc_epoch(w.get("start")) - 60 <= t <= _utc_epoch(w.get("end")) + 60]
+                if w and t is not None:
+                    verdict, why = "explained", f"maintenance window by {w[0].get('by')}: {w[0].get('reason')}"
+                elif w:
+                    verdict, why = "confirm", f"a maintenance window was open ({w[0].get('reason')}); confirm this was part of it"
+        out.append((ch, verdict, why))
+    return out
+
+
+def _drift_dir(cfg):
+    return os.path.join(vault_paths(cfg)["dir"], "snapshots")
+
+
+def load_last_snapshot(cfg):
+    d = _drift_dir(cfg)
+    try:
+        names = sorted(n for n in os.listdir(d) if n.startswith("snapshot-") and n.endswith(".json"))
+    except OSError:
+        return None
+    for n in reversed(names):
+        try:
+            with open(os.path.join(d, n), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def save_snapshot(cfg, snap):
+    d = _drift_dir(cfg)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    name = time.strftime("snapshot-%Y%m%dT%H%M%SZ.json", time.gmtime(snap["taken"]))
+    fd = os.open(os.path.join(d, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(snap, f)
+    names = sorted(n for n in os.listdir(d) if n.startswith("snapshot-"))
+    for n in names[:-DRIFT_KEEP]:
+        try:
+            os.remove(os.path.join(d, n))
+        except OSError:
+            pass
+
+
+def drift_lines(explained, host=None):
+    """Behaviour-log lines (read back by the daemon, rule cs-lin-039) for unexplained changes in the alert categories."""
+    host = host or sanitize_field(os.uname().nodename, 64)
+    out = []
+    for (key, cat, change, before, after), verdict, _ in explained:
+        if verdict == "unexplained" and cat in DRIFT_ALERT_CATS:
+            item = after or before
+            out.append(f"{iso_utc()} {host} cybershield-drift: UNEXPLAINED category={cat} change={change} "
+                       f"item=\"{sanitize_field(key.split(':', 1)[1], 200)}\" detail=\"{sanitize_field(item.get('v', ''), 200)}\"")
+    return out
+
+
+def run_drift(cfg, root="/", runner=None, now=None, write=True):
+    """Takes a snapshot, compares it with the previous one, explains each change and saves it. Returns
+    (previous_taken or None, [(change, verdict, why)])."""
+    now = now or time.time()
+    old = load_last_snapshot(cfg)
+    new = drift_snapshot(root, runner, now)
+    if old is None:
+        save_snapshot(cfg, new)
+        return None, []
+    changes = drift_diff(old, new)
+    start = old.get("taken", now)
+    owners = dpkg_owners(sorted({(c[3] or c[4]).get("path") for c in changes if (c[3] or c[4]).get("path")}), runner)
+    explained = explain_changes(changes, start, now, dpkg_activity(start, now), installer_activity(start, now),
+                                maintenance_windows(cfg, start, now), owners)
+    save_snapshot(cfg, new)
+    if write:
+        try:
+            write_behaviour(drift_lines(explained))
+        except OSError as e:
+            warn(f"drift: {e}")
+    return start, explained
+
+
+def changes_text(previous, explained, now=None):
+    now = now or time.time()
+    if previous is None:
+        return ("Baseline taken: this is the first snapshot of accounts, privileges, autostart, exposed ports, packages and "
+                "persistence files. Run sudo cybershield --changes again later (the service also does it every 6 hours) to "
+                "see what changed and why.")
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(previous))
+    count = {v: sum(1 for _, x, _ in explained if x == v) for v in ("explained", "confirm", "unexplained", "info")}
+    out = [f"WHAT CHANGED SINCE {when} — {len(explained)} change(s): {count['explained']} explained, "
+           f"{count['confirm']} to confirm, {count['unexplained']} unexplained"
+           + (f", {count['info']} local-only" if count["info"] else ""), ""]
+    order = {"unexplained": 0, "confirm": 1, "explained": 2, "info": 3}
+    for (key, cat, change, before, after), verdict, why in sorted(explained, key=lambda x: (order[x[1]], x[0][0])):
+        item = after or before
+        name = key.split(":", 1)[1]
+        out.append(f"[{verdict.upper():<11}] {cat:<9} {change:<8} {name}")
+        if change == "changed":
+            out.append(f"              before: {before['v'][:110]}")
+            out.append(f"              after:  {after['v'][:110]}")
+        elif item.get("v") and cat not in ("sudoers", "autostart", "ssh_keys", "cron", "systemd", "preload", "apt"):
+            out.append(f"              {item['v'][:110]}")
+        if why:
+            out.append(f"              why: {why}")
+        if verdict in ("unexplained", "confirm"):
+            port = name.rsplit(":", 1)[-1]
+            out.append(f"              ATT&CK: {DRIFT_ATTACK.get(cat, '-')}")
+            out.append("              check: " + DRIFT_CHECK.get(cat, "").format(name=name, path=item.get("path") or name, port=port))
+    if not explained:
+        out.append("Nothing changed.")
+    out += ["", "Explained = tied to a package installation (dpkg.log), the CyberShield installer or a maintenance window. "
+            "Unexplained changes to accounts, privileged groups, sudo rules, SUID programs, autostart entries or exposed ports "
+            "become alert cs-lin-039; persistence files are already alerted by the file integrity monitor.",
+            "Method: baseline drift, as osquery or Tripwire do, plus the explanation step most tools leave to you."]
+    return "\n".join(out)
 
 
 def dpkg_owns(path):
@@ -1326,6 +1900,8 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     lineage = ProcessLineage()
     last_reload = time.monotonic()
     last_beat = None
+    last_drift = time.monotonic() - DRIFT_INTERVAL_SEC + 600          # first snapshot 10 min after start, not at boot
+    last_seal = time.monotonic() - SEAL_INTERVAL_SEC + 900            # first seal 15 min after start
     print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
           f"file integrity monitoring every {FIM_INTERVAL_SEC}s; heartbeat every {HEARTBEAT_SEC // 60} min", flush=True)
     while True:
@@ -1341,6 +1917,18 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                     write_heartbeat(cfg, rules, len([k for k in (fim._load() or {}) if k != "__meta__"]), health.state)
             except OSError as e:
                 warn(f"health monitor: {e}")
+            if time.monotonic() - last_seal >= SEAL_INTERVAL_SEC:
+                last_seal = time.monotonic()
+                try:
+                    write_seal(cfg)
+                except OSError as e:
+                    warn(f"daily seal: {e}")
+            if time.monotonic() - last_drift >= DRIFT_INTERVAL_SEC:
+                last_drift = time.monotonic()
+                try:
+                    run_drift(cfg)
+                except OSError as e:
+                    warn(f"what-changed snapshot: {e}")
             if time.monotonic() - last_reload >= reload_sec:
                 cfg, rules = load_config(), load_sigma_rules("linux")
                 for p in watch_paths(rules, cfg):
@@ -4293,6 +4881,15 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
         blocks.append(("step", f"7. PRACTISE IT SAFELY (expected alert: {lab['expect']}). The guided version waits for the "
                                "detection, always undoes it and records it as an exercise:",
                        f"cybershield --lab {rid}"))
+    risks = alert_risks(rid)
+    if risks:
+        blocks.append(("card", "WHICH RISK DOES THIS ALERT TOUCH?\n"
+                       + "\n".join(f"{sc['id']} {sc['title']}: a queued alert of this rule, not closed as benign, raises its "
+                                   "likelihood by 1 (by 2 once one is confirmed as a true positive)." for sc in risks)
+                       + "\nAn alert is not only a technical problem: it is a signal that a risk may be happening. Close it with "
+                         "the right verdict so the risk register stays honest. The questions a risk professional asks about it:"))
+        blocks.append(("step", "Open the scenario in the risk centre (Dashboard > Risk > Risk centre shows the same as tabs):",
+                       f"cybershield --risks {risks[0]['id']}"))
     provisions = related_provisions(rule.get("refs") or [], juris)
     refs = [f"  {label} ({title})" for label, title, _, _ in provisions] + [f"  {u}" for u in card.get("refs", [])]
     if refs:
@@ -4355,7 +4952,7 @@ CONTENT_KEY = "/etc/cybershield/content-signing.pub"
 CONTENT_BACKUP_DIR = "/var/lib/cybershield-content-backup"
 CONTENT_REPO = "FernandesCyberSec/cybershield-dfir"
 CONTENT_NAMES = ("sigma_rules.json", "references.json", "learn.json", "glossary.json", "playbooks.json", "academy.json",
-                 "cases.json", "controls.json", "content.json")
+                 "cases.json", "controls.json", "explanations.json", "content.json")
 CONTENT_PACK_RE = re.compile(r"^cybershield-content-(\d{4}\.\d{2}\.\d{2}\.\d+)\.tar\.gz$")
 CONTENT_MAX_BYTES = 8 * 1024 * 1024
 REFERENCES_REVIEW_DAYS = 365
@@ -4463,6 +5060,8 @@ def validate_content(d):
     steps = [(f"playbook {pid}", st) for pid, b in books.get("playbooks", {}).items() for st in b.get("steps", [])]
     steps += [(f"card {rid}", st) for rid, c in cards.items() if isinstance(c, dict) for st in c.get("steps", [])]
     problems += control_problems(load_controls([os.path.join(d, "controls.json")]), refs, [r["id"] for r in rules])
+    if os.path.exists(os.path.join(d, "explanations.json")):
+        problems += explanation_problems(load_explanations([os.path.join(d, "explanations.json")]), {r["id"] for r in rules})
     for rid, lesson in academy.get("lessons", {}).items():
         problems += [f"lesson {rid}: '{w.get('title')}' has a placeholder to edit by hand" for w in lesson.get("walkthrough", [])
                      if PLACEHOLDER_RE.search(w.get("cmd", ""))]
@@ -5326,6 +5925,11 @@ CONTROL_CHECKS = {"updates": _ctl_updates, "autoupdate": _ctl_autoupdate, "eol":
                   "privatedata": _ctl_privatedata}
 
 
+CONTROL_TYPES = ("preventive", "detective", "corrective", "recovery")
+SCENARIO_FIELDS = ("asset", "vulnerability", "cause", "event", "consequence", "impact_why", "early_warning", "physical")
+TREATMENT_OPTIONS = ("mitigate", "transfer", "accept", "avoid")
+
+
 def control_problems(data, refs, rule_ids=None):
     """Why a controls file could not be used by this engine (empty list = valid)."""
     problems, seen = [], set()
@@ -5355,6 +5959,8 @@ def control_problems(data, refs, rule_ids=None):
         for k in ("title", "why", "evidence"):
             if not c.get(k):
                 problems.append(f"control {cid}: no {k}")
+        if c.get("type") not in CONTROL_TYPES or not isinstance(c.get("test_every_days"), int) or not 1 <= c["test_every_days"] <= 365:
+            problems.append(f"control {cid}: type must be one of {', '.join(CONTROL_TYPES)} and test_every_days 1-365")
     for sc in data.get("scenarios", []):
         sid = sc.get("id", "?")
         if sc.get("likelihood") not in range(1, 6) or sc.get("impact") not in range(1, 6) or not sc.get("threat"):
@@ -5362,6 +5968,11 @@ def control_problems(data, refs, rule_ids=None):
         for c in sc.get("controls", []):
             if c.get("id") not in seen or c.get("on") not in ("likelihood", "impact") or not 0 < float(c.get("by", 0)) <= 3:
                 problems.append(f"scenario {sid}: bad control entry {c}")
+        missing = [k for k in SCENARIO_FIELDS if not (isinstance(sc.get(k), str) and sc[k].strip())]
+        if missing:
+            problems.append(f"scenario {sid}: missing {', '.join(missing)}")
+        if set((sc.get("treatments") or {})) != set(TREATMENT_OPTIONS):
+            problems.append(f"scenario {sid}: treatments must explain {', '.join(TREATMENT_OPTIONS)}")
         if rule_ids is not None and set(sc.get("rules", [])) - set(rule_ids):
             problems.append(f"scenario {sid}: unknown rules {sorted(set(sc.get('rules', [])) - set(rule_ids))}")
     return problems
@@ -5386,11 +5997,16 @@ def load_risk_profile(path=None):
         return {}
 
 
-def save_risk_profile(answers, path=None, now=None):
+def save_risk_profile(answers, path=None, now=None, extra=None):
+    """Writes the declared answers (and, with `extra`, other keys such as treatments and appetite), keeping what is
+    already in the file."""
     path = path or risk_profile_path()
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    data = {"answered": datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d"),
-            "answers": {k: v for k, v in answers.items() if v in DECLARED_ANSWERS}}
+    data = load_risk_profile(path)
+    if answers is not None:
+        data.update({"answered": datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d"),
+                     "answers": {k: v for k, v in answers.items() if v in DECLARED_ANSWERS}})
+    data.update(extra or {})
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
@@ -5461,6 +6077,8 @@ def controls_text(results, juris="EU", only=None):
             labels = [label + ((" (IG1)" if "Group 1" in note else " (IG2/IG3)") if label.startswith("CIS") else "")
                       for label, _, note, _ in related_provisions(ctl.get("refs", []), juris)]
             out.append("          Frameworks: " + " | ".join(labels))
+        if only:
+            out += ["", "QUESTIONS A RISK PROFESSIONAL ASKS ABOUT THIS CONTROL"] + qa_text(control_qa(ctl, status, ev))
         out.append("")
     weights = sum(c.get("weight", 1) for c, s, _ in results if s in CONTROL_CREDIT) or 1
     gaps = sorted(((100 * c.get("weight", 1) * (1 - CONTROL_CREDIT[s]) / weights, c) for c, s, _ in results if s in ("FAIL", "PARTIAL")),
@@ -5499,15 +6117,22 @@ def risk_level(score):
 
 
 def detections_by_rule(cfg, days=RISK_WINDOW_DAYS, now=None):
-    """{rule: (detections not closed as false positive or benign, of which confirmed true positive)} in the window."""
+    """{rule: (alerts in the triage queue, of which confirmed true positive)} in the window. Only what reached the
+    queue counts (v5.0): below-threshold, excepted and explained detections are evidence but cannot be triaged, so
+    they must not raise a risk you cannot act on. Alerts closed as false positive or benign do not count either; a
+    burst of the same rule in the same second counts once."""
+    now = now or time.time()
     try:
         states = alert_states(cfg)
     except OSError:
         states = {}
+    rows = [a for a in all_alerts(cfg) if a.get("id") and 0 <= now - _utc_epoch(a.get("timestamp")) <= days * 86400 + 300]
+    for a in rows:
+        a.setdefault("rule_id", a.get("id"))
     out = {}
-    for r in aggregate_detections(recent_detections(cfg, days * 24, now), states):
+    for r in aggregate_detections(rows, states):
         verdicts = {states.get(d, {}).get("verdict") for d in r.get("digests", [])}
-        if verdicts <= {"fp", "benign"} and verdicts:
+        if verdicts and verdicts <= {"fp", "benign"}:
             continue
         n, tp = out.get(r["rule_id"], (0, 0))
         out[r["rule_id"]] = (n + 1, tp + (1 if "tp" in verdicts else 0))
@@ -5536,8 +6161,9 @@ def risk_register(results, detections, data=None):
         l1 = max(1, round(l0 - red["likelihood"] + 1e-9))
         i1 = max(1, round(i0 - red["impact"] + 1e-9))
         gaps.sort(key=lambda g: -g[0])
+        by_rule = {r: detections[r][0] for r in sc.get("rules", []) if detections.get(r, (0, 0))[0]}
         rows.append((sc, {"l0": l0, "i0": i0, "inherent": l0 * i0, "l1": l1, "i1": i1, "residual": l1 * i1,
-                          "seen": seen, "confirmed": confirmed, "gaps": gaps}))
+                          "seen": seen, "confirmed": confirmed, "gaps": gaps, "by_rule": by_rule}))
     rows.sort(key=lambda x: (-x[1]["residual"], -x[1]["inherent"]))
     return rows
 
@@ -5546,7 +6172,7 @@ def risk_text(rows, results, days=RISK_WINDOW_DAYS):
     titles = {c["id"]: c["title"] for c, _, _ in results}
     out = ["RISK REGISTER — this computer (educational self-assessment; not an audit, insurance or certification opinion)",
            "Likelihood and impact on a 1-5 scale; risk = likelihood x impact (Low <= 4, Medium <= 9, High <= 16, Critical above).",
-           f"Inherent: before controls (raised by detections of the last {days} days). Residual: after the controls in place "
+           f"Inherent: before controls (raised by queued alerts of the last {days} days that are not closed as benign). Residual: after the controls in place "
            "(cybershield --controls).", "",
            f"{'Scenario':<40} {'Inherent':>12}   {'Residual':>12}"]
     for sc, r in rows:
@@ -5556,9 +6182,12 @@ def risk_text(rows, results, days=RISK_WINDOW_DAYS):
         out += [f"{sc['id']}  {sc['title']}", f"  Threat: {sc['threat']}",
                 f"  Likelihood {r['l0']} -> {r['l1']}, impact {r['i0']} -> {r['i1']}: risk {r['inherent']} ({risk_level(r['inherent'])})"
                 f" -> {r['residual']} ({risk_level(r['residual'])})"]
-        out.append(f"  Evidence: {r['seen']} related detection(s) in {days} days not closed as false positive or benign"
+        out.append(f"  Evidence: {r['seen']} queued alert(s) in {days} days not closed as false positive or benign"
                    + (f", {r['confirmed']} confirmed true positive" if r["confirmed"] else "")
-                   + (f" (rules {', '.join(sc['rules'])})" if sc.get("rules") else " (no rule observes this scenario)"))
+                   + (f": {', '.join(f'{k} ×{v}' for k, v in sorted(r['by_rule'].items(), key=lambda x: -x[1]))}" if r.get("by_rule")
+                      else (f" (rules watched: {', '.join(sc['rules'])})" if sc.get("rules") else " (no rule observes this scenario)")))
+        if r.get("by_rule"):
+            out.append("  Triage them to keep this honest: cybershield --list 50 (close the benign ones with a note)")
         if r["gaps"]:
             out.append("  Treat: " + "; ".join(f"{cid} {titles.get(cid, '')} [{st}] lowers {on}" for _, cid, st, on in r["gaps"][:3]))
         else:
@@ -5568,6 +6197,367 @@ def risk_text(rows, results, days=RISK_WINDOW_DAYS):
             "and how much each control lowers them are CyberShield's judgement for a home computer, shown so you can disagree.",
             "Treatments: reduce (controls), avoid, transfer (insurance) or accept (ISO 31000 6.5). MIT License | no warranty."]
     return "\n".join(out)
+
+
+# --------------------------------------------------------------------------- risk centre (v5.0)
+# What professional risk tools keep for every risk, at the scale of one computer: an owner, a treatment decision with
+# its reason and date, a review date for accepted risks, an appetite to compare with, control tests with their
+# evidence and next due date, a history to show trends, and the questions a risk professional asks, answered from
+# this computer's own data.
+
+RISK_APPETITES = ("Low", "Medium", "High")
+DEFAULT_APPETITE = "Medium"
+ACCEPT_MAX_DAYS = 365
+LEVEL_ORDER = {"Low": 0, "Medium": 1, "High": 2, "Critical": 3}
+
+
+def risk_state_dir(user=None):
+    return os.path.dirname(risk_profile_path(user))
+
+
+def appetite(profile=None):
+    a = (profile if profile is not None else load_risk_profile()).get("appetite")
+    return a if a in RISK_APPETITES else DEFAULT_APPETITE
+
+
+def within_appetite(score, level):
+    return LEVEL_ORDER[risk_level(score)] <= LEVEL_ORDER[level]
+
+
+def set_appetite(level, path=None):
+    level = str(level or "").capitalize()
+    if level not in RISK_APPETITES:
+        return False, f"Appetite must be one of {', '.join(RISK_APPETITES)} (the highest residual level you accept)."
+    save_risk_profile(None, path, extra={"appetite": level})
+    return True, f"[OK] Risk appetite: residual risks above {level} are flagged for treatment."
+
+
+def set_treatment(sid, option, owner, reason, due=None, review_days=180, path=None, now=None, data=None):
+    """Records a treatment decision for a scenario. Returns (ok, message)."""
+    data = data or load_controls()
+    ids = {sc["id"]: sc for sc in data.get("scenarios", [])}
+    sid = str(sid or "").upper()
+    if sid not in ids:
+        return False, f"No scenario {sid!r}: {', '.join(ids)}"
+    option = str(option or "").lower()
+    if option not in TREATMENT_OPTIONS:
+        return False, f"Treatment must be one of {', '.join(TREATMENT_OPTIONS)}."
+    owner, reason = sanitize_field(owner or "", 60), sanitize_field(reason or "", 400)
+    if not owner:
+        return False, "Every risk needs an owner (--owner NAME): the person who decides and answers for it."
+    if len(reason) < 15:
+        return False, "Write why (--reason, at least 15 characters): a decision without a reason cannot be reviewed."
+    now = now or time.time()
+    today = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d")
+    if due:
+        try:
+            datetime.strptime(due, "%Y-%m-%d")
+        except ValueError:
+            return False, "The due date is YYYY-MM-DD."
+    rec = {"option": option, "owner": owner, "reason": reason, "decided": today, "due": due or None}
+    if option == "accept":
+        try:
+            review_days = int(review_days)
+        except (TypeError, ValueError):
+            review_days = 180
+        if not 1 <= review_days <= ACCEPT_MAX_DAYS:
+            return False, f"An accepted risk is reviewed within {ACCEPT_MAX_DAYS} days."
+        rec["review_by"] = datetime.fromtimestamp(now + review_days * 86400, timezone.utc).strftime("%Y-%m-%d")
+    profile = load_risk_profile(path)
+    treatments = dict(profile.get("treatments") or {})
+    history = list(profile.get("treatment_history") or [])
+    if sid in treatments:
+        history.append(dict(treatments[sid], scenario=sid, replaced=today))
+    treatments[sid] = rec
+    save_risk_profile(None, path, extra={"treatments": treatments, "treatment_history": history[-100:]})
+    extra = f"; review by {rec['review_by']}" if option == "accept" else (f"; due {due}" if due else "")
+    return True, f"[OK] {sid} {ids[sid]['title']}: {option} (owner {owner}){extra}."
+
+
+def treatment_status(rec, now=None):
+    """'' when nothing is overdue, else why it needs attention."""
+    today = datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d")
+    if rec.get("option") == "accept" and rec.get("review_by") and rec["review_by"] < today:
+        return f"acceptance expired on {rec['review_by']}: review it"
+    if rec.get("due") and rec["due"] < today and rec.get("option") in ("mitigate", "avoid"):
+        return f"due on {rec['due']}: done? record it again, or change the plan"
+    return ""
+
+
+def control_tests_path(user=None):
+    return os.path.join(risk_state_dir(user), "control-tests.jsonl")
+
+
+def record_control_tests(results, path=None, now=None):
+    """Appends one test record per control: status, the evidence text and its SHA-256, so a later reader can see what
+    was observed and that the record was not edited (each line also chains the previous line's hash)."""
+    path = path or control_tests_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    try:
+        with open(path, "rb") as f:
+            last = f.read().splitlines()[-1:]
+        prev = hashlib.sha256(last[0]).hexdigest() if last else GENESIS
+    except OSError:
+        prev = GENESIS
+    ts = datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    lines = []
+    for ctl, status, ev in results:
+        rec = {"tested": ts, "id": ctl["id"], "status": status, "evidence": ev,
+               "evidence_sha256": hashlib.sha256(str(ev).encode()).hexdigest(), "prev": prev}
+        line = json.dumps(rec, sort_keys=True)
+        prev = hashlib.sha256(line.encode()).hexdigest()
+        lines.append(line)
+    _append_private(path, "\n".join(lines) + "\n", 0o600)
+    owner = os.environ.get("SUDO_USER")
+    if os.geteuid() == 0 and owner:
+        try:
+            shutil.chown(path, owner)
+        except (LookupError, OSError):
+            pass
+    return path
+
+
+def control_history(path=None):
+    """{control id: [records, oldest first]} and whether the chain of records is intact."""
+    out, intact, prev = {}, True, GENESIS
+    try:
+        with open(path or control_tests_path(), "rb") as f:
+            for raw in f:
+                raw = raw.rstrip(b"\n")
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    intact = False
+                    continue
+                if rec.get("prev") != prev:
+                    intact = False
+                prev = hashlib.sha256(raw).hexdigest()
+                out.setdefault(rec.get("id"), []).append(rec)
+    except OSError:
+        pass
+    return out, intact
+
+
+def control_next_test(ctl, history, now=None):
+    """(last tested 'YYYY-MM-DD' or None, next due 'YYYY-MM-DD', overdue bool)."""
+    recs = history.get(ctl["id"]) or []
+    now = now or time.time()
+    if not recs:
+        return None, datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d"), True
+    last = _utc_epoch(recs[-1]["tested"])
+    due = last + ctl.get("test_every_days", 90) * 86400
+    fmt = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")    # noqa: E731
+    return fmt(last), fmt(due), due < now
+
+
+def risk_history_path(user=None):
+    return os.path.join(risk_state_dir(user), "risk-history.jsonl")
+
+
+def record_risk_history(results, rows, path=None, now=None, min_gap=3600):
+    """One point per hour at most: posture and residual risk per scenario, for the trend."""
+    path = path or risk_history_path()
+    now = now or time.time()
+    hist = load_risk_history(path)
+    if hist and now - _utc_epoch(hist[-1]["ts"]) < min_gap:
+        return False
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    point = {"ts": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "posture": posture(results)[0],
+             "residual": {sc["id"]: r["residual"] for sc, r in rows}, "inherent": {sc["id"]: r["inherent"] for sc, r in rows}}
+    _append_private(path, json.dumps(point) + "\n", 0o600)
+    return True
+
+
+def load_risk_history(path=None):
+    try:
+        with open(path or risk_history_path(), encoding="utf-8") as f:
+            return [json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def risk_kris(cfg, results, rows, profile, now=None, history=None):
+    """Key risk indicators: [(name, value, status OK/WARN, why it matters)]."""
+    now = now or time.time()
+    level = appetite(profile)
+    out = []
+    over = [sc["id"] for sc, r in rows if not within_appetite(r["residual"], level)]
+    out.append(("Risks above appetite", f"{len(over)}" + (f" ({', '.join(over)})" if over else ""), "WARN" if over else "OK",
+                f"residual above {level}: each needs a treatment decision"))
+    treatments = profile.get("treatments") or {}
+    undecided = [sc["id"] for sc, r in rows if sc["id"] not in treatments and not within_appetite(r["residual"], level)]
+    overdue = [sid for sid, rec in treatments.items() if treatment_status(rec, now)]
+    out.append(("Decisions missing or overdue", f"{len(undecided)} missing, {len(overdue)} overdue",
+                "WARN" if undecided or overdue else "OK", "a risk without an owner and a decision is a risk nobody manages"))
+    hist, _ = history if history is not None else control_history()
+    due = [c["id"] for c, _, _ in results if control_next_test(c, hist, now)[2]]
+    out.append(("Control tests due", f"{len(due)} of {len(results)}", "WARN" if due else "OK",
+                "a control not tested again may have stopped working silently"))
+    try:
+        states = alert_states(cfg)
+        sla_h = 24
+        old = [a for a in all_alerts(cfg) if states.get(a.get("entry_digest"), {"state": "new"})["state"] == "new"
+               and now - _utc_epoch(a.get("timestamp")) > sla_h * 3600]
+        out.append(("Alerts untriaged over 24 h", str(len(old)), "WARN" if old else "OK",
+                    "untriaged alerts raise likelihood and hide the real ones"))
+    except OSError:
+        pass
+    trend = load_risk_history()
+    score = posture(results)[0]
+    if len(trend) >= 2 and trend[0].get("posture") is not None and score is not None:
+        delta = score - trend[0]["posture"]
+        out.append(("Posture trend", f"{score}% now, {delta:+d} since {trend[0]['ts'][:10]}", "WARN" if delta < 0 else "OK",
+                    "the direction matters as much as the level"))
+    return out
+
+
+def heatmap_text(rows):
+    """5 x 5 matrix, impact up, likelihood right: each scenario by a two-letter code, residual as RA, inherent as (ra)."""
+    code = {sc["id"]: sc["id"].replace("RSK-", "")[:2] for sc, _ in rows}
+    cell = {}
+    for sc, r in rows:
+        cell.setdefault((r["l0"], r["i0"]), []).append(code[sc["id"]].lower())
+        cell.setdefault((r["l1"], r["i1"]), []).append(code[sc["id"]])
+    out = ["          Likelihood 1 -> 5", "Impact " + "".join(f"{l:^18}" for l in range(1, 6))]
+    for i in range(5, 0, -1):
+        out.append(f"  {i}   " + "".join(f"| {risk_level(i * l)[0]} {' '.join(cell.get((l, i), [])):<14.14}" for l in range(1, 6)) + "|")
+    out.append("  L/M/H/C = level of the cell; CAPITALS = residual (after controls), lower case = inherent (before)")
+    out.append("  " + ", ".join(f"{c}={sc['title']}" for (sc, _), c in zip(rows, (code[sc['id']] for sc, _ in rows))))
+    return "\n".join(out)
+
+
+def scenario_qa(sc, r, results, profile, alerts=None, data=None):
+    """[(question, answer)] for one scenario, from this computer's data (ISO 31000, ISO/IEC 27005, NIST SP 800-30)."""
+    data = data or load_controls()
+    titles = {c["id"]: c["title"] for c in data.get("controls", [])}
+    status = {c["id"]: s for c, s, _ in results}
+    level, rec = appetite(profile), (profile.get("treatments") or {}).get(sc["id"])
+    red = {"likelihood": [], "impact": []}
+    for c in sc.get("controls", []):
+        credit = CONTROL_CREDIT.get(status.get(c["id"], "UNKNOWN"), 0.0)
+        red[c["on"]].append(f"{c['id']} {status.get(c['id'], 'UNKNOWN')} -{c['by'] * credit:g}")
+    raised = [f"+1 because {r['seen']} queued alert(s) in {RISK_WINDOW_DAYS} days ({', '.join(f'{k} x{v}' for k, v in r.get('by_rule', {}).items())})"] if r["seen"] else []
+    if r["confirmed"]:
+        raised.append(f"+1 because {r['confirmed']} was confirmed as a true positive")
+    qa = [
+        ("What is the asset, the threat and the vulnerability?",
+         f"Asset: {sc['asset']}\nThreat: {sc['threat']}\nVulnerability: {sc['vulnerability']}"),
+        ("What is the cause, the event and the consequence?",
+         f"Cause: {sc['cause']}\nEvent: {sc['event']}\nConsequence: {sc['consequence']}"),
+        ("Why this likelihood?",
+         f"Starting value {sc['likelihood']} (CyberShield's estimate for a home computer)"
+         + ("; " + "; ".join(raised) if raised else "; no queued alert raised it")
+         + f" = {r['l0']} inherent. Controls: {', '.join(red['likelihood']) or 'none'} -> {r['l1']} residual (never below 1)."),
+        ("Why this impact?", f"{sc['impact_why']} Controls: {', '.join(red['impact']) or 'none'} -> {r['i1']} residual."),
+        ("What is inherent and what is residual, and why the gap?",
+         f"Inherent {r['inherent']} ({risk_level(r['inherent'])}) is the risk with no control working; residual {r['residual']} "
+         f"({risk_level(r['residual'])}) is what remains with your controls as they are today. The gap ({r['inherent'] - r['residual']}) "
+         "is the value of your controls for this scenario."),
+        ("Is it within appetite?",
+         f"Your appetite is {level}: residual {risk_level(r['residual'])} is "
+         + ("within it." if within_appetite(r["residual"], level) else "ABOVE it: it needs a treatment decision (cybershield --treat).")),
+        ("Which treatment, and why not the others?",
+         "\n".join(f"{o.capitalize()}: {sc['treatments'][o]}" for o in TREATMENT_OPTIONS)
+         + ("\nBest next controls: " + "; ".join(f"{cid} {titles.get(cid, '')} [{st}]" for _, cid, st, _ in r["gaps"][:3]) if r["gaps"] else "")),
+        ("Who owns it, and when is it reviewed?",
+         (f"{rec['option'].capitalize()}, owner {rec['owner']}, decided {rec['decided']}"
+          + (f", review by {rec['review_by']}" if rec.get("review_by") else "") + (f", due {rec['due']}" if rec.get("due") else "")
+          + f". Why: {rec['reason']}" + (f"\nAttention: {treatment_status(rec)}" if treatment_status(rec) else ""))
+         if rec else "Nobody yet. Record a decision: cybershield --treat " + sc["id"] + " --option mitigate --owner \"$USER\" "
+         "--reason 'what you will do and why' --due " + datetime.fromtimestamp(time.time() + 30 * 86400, timezone.utc).strftime("%Y-%m-%d")),
+        ("What early warning would I see?", sc["early_warning"]),
+        ("What is the physical side of this risk?", sc["physical"]),
+    ]
+    if alerts is not None:
+        mine = [a for a in alerts if a.get("id") in sc.get("rules", [])]
+        qa.append(("Which alerts touched it?", "\n".join(f"{a.get('timestamp')}  {a.get('id')}  {a.get('title', '')[:70]}  "
+                                                       f"(cybershield --lesson {a.get('entry_digest', '')[:12]})" for a in mine[-10:])
+                   or f"None in the queue. The rules that watch it: {', '.join(sc.get('rules', [])) or 'none'}."))
+    return qa
+
+
+def control_qa(ctl, st, ev, data=None, history=None, now=None):
+    """[(question, answer)] for one control."""
+    data = data or load_controls()
+    uses = [(sc, c) for sc in data.get("scenarios", []) for c in sc.get("controls", []) if c["id"] == ctl["id"]]
+    hist = (history if history is not None else control_history()[0])
+    last, due, overdue = control_next_test(ctl, hist, now)
+    recs = hist.get(ctl["id"]) or []
+    changed = next((f"{p['status']} -> {q['status']} on {q['tested'][:10]}" for p, q in zip(recs[::-1][1:], recs[::-1])
+                    if p["status"] != q["status"]), "")
+    others = {sc["id"]: [c["id"] for c in sc["controls"] if c["id"] != ctl["id"]] for sc, _ in uses}
+    return [
+        ("What risk does this control reduce, and how?",
+         "\n".join(f"{sc['id']} {sc['title']}: lowers {c['on']} by {c['by']:g} when it passes (half when partial)" for sc, c in uses)
+         or "No scenario uses it yet: it counts in the posture only."),
+        ("Does it actually work?", f"{st}. Evidence: {ev}\nLast tested {last or 'never'}, next test due {due}"
+         + (" (OVERDUE)" if overdue else "") + (f". Changed: {changed}" if changed else "")),
+        ("Is it preventive, detective, corrective or recovery?",
+         f"{ctl.get('type', '?').capitalize()}. Preventive controls stop the event, detective ones tell you it happened, corrective "
+         "ones limit the damage, recovery ones bring you back. A scenario covered by one type only has a gap."),
+        ("What happens if it fails silently?",
+         "\n".join(f"{sid}: still covered by {', '.join(o) or 'nothing else'}" for sid, o in others.items())
+         or "Nothing depends on it."),
+        ("Which frameworks ask for it?", ", ".join(ref_label(x) for x in ctl.get("refs", [])) or "-"),
+        ("Would an insurer ask about it?", f"Yes: {ctl['insurer']}." if ctl.get("insurer") else "Not usually on its own."),
+    ]
+
+
+def qa_text(qa):
+    out = []
+    for q, a in qa:
+        out.append(f"  {q}")
+        out += [f"    {line}" for line in str(a).splitlines()]
+    return out
+
+
+def risk_overview_text(cfg, results, rows, profile, now=None):
+    score, assessed, total = posture(results)
+    out = ["RISK CENTRE — this computer (educational; not an audit, insurance or certification opinion)",
+           f"Posture {score if score is not None else '-'}% ({assessed} of {total} controls assessed) | appetite {appetite(profile)} | "
+           f"window {RISK_WINDOW_DAYS} days", "", heatmap_text(rows), "", "KEY RISK INDICATORS"]
+    out += [f"  [{st:<4}] {name}: {val}  ({why})" for name, val, st, why in risk_kris(cfg, results, rows, profile, now)]
+    out += ["", "TREATMENT PLAN"]
+    tre = profile.get("treatments") or {}
+    for sc, r in rows:
+        rec = tre.get(sc["id"])
+        flag = "" if within_appetite(r["residual"], appetite(profile)) else "  ABOVE APPETITE"
+        out.append(f"  {sc['id']:<16} {r['residual']:>2} {risk_level(r['residual']):<8} "
+                   + (f"{rec['option']:<9} owner {rec['owner']}" + (f"  ! {treatment_status(rec, now)}" if treatment_status(rec, now) else "")
+                      if rec else "no decision") + flag)
+    out += ["", "Details and the questions a risk professional asks: cybershield --risks RSK-ID | cybershield --controls CTL-ID",
+            "Decide: cybershield --treat RSK-ID --option mitigate|transfer|accept|avoid --owner NAME --reason TEXT [--due YYYY-MM-DD]"]
+    return "\n".join(out)
+
+
+def risk_detail_text(sid, cfg, results, rows, profile, data=None):
+    hit = [(sc, r) for sc, r in rows if sc["id"].lower() == str(sid).lower()]
+    if not hit:
+        return f"No scenario {sid!r}: " + ", ".join(sc["id"] for sc, _ in rows)
+    sc, r = hit[0]
+    out = [f"{sc['id']}  {sc['title']}  —  inherent {r['inherent']} ({risk_level(r['inherent'])}), "
+           f"residual {r['residual']} ({risk_level(r['residual'])})", ""]
+    try:
+        alerts = all_alerts(cfg)
+    except OSError:
+        alerts = None
+    out += qa_text(scenario_qa(sc, r, results, profile, alerts, data))
+    return "\n".join(out)
+
+
+def _keep_tests(results, rows=None):
+    """Records the control tests (and the risk history point) of a CLI or dashboard assessment; never fails the command."""
+    try:
+        record_control_tests(results)
+        if rows is not None:
+            record_risk_history(results, rows)
+    except OSError as e:
+        warn(f"could not keep the test history: {e}")
+
+
+def alert_risks(rule_id, data=None):
+    """The scenarios a rule feeds (for the Learn bridge)."""
+    return [sc for sc in (data or load_controls()).get("scenarios", []) if rule_id in sc.get("rules", [])]
 
 
 def risk_profile_interactive(data=None, ask=input, out=print, path=None):
@@ -6197,12 +7187,50 @@ def top_report(cfg, n=10, hours=24, now=None):
     if not rows:
         return t["none"].format(h=fmt_hours(hours))
     lines = [t["title"].format(n=len(rows), h=fmt_hours(hours))]
+    queued = {a.get("entry_digest") for a in all_alerts(cfg)}
+    notes = set()
     for r in rows:
         st = t["mixed"] if r["state"] == "mixed" else t.get("states", {}).get(r["state"], r["state"])
+        title = r.get("title", "")
+        for mark, label in ((" [explained: ", "explained"), (" [excepted by ", "excepted")):
+            if mark in title:
+                title, st = title.split(mark, 1)[0], label
+                notes.add(label)
+                break
+        else:
+            if not any(d in queued for d in r.get("digests", [])):
+                st = "not queued"
+                notes.add(st)
         mult = f"×{r['count']}" if r["count"] > 1 else ""
         lines.append(f"  {float(r.get('cvss') or 0):>4.1f} {severity_band(r.get('cvss'))[0]:<8} {r.get('timestamp', '?')}  "
-                     f"{r.get('rule_id', '?'):<11} {mult:<4} {st:<12} {r.get('title', '')}")
+                     f"{r.get('rule_id', '?'):<11} {mult:<4} {st:<12} {title}")
+    legend = {"explained": "explained = coincided with an authorised activity (cybershield --explained shows why)",
+              "excepted": "excepted = matched an active exception (cybershield --exceptions)",
+              "not queued": "not queued = scored below the queue threshold (min_cvss): recorded, not for triage, not in the risk register"}
+    if notes:
+        lines += [""] + [f"  {legend[k]}" for k in ("explained", "excepted", "not queued") if k in notes]
     return "\n".join(lines)
+
+
+def explained_report(cfg, hours=24 * 30, now=None):
+    """Detections marked as explained, with the explanation and how to check it yourself."""
+    data = {e["id"]: e for e in load_explanations().get("explanations", [])}
+    rows = [r for r in aggregate_detections(recent_detections(cfg, hours, now)) if " [explained: " in r.get("title", "")]
+    if not rows:
+        return f"No explained detections in the last {fmt_hours(hours)} h."
+    out = [f"Explained detections of the last {fmt_hours(hours)} h (recorded and sealed; kept out of the queue and the risk register):", ""]
+    for r in reversed(rows):
+        title, rest = r["title"].split(" [explained: ", 1)
+        eid = rest.split(" ", 1)[0]
+        e = data.get(eid, {})
+        out += [f"{r.get('timestamp')}  {r.get('rule_id')}{' ×' + str(r['count']) if r['count'] > 1 else ''}  {title}",
+                f"  Explanation: {eid} {e.get('title', '')}", f"  Seen: {rest.rstrip(']').split('; ', 1)[-1]}"]
+        if e:
+            out += [f"  Why it is benign: {e['why']}", f"  Check it yourself: {e['check']}"]
+        out.append("")
+    out.append("If one of these looks wrong, it is still evidence: cybershield --verify proves it was not altered, and the "
+               "SIEM export keeps the original line.")
+    return "\n".join(out)
 
 
 def load_groups(paths=None):
@@ -6941,6 +7969,54 @@ def honeytokens(path=None):
         return []
 
 
+def honeytoken_entries(path=None):
+    """[(sha256 at planting, path)] from the root-only list the installer keeps."""
+    try:
+        with open(path or HONEYTOKEN_LIST, "r", encoding="utf-8") as f:
+            return [tuple(line.rstrip("\n").split("  ", 1)) for line in f if "  " in line]
+    except OSError:
+        return []
+
+
+def decoys_status(cfg, list_path=None, runner=None):
+    """[{path, kind, state, watched, reads, last}] for every decoy: is it still the file we planted, is auditd
+    watching it, and how many times something read it (alerts cs-lin-024 that name it)."""
+    rules = (runner or command_output)(["auditctl", "-l"])
+    alerts = [a for a in all_alerts(cfg) if a.get("id") == "cs-lin-024"]
+    out = []
+    for digest, path in honeytoken_entries(list_path):
+        try:
+            state = "intact" if sha256_file(path) == digest else "changed"
+        except FileNotFoundError:
+            state = "missing"
+        except OSError:
+            state = "unreadable"
+        hits = [a for a in alerts if path in json.dumps(a)]
+        out.append({"path": path, "kind": "SSH private key" if "/.ssh/" in path else "cloud credentials",
+                    "state": state, "watched": f"-w {path} " in rules or f"path={path} " in rules,
+                    "reads": len(hits), "last": hits[-1].get("timestamp") if hits else None})
+    return out
+
+
+def decoys_text(rows):
+    out = ["DECOYS (deception) — files no legitimate program needs, watched by auditd: any read raises cs-lin-024", ""]
+    if not rows:
+        out += ["No decoys planted. Reinstall without --no-honeytokens to plant them (a fake cloud credentials file and",
+                "an unused SSH key in your home folder and in root's)."]
+    for r in rows:
+        flags = [r["state"], "watched" if r["watched"] else "NOT WATCHED (sudo augenrules --load)"]
+        out.append(f"  {r['path']:<45} {r['kind']:<18} {', '.join(flags)}")
+        out.append("    " + (f"read {r['reads']} time(s), last {r['last']}: cybershield --list 50 | grep cs-lin-024"
+                             if r["reads"] else "never read since it was planted"))
+    out += ["", "Why it works: a decoy has no legitimate user, so a read is almost never a false positive. That turns the",
+            "hardest problem of a SOC (noise) around: one decoy alert is worth more than a hundred ordinary ones. Infostealers",
+            "and intruders look for exactly these files (ATT&CK T1552.001 credentials in files, T1552.004 private keys).",
+            "Professional deception (honeytokens, canary files, fake accounts) works the same way at company scale.",
+            "Keep them believable: do not open them yourself, and tell your backup tool to skip them or add it to the rule's filter.",
+            "A changed decoy is no longer treated as one: the installer leaves it alone and stops watching it."]
+    return "\n".join(out)
+
+
 def shutil_which(name):
     import shutil
     return shutil.which(name)
@@ -7086,7 +8162,7 @@ DASH_TEXT = {
            "labs": "Lab exercises", "controls": "Control self-assessment", "profile": "Questions only you can answer…",
            "assessing": "Assessing the controls on this computer (a few seconds)…", "save": "Save and assess",
            "privacy": "Privacy scan", "scanning": "Scanning your home folder (read-only)…",
-           "risks": "Risk register"},
+           "risks": "Risk register (text)", "centre": "Risk centre…"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -7096,7 +8172,7 @@ def _short_ts(ts):
     return str(ts)[5:19].replace("T", " ") if len(str(ts)) >= 19 else str(ts)
 
 
-def launch_dashboard(cfg=None, refresh_ms=60000):
+def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
     """Graphical dashboard for a group member: sensor status, on-demand scans, the most severe detections (aggregated),
     activities with ATT&CK hypotheses and Navigator export, and the teaching card of any rule."""
     cfg = cfg or load_config()
@@ -7417,10 +8493,236 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
                                activeforeground=FG, highlightthickness=0).pack(side="left", padx=(0, 14))
         return win
 
+    def risk_centre(focus=None):
+        """Risk centre: Overview (heat map, key risk indicators), Register (scenarios and their questions), Treatment
+        (decisions with owner, reason, due and review dates) and Controls (tests, evidence and their questions)."""
+        win = tk.Toplevel(root, bg=BG)
+        win.title("CyberShield — Risk centre")
+        win.geometry(f"1180x{max(560, min(820, root.winfo_screenheight() - 100))}")
+        top_line = label(win, "Assessing controls (a few seconds)…", 10, True)
+        top_line.pack(fill="x", padx=12, pady=(10, 4))
+        nb = ttk.Notebook(win)
+        nb.pack(fill="both", expand=True, padx=12, pady=(0, 6))
+        tabs = {}
+        for key, name in (("over", "Overview"), ("reg", "Register"), ("treat", "Treatment"), ("ctl", "Controls")):
+            tabs[key] = tk.Frame(nb, bg=BG)
+            nb.add(tabs[key], text=name)
+        button(win, t["close"], win.destroy).pack(side="bottom", anchor="e", padx=12, pady=(0, 10))
+        st = {"results": [], "rows": [], "profile": {}, "alerts": []}
+
+        def text_box(parent, height=12):
+            bar = tk.Scrollbar(parent)
+            box = tk.Text(parent, height=height, bg=CODE, fg=FG, relief="flat", wrap="word", font=("Sans", 9), padx=10, pady=8,
+                          yscrollcommand=bar.set)
+            bar.configure(command=box.yview)
+            box.tag_configure("q", font=("Sans", 9, "bold"), foreground="#79c0ff", spacing1=6)
+            box.tag_configure("h", font=("Sans", 10, "bold"))
+            bar.pack(side="right", fill="y")
+            box.pack(fill="both", expand=True)
+            return box
+
+        def fill(box, title, qa):
+            box.configure(state="normal")
+            box.delete("1.0", "end")
+            box.insert("end", title + "\n", "h")
+            for q, a in qa:
+                box.insert("end", q + "\n", "q")
+                box.insert("end", str(a) + "\n")
+            box.configure(state="disabled")
+
+        # Overview: heat map on a canvas, key risk indicators beside it
+        heat = tk.Canvas(tabs["over"], width=470, height=470, bg=BG, highlightthickness=0)
+        heat.pack(side="left", padx=(6, 12), pady=8, anchor="n")
+        kri_box = text_box(tk.Frame(tabs["over"], bg=BG))
+        kri_box.master.pack(side="left", fill="both", expand=True, pady=8)
+        # Register
+        reg = ttk.Treeview(tabs["reg"], columns=("id", "ti", "inh", "res", "app", "dec"), show="headings", height=7)
+        for cid, name, w in zip(("id", "ti", "inh", "res", "app", "dec"),
+                                ("Scenario", "Title", "Inherent", "Residual", "Appetite", "Decision"), (130, 330, 110, 110, 90, 200)):
+            reg.heading(cid, text=name)
+            reg.column(cid, width=w, anchor="w", stretch=cid == "ti")
+        reg.tag_configure("over", foreground="#ff9b52")
+        reg.pack(fill="x", padx=4, pady=(6, 4))
+        reg_box = text_box(tk.Frame(tabs["reg"], bg=BG))
+        reg_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        # Controls
+        ctl = ttk.Treeview(tabs["ctl"], columns=("id", "ti", "ty", "st", "last", "due"), show="headings", height=9)
+        for cid, name, w in zip(("id", "ti", "ty", "st", "last", "due"),
+                                ("Control", "Title", "Type", "Status", "Last tested", "Next test"), (130, 330, 90, 80, 100, 110)):
+            ctl.heading(cid, text=name)
+            ctl.column(cid, width=w, anchor="w", stretch=cid == "ti")
+        for tag, colour in (("PASS", "#3fb950"), ("PARTIAL", "#d29922"), ("FAIL", "#f85149"), ("UNKNOWN", MUTED)):
+            ctl.tag_configure(tag, foreground=colour)
+        ctl.pack(fill="x", padx=4, pady=(6, 4))
+        ctl_box = text_box(tk.Frame(tabs["ctl"], bg=BG))
+        ctl_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        # Treatment: a form and the plan
+        form = tk.Frame(tabs["treat"], bg=CARD, padx=12, pady=10)
+        form.pack(fill="x", padx=4, pady=6)
+        v = {k: tk.StringVar() for k in ("sid", "option", "owner", "due", "days")}
+        v["option"].set("mitigate")
+        v["owner"].set(getpass.getuser())
+        v["days"].set("180")
+        row1 = tk.Frame(form, bg=CARD)
+        row1.pack(fill="x")
+        label(row1, "Scenario", bg=CARD).pack(side="left")
+        sid_box = ttk.Combobox(row1, textvariable=v["sid"], width=18, state="readonly")
+        sid_box.pack(side="left", padx=(6, 14))
+        for o in TREATMENT_OPTIONS:
+            tk.Radiobutton(row1, text=o.capitalize(), value=o, variable=v["option"], bg=CARD, fg=FG, selectcolor=CODE,
+                           activebackground=CARD, activeforeground=FG, highlightthickness=0).pack(side="left", padx=(0, 8))
+        row2 = tk.Frame(form, bg=CARD)
+        row2.pack(fill="x", pady=(8, 0))
+        for key, name, w in (("owner", "Owner", 14), ("due", "Due (YYYY-MM-DD)", 12), ("days", "Review an acceptance in (days)", 5)):
+            label(row2, name, bg=CARD).pack(side="left")
+            tk.Entry(row2, textvariable=v[key], width=w, bg=CODE, fg=FG, insertbackground=FG, relief="flat").pack(side="left", padx=(6, 14))
+        label(form, "Reason (what you will do and why; at least 15 characters)", bg=CARD).pack(anchor="w", pady=(8, 2))
+        reason = tk.Text(form, height=3, bg=CODE, fg=FG, insertbackground=FG, relief="flat", wrap="word", font=("Sans", 9))
+        reason.pack(fill="x")
+        hint = label(form, "", 8, fg=MUTED, bg=CARD)
+        hint.pack(anchor="w", pady=(6, 0))
+        plan_box = text_box(tk.Frame(tabs["treat"], bg=BG), 10)
+        plan_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+
+        def on_sid(_e=None):
+            sc = next((sc for sc, _ in st["rows"] if sc["id"] == v["sid"].get()), None)
+            if sc:
+                hint.configure(text=" | ".join(f"{o.capitalize()}: {sc['treatments'][o][:90]}" for o in ("mitigate", "accept")))
+        sid_box.bind("<<ComboboxSelected>>", on_sid)
+
+        def save():
+            ok, msg = set_treatment(v["sid"].get(), v["option"].get(), v["owner"].get(), reason.get("1.0", "end").strip(),
+                                    v["due"].get().strip() or None, v["days"].get().strip() or 180)
+            (messagebox.showinfo if ok else messagebox.showwarning)("Treatment", msg, parent=win)
+            if ok:
+                reason.delete("1.0", "end")
+                st["profile"] = load_risk_profile()
+                draw()
+        button(form, "Record decision", save, True).pack(anchor="e", pady=(8, 0))
+
+        def draw_heat():
+            heat.delete("all")
+            size, x0, y0 = 84, 40, 10
+            colours = {"Low": "#1f4d2b", "Medium": "#5c4a12", "High": "#6b3410", "Critical": "#6e1b1b"}
+            for i in range(1, 6):
+                for lk in range(1, 6):
+                    x, y = x0 + (lk - 1) * size, y0 + (5 - i) * size
+                    heat.create_rectangle(x, y, x + size, y + size, fill=colours[risk_level(i * lk)], outline=BG, width=2)
+            for k in range(1, 6):
+                heat.create_text(x0 + (k - 0.5) * size, y0 + 5 * size + 12, text=str(k), fill=MUTED)
+                heat.create_text(x0 - 14, y0 + (5 - k + 0.5) * size, text=str(k), fill=MUTED)
+            heat.create_text(x0 + 2.5 * size, y0 + 5 * size + 32, text="Likelihood", fill=FG)
+            heat.create_text(12, y0 + 2.5 * size, text="Impact", fill=FG, angle=90)
+            slots = {}
+            for sc, r in st["rows"]:
+                code = sc["id"].replace("RSK-", "")[:2]
+                pts = []
+                for (lk, i), filled in (((r["l0"], r["i0"]), False), ((r["l1"], r["i1"]), True)):
+                    n = slots.get((lk, i), 0)
+                    slots[(lk, i)] = n + 1
+                    cx = x0 + (lk - 1) * size + 18 + (n % 3) * 24
+                    cy = y0 + (5 - i) * size + 20 + (n // 3) * 24
+                    heat.create_oval(cx - 10, cy - 10, cx + 10, cy + 10, fill="#e6edf3" if filled else "", outline="#e6edf3", width=2)
+                    heat.create_text(cx, cy, text=code, fill=BG if filled else FG, font=("Sans", 7, "bold"))
+                    pts.append((cx, cy))
+                if pts[0] != pts[1]:
+                    heat.create_line(*pts[0], *pts[1], fill="#79c0ff", arrow="last", dash=(3, 2))
+            heat.create_text(x0, y0 + 5 * size + 52, anchor="w", fill=MUTED, font=("Sans", 8),
+                             text="Hollow = inherent (no controls), filled = residual (your controls today)")
+
+        def draw():
+            res, rows, prof = st["results"], st["rows"], st["profile"]
+            score, assessed, total = posture(res)
+            level = appetite(prof)
+            top_line.configure(text=f"Posture {score if score is not None else '-'}% ({assessed} of {total} controls assessed)   |   "
+                                    f"appetite {level}   |   alerts counted: queued, not closed as benign, last {RISK_WINDOW_DAYS} days")
+            draw_heat()
+            kris = risk_kris(cfg, res, rows, prof)
+            fill(kri_box, "Key risk indicators", [(f"[{s}] {n}: {val}", why) for n, val, s, why in kris]
+                 + [("Codes", "\n".join(f"{sc['id'].replace('RSK-', '')[:2]} = {sc['title']}" for sc, _ in rows))])
+            reg.delete(*reg.get_children())
+            tre = prof.get("treatments") or {}
+            for sc, r in rows:
+                rec = tre.get(sc["id"])
+                ok = within_appetite(r["residual"], level)
+                reg.insert("", "end", iid=sc["id"], tags=() if ok else ("over",), values=(
+                    sc["id"], sc["title"], f"{r['inherent']} {risk_level(r['inherent'])}", f"{r['residual']} {risk_level(r['residual'])}",
+                    "within" if ok else "ABOVE", (f"{rec['option']} ({rec['owner']})" + (" !" if treatment_status(rec) else "")) if rec else "none"))
+            hist = control_history()[0]
+            ctl.delete(*ctl.get_children())
+            for c, s_, _ in res:
+                last, due, overdue = control_next_test(c, hist)
+                ctl.insert("", "end", iid=c["id"], tags=(s_,), values=(c["id"], c["title"], c.get("type", ""), s_, last or "never",
+                                                                       due + (" (due)" if overdue else "")))
+            sid_box.configure(values=[sc["id"] for sc, _ in rows])
+            plan = []
+            for sc, r in rows:
+                rec = tre.get(sc["id"])
+                plan.append((f"{sc['id']} {sc['title']} — residual {r['residual']} {risk_level(r['residual'])}",
+                             (f"{rec['option'].capitalize()}, owner {rec['owner']}, decided {rec['decided']}"
+                              + (f", due {rec['due']}" if rec.get("due") else "") + (f", review by {rec['review_by']}" if rec.get("review_by") else "")
+                              + f"\nWhy: {rec['reason']}" + (f"\nAttention: {treatment_status(rec)}" if treatment_status(rec) else ""))
+                             if rec else "No decision yet" + ("" if within_appetite(r["residual"], level) else " — above appetite: decide")))
+            fill(plan_box, "Treatment plan", plan)
+            target = focus if focus in [sc["id"] for sc, _ in rows] else (rows[0][0]["id"] if rows else None)
+            if target and not reg.selection():
+                reg.selection_set(target)
+                reg.see(target)
+                if focus:
+                    nb.select(tabs["reg"])
+
+        def on_reg(_e=None):
+            sel = reg.selection()
+            hit = [(sc, r) for sc, r in st["rows"] if sel and sc["id"] == sel[0]]
+            if hit:
+                sc, r = hit[0]
+                fill(reg_box, f"{sc['id']} {sc['title']}", scenario_qa(sc, r, st["results"], st["profile"], st["alerts"]))
+                v["sid"].set(sc["id"])
+                on_sid()
+
+        def on_ctl(_e=None):
+            sel = ctl.selection()
+            hit = [x for x in st["results"] if sel and x[0]["id"] == sel[0]]
+            if hit:
+                c, s_, ev = hit[0]
+                fix = [(f"To fix: {fx['title']}", "$ " + fx["cmd"]) for fx in c.get("fix", [])] if s_ != "PASS" else []
+                fill(ctl_box, f"{c['id']} {c['title']} — {s_}", control_qa(c, s_, ev) + [("Why it matters", c.get("why", ""))] + fix)
+        reg.bind("<<TreeviewSelect>>", on_reg)
+        ctl.bind("<<TreeviewSelect>>", on_ctl)
+        done = []
+
+        def work():                                          # no Tk calls here: Tkinter is not thread-safe
+            res = assess_controls()
+            rows = risk_register(res, detections_by_rule(cfg))
+            _keep_tests(res, rows)
+            try:
+                alerts = all_alerts(cfg)
+            except OSError:
+                alerts = []
+            done.append((res, rows, load_risk_profile(), alerts))
+
+        def poll():
+            if not win.winfo_exists():
+                return
+            if not done:
+                win.after(150, poll)
+                return
+            st["results"], st["rows"], st["profile"], st["alerts"] = done[0]
+            draw()
+        threading.Thread(target=work, daemon=True).start()
+        win.after(150, poll)
+        win.risk_state = st
+        return win
+
+    state["risk_centre"] = risk_centre
+    if focus_risk is not None:
+        root.after(300, lambda: risk_centre(focus_risk or None))
+
     def risk_menu():
         mb = tk.Menubutton(actions, text="Risk ▾", bg="#262b33", fg="white", relief="flat", activebackground="#388bfd",
                            activeforeground="white", padx=12, pady=5, font=("Sans", 9, "bold"), cursor="hand2", borderwidth=0)
         menu = tk.Menu(mb, tearoff=0, bg=CARD, fg=FG, activebackground=ACCENT, activeforeground="white")
+        menu.add_command(label=t["centre"], command=risk_centre)
         menu.add_command(label=t["controls"], command=controls_window)
         menu.add_command(label=t["profile"], command=profile_window)
         menu.add_command(label=t["privacy"], command=privacy_window)
@@ -7728,6 +9030,12 @@ def launch_triage_gui(alert_data, cfg=None):
         for b in blocks:
             if b[0] == "step":
                 code_step(l_inner, b[1], b[2], wrap=850)
+                if b[2].startswith("cybershield --risks RSK-"):
+                    sid = b[2].split()[-1]
+                    tk.Button(l_inner, text=f"Open {sid} in the risk centre", bg="#1f6feb", fg="white", relief="flat",
+                              activebackground="#388bfd", activeforeground="white", padx=12, pady=4, cursor="hand2",
+                              font=("Sans", 9, "bold"), command=lambda s_=sid: subprocess.Popen(
+                                  [sys.executable, os.path.abspath(__file__), "--risk-centre-gui", s_])).pack(anchor="w", pady=(0, 6))
             else:
                 card(l_inner, b[1], mono=b[1].startswith("1. WHAT HAPPENED?"), wrap=850)
 
@@ -7968,12 +9276,30 @@ def main(argv=None):
                    "inside a VeraCrypt volume; refused while it is not mounted); 'default' restores ~/Desktop/evidence")
     g.add_argument("--archive-evidence", metavar="FOLDER", help="root: tar archive of an evidence folder, compared with the "
                    "original, SHA-256 sidecar and digest sealed in the vault (the original is not touched); --to sets where")
-    g.add_argument("--risks", action="store_true", help="risk register: six scenarios for a home computer, likelihood and "
-                   "impact before and after the controls, raised by recent detections, with the treatments that help most")
+    g.add_argument("--risks", nargs="?", const="", metavar="RSK-ID", help="risk register: six scenarios for a home computer, "
+                   "likelihood and impact before and after the controls, raised by queued alerts; with RSK-ID: the scenario with "
+                   "the questions a risk professional asks, answered from this computer")
+    g.add_argument("--risk-centre", nargs="?", const="", metavar="RSK-ID", help="risk centre: heat map, key risk indicators, "
+                   "treatment plan (text; the dashboard shows it as tabs)")
+    g.add_argument("--risk-centre-gui", nargs="?", const="", metavar="RSK-ID", help="open the dashboard with the risk centre "
+                   "(at that scenario)")
+    g.add_argument("--treat", metavar="RSK-ID", help="record a treatment decision: --option mitigate|transfer|accept|avoid "
+                   "--owner NAME --reason TEXT [--due YYYY-MM-DD] [--days N: review of an accepted risk]")
+    g.add_argument("--appetite", choices=RISK_APPETITES, help="the highest residual risk level you accept (default Medium)")
     g.add_argument("--privacy-scan", action="store_true", help="personal data outside encryption and where it leaks (Trash, "
                    "thumbnails, swap, program history); read-only")
     g.add_argument("--risk-profile", action="store_true", help="answer the questions only you can (offline backup, restore "
                    "tested, two-factor sign-in, incident contacts); stored in your home folder")
+    g.add_argument("--maintenance", metavar="MINUTES", type=int, help="root: declare a maintenance window (1-240 min, 0 closes it) "
+                   "with --reason; detections it explains are recorded and marked, not queued")
+    g.add_argument("--seal", action="store_true", help="root: seal the audit vault now (count and last digest), copied to the "
+                   "evidence and mirror folders; cybershield --verify then proves nothing before it was removed or rewritten")
+    g.add_argument("--decoys", action="store_true", help="root: the decoy files (honeytokens), whether each is intact and "
+                   "watched, and whether anything read it")
+    g.add_argument("--changes", action="store_true", help="root: what changed since the last snapshot (accounts, privileged "
+                   "groups, sudo rules, SUID programs, autostart, exposed ports, packages, persistence files), each with what explains it")
+    g.add_argument("--explained", action="store_true", help="detections marked as explained (package, installer or maintenance "
+                   "window), with why and how to check it yourself (see --hours; default 30 days)")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
@@ -7988,8 +9314,12 @@ def main(argv=None):
     ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
     ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
-    ap.add_argument("--days", type=int, default=EXCEPTION_DEFAULT_DAYS, help=f"with --except: days until it expires (1-{EXCEPTION_MAX_DAYS})")
-    ap.add_argument("--reason", default="", help="why: with --supplement, --except or --unexcept")
+    ap.add_argument("--days", type=int, default=None, help=f"with --except: days until it expires (1-{EXCEPTION_MAX_DAYS}, default "
+                    f"{EXCEPTION_DEFAULT_DAYS}); with --treat --option accept: days until the acceptance is reviewed (default 180)")
+    ap.add_argument("--reason", default="", help="why: with --supplement, --except, --unexcept or --maintenance")
+    ap.add_argument("--option", choices=TREATMENT_OPTIONS, help="with --treat: the treatment")
+    ap.add_argument("--owner", default="", help="with --treat: who owns the risk")
+    ap.add_argument("--due", default=None, help="with --treat: date the treatment is due (YYYY-MM-DD)")
     ap.add_argument("--activity", metavar="ACT-ID", help="with --actors: only this activity (ids are shown by --actors)")
     ap.add_argument("--layer", metavar="FILE", help="with --actors: also write the activity's ATT&CK Navigator layer (JSON)")
     a = ap.parse_args(argv)
@@ -8065,6 +9395,8 @@ def main(argv=None):
         return code
     if a.dashboard:
         return launch_dashboard(cfg)
+    if a.risk_centre_gui is not None:
+        return launch_dashboard(cfg, focus_risk=a.risk_centre_gui)
     if a.doctor:
         text, code = doctor_report(doctor(cfg))
         print(text)
@@ -8096,7 +9428,7 @@ def main(argv=None):
         print(disclaimer_text())
         return 0
     if a.except_rule or a.unexcept:
-        ok, msg = (add_exception(cfg, a.except_rule, a.match, a.reason, a.days) if a.except_rule
+        ok, msg = (add_exception(cfg, a.except_rule, a.match, a.reason, a.days or EXCEPTION_DEFAULT_DAYS) if a.except_rule
                    else remove_exception(cfg, a.unexcept, a.reason))
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
@@ -8143,16 +9475,67 @@ def main(argv=None):
         print(academy_text(a.academy or None))
         return 0
     if a.controls is not None:
-        print(controls_text(assess_controls(), jurisdiction(cfg), a.controls or None))
+        results = assess_controls()
+        _keep_tests(results)
+        print(controls_text(results, jurisdiction(cfg), a.controls or None))
+        return 0
+    if a.treat:
+        ok, msg = set_treatment(a.treat, a.option, a.owner, a.reason, a.due, a.days or 180)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.appetite:
+        ok, msg = set_appetite(a.appetite)
+        print(msg)
+        return 0 if ok else 1
+    if a.risk_centre is not None:
+        results = assess_controls()
+        rows = risk_register(results, detections_by_rule(cfg))
+        _keep_tests(results, rows)
+        print(risk_overview_text(cfg, results, rows, load_risk_profile()) if not a.risk_centre
+              else risk_detail_text(a.risk_centre, cfg, results, rows, load_risk_profile()))
         return 0
     if a.risk_profile:
         return risk_profile_interactive()
     if a.privacy_scan:
         print(privacy_text(privacy_scan()))
         return 0
-    if a.risks:
+    if a.maintenance is not None:
+        ok, msg = end_maintenance(cfg) if a.maintenance == 0 else set_maintenance(cfg, a.maintenance, a.reason)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.seal:
+        if os.geteuid() != 0:
+            print("Sealing reads the root-only vault: sudo cybershield --seal", file=sys.stderr)
+            return 1
+        seal = write_seal(cfg)
+        if not seal:
+            print("The vault is empty: nothing to seal.")
+            return 0
+        print(f"[OK] Vault sealed: {seal['count']} entries, last of {seal['last_entry_time']}, digest {seal['last_digest'][:16]}..., "
+              f"fingerprint {seal['fingerprint']}\nCopies: " + ", ".join(seal_paths(cfg)) +
+              "\nWrite the fingerprint down or send it to yourself: with it, a seal copy that was also changed is caught too.")
+        return 0
+    if a.decoys:
+        if os.geteuid() != 0:
+            print("The decoy list is root-only: sudo cybershield --decoys", file=sys.stderr)
+            return 1
+        print(decoys_text(decoys_status(cfg)))
+        return 0
+    if a.changes:
+        if os.geteuid() != 0:
+            print("Comparing snapshots reads root-only files: sudo cybershield --changes", file=sys.stderr)
+            return 1
+        prev, explained = run_drift(cfg)
+        print(changes_text(prev, explained))
+        return 0
+    if a.explained:
+        print(explained_report(cfg, a.hours if a.hours != 24 else 24 * 30))
+        return 0
+    if a.risks is not None:
         results = assess_controls()
-        print(risk_text(risk_register(results, detections_by_rule(cfg)), results))
+        rows = risk_register(results, detections_by_rule(cfg))
+        _keep_tests(results, rows)
+        print(risk_text(rows, results) if not a.risks else risk_detail_text(a.risks, cfg, results, rows, load_risk_profile()))
         return 0
     if a.set_evidence_dir is not None or a.archive_evidence:
         ok, msg = (set_evidence_dir(cfg, a.set_evidence_dir) if a.set_evidence_dir is not None

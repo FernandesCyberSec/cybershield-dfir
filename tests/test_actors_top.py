@@ -87,14 +87,14 @@ def test_top_aggregates_repeats_in_the_same_second(tmp_path):
     cfg = _siem_at(tmp_path, [("cs-lin-019", 8.6, "T1685.006", 60)] * 6 + [("cs-lin-021", 8.0, "T1685", 60)] * 4
                    + [("cs-lin-019", 8.6, "T1685.006", 30)], now)
     text = cs.top_report(cfg, 10, 0.15, now=now)
-    lines = text.splitlines()
+    lines = text.split("\n\n")[0].splitlines()             # the rows; a legend follows a blank line
     assert "0.15 h" in lines[0] and "0.15.0" not in lines[0]
     assert len(lines) == 4                                   # 019 ×6, 019 once (another second), 021 ×4
     assert "×6" in text and "×4" in text and sum("cs-lin-019" in l for l in lines) == 2
     assert "24 h" in cs.top_report(cfg, 3, 24.0, now=now).splitlines()[0]
     cfg["lang"] = "PT"                                     # an old setting: still English
     en = cs.top_report(cfg, 3, 24, now=now)
-    assert en.startswith("Top 3 detections of the last 24 h") and " new " in en
+    assert en.startswith("Top 3 detections of the last 24 h") and " not queued " in en   # nothing in the queue here
 
 
 def test_hypotheses_are_per_activity_not_per_day(tmp_path):

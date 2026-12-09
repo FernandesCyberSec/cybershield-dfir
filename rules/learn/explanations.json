@@ -1,0 +1,44 @@
+{
+ "version": 1,
+ "about": "Benign explanations: authorised activities that trigger a rule. A detection they explain is still recorded, sealed in the vault and exported, but marked and kept out of the triage queue and the risk register. Each one is narrow on purpose: the rules it covers, the time window it needs (package: dpkg, apt or the CyberShield installer wrote their log in the last 3 minutes; maintenance: a window an administrator declared with sudo cybershield --maintenance MINUTES --reason TEXT) and, where possible, text the log line must contain. Used by the lessons as 'What else could explain it?'.",
+ "explanations": [
+  {
+   "id": "EXP-AUDIT-RELOAD",
+   "title": "Audit rules reloaded by an installation",
+   "rules": ["cs-lin-021"],
+   "window": "package",
+   "line_any": ["op=remove_rule"],
+   "why": "augenrules --load, run by the CyberShield installer or by the auditd package when it is updated, deletes every audit rule (auditctl -D) and loads the set again; the kernel records each deletion as CONFIG_CHANGE op=remove_rule. Turning auditing off (audit_enabled=0) is never explained this way.",
+   "check": "sudo auditctl -l | wc -l (the rules are back) and tail -3 /var/log/cybershield/installer.log or grep -h ' auditd' /var/log/dpkg.log | tail -3 (an installation at the same minute)",
+   "lesson": "Attackers delete audit rules to work unseen (ATT&CK T1562.012). The difference is context: an installation at the same minute, and the rules loaded again a second later. Without both, treat it as tampering."
+  },
+  {
+   "id": "EXP-INSTALLER-EXTRACT",
+   "title": "The CyberShield installer running from its temporary folder",
+   "rules": ["cs-lin-037"],
+   "window": "package",
+   "line_all": ["path=\"/tmp/cybershield-install."],
+   "why": "The single-file installer (.run) unpacks itself into a private folder /tmp/cybershield-install.XXXXXX (mode 0700, root only) and runs its install script from there, which is exactly what this rule watches for.",
+   "check": "sha256sum the .run you ran and compare it with the SHA-256 published with the release; tail -3 /var/log/cybershield/installer.log",
+   "lesson": "Programs run from /tmp or Downloads are a classic first step of malware (ATT&CK T1204.002). The installer is the same behaviour with a known origin: a verified hash and an installer log line at the same minute."
+  },
+  {
+   "id": "EXP-MAINT-LOGS",
+   "title": "Logs moved or cleaned during a declared maintenance window",
+   "rules": ["cs-lin-019"],
+   "window": "maintenance",
+   "why": "An administrator declared, with a reason recorded in the audit vault, that he would move, archive or clean logs; deleting or truncating logs in that window is the planned work.",
+   "check": "sudo cybershield --verify (the vault holds the MAINTENANCE entry with who, when and why) and compare the deleted files with the archive you made",
+   "lesson": "Deleting logs is what an intruder does to hide (ATT&CK T1070.002). A professional does it only after copying and verifying them, inside a change window that someone can audit later; that is what makes it benign."
+  },
+  {
+   "id": "EXP-MAINT-SERVICE",
+   "title": "A service created or changed during a declared maintenance window",
+   "rules": ["cs-lin-015"],
+   "window": "maintenance",
+   "why": "An administrator declared a maintenance window to install or change a service; a systemd unit created or modified in that window is the planned change.",
+   "check": "run systemctl cat with the unit named in the alert and confirm it is the one you meant to create; sudo cybershield --verify for the MAINTENANCE entry",
+   "lesson": "A new systemd service is a favourite way to stay on a machine after a reboot (ATT&CK T1543.002). Change windows exist so that every new service has an owner and a reason; one created outside a window still goes to the queue."
+  }
+ ]
+}

@@ -242,13 +242,15 @@ def test_risk_register_arithmetic_and_order():
 
 
 def test_detections_exclude_false_positives(monkeypatch):
-    rows = [{"rule_id": "cs-lin-037", "timestamp": "2026-12-01T10:00:00Z", "entry_digest": "a"},
-            {"rule_id": "cs-lin-037", "timestamp": "2026-12-02T10:00:00Z", "entry_digest": "b"},
-            {"rule_id": "cs-lin-003", "timestamp": "2026-12-03T10:00:00Z", "entry_digest": "c"}]
-    monkeypatch.setattr(cs, "recent_detections", lambda cfg, hours, now=None: rows)
+    # v5.0: counted from the triage queue (all_alerts), not from every detection in the SIEM export
+    rows = [{"id": "cs-lin-037", "timestamp": "2026-12-01T10:00:00Z", "entry_digest": "a"},
+            {"id": "cs-lin-037", "timestamp": "2026-12-02T10:00:00Z", "entry_digest": "b"},
+            {"id": "cs-lin-003", "timestamp": "2026-12-03T10:00:00Z", "entry_digest": "c"}]
+    monkeypatch.setattr(cs, "all_alerts", lambda cfg: [dict(r) for r in rows])
     monkeypatch.setattr(cs, "alert_states", lambda cfg: {"a": {"state": "closed", "verdict": "fp"},
                                                          "c": {"state": "closed", "verdict": "tp"}})
-    assert cs.detections_by_rule({}) == {"cs-lin-037": (1, 0), "cs-lin-003": (1, 1)}
+    now = cs._utc_epoch("2026-12-05T00:00:00Z")
+    assert cs.detections_by_rule({}, now=now) == {"cs-lin-037": (1, 0), "cs-lin-003": (1, 1)}
 
 
 def test_scenarios_validated():

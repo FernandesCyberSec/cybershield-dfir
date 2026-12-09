@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.27 — Linux installer
+# CyberShield DFIR — Linux installer (the version is read from the engine)
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -15,6 +15,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ENGINE_SRC="$SCRIPT_DIR/cybershield_linux.py"
+CS_VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$ENGINE_SRC" | head -1)"
 RULES_SRC="$REPO_ROOT/rules/sigma_rules.json"
 
 LIB_DIR=/usr/local/lib/cybershield
@@ -76,7 +77,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.27 — Installer (Linux)"
+echo "  CyberShield DFIR v${CS_VERSION} — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -169,7 +170,7 @@ if [ "$(printf '%s\n%s\n' "$NEW_CONTENT" "$OLD_CONTENT" | sort -V | tail -1)" = 
 else
     install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
     for pair in learn/linux.json:learn.json references.json:references.json learn/glossary.json:glossary.json \
-                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json learn/controls.json:controls.json content.json:content.json; do
+                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json learn/controls.json:controls.json learn/explanations.json:explanations.json content.json:content.json; do
         src="$REPO_ROOT/rules/${pair%%:*}"
         [ -f "$src" ] && install -o root -g root -m 0644 "$src" "$ETC_DIR/${pair##*:}"
     done
@@ -343,8 +344,8 @@ if systemctl is-active --quiet cybershield-dfir.service; then
     systemctl stop cybershield-dfir.service 2>/dev/null || true
 fi
 
-plant_decoy() { # plant_decoy PATH OWNER: a fake AWS credentials file, only where no file exists
-    local path="$1" owner="$2" dir id secret
+plant_decoy() { # plant_decoy PATH OWNER [aws|ssh]: a decoy credential, only where no file exists
+    local path="$1" owner="$2" kind="${3:-aws}" dir id secret
     dir="$(dirname "$path")"
     # Never follow links and never write through something that is not a plain folder (a dangling ~/.aws link, say).
     if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; } || [ -L "$path" ]; then
@@ -364,9 +365,17 @@ plant_decoy() { # plant_decoy PATH OWNER: a fake AWS credentials file, only wher
         fi
         chown "$owner:$(id -gn "$owner")" "$dir" || { rmdir "$dir"; return 1; }
     fi
-    id="AKIA$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-16)"
-    secret="$(head -c 900 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9/+' | cut -c1-40)"
-    ( umask 077; printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path" ) || return 1
+    if [ "$kind" = ssh ]; then
+        # A real but unused key (authorised nowhere), so it looks genuine to whoever steals it. No .pub file: desktop
+        # keyrings load only keys that have one, so nothing legitimate reads this file at login.
+        command -v ssh-keygen >/dev/null || return 1
+        ( umask 077; ssh-keygen -q -t ed25519 -N '' -C "backup@nas" -f "$path" </dev/null >/dev/null ) || return 1
+        rm -f "$path.pub"
+    else
+        id="AKIA$(head -c 600 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-16)"
+        secret="$(head -c 900 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9/+' | cut -c1-40)"
+        ( umask 077; printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\nregion = eu-west-1\n' "$id" "$secret" > "$path" ) || return 1
+    fi
     chown "$owner:$(id -gn "$owner")" "$path" || { rm -f "$path"; return 1; }
     chmod 0600 "$path"
     echo "$(sha256sum "$path" | cut -d' ' -f1)  $path" >> "$HONEY_LIST.new"
@@ -401,7 +410,9 @@ if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_R
         plant_decoy /root/.aws/credentials root || echo "[WARN] Could not plant /root/.aws/credentials (skipped)."
         if [ -n "$USER_HOME" ]; then
             plant_decoy "$USER_HOME/.aws/credentials" "$SUDO_USER" || echo "[WARN] Could not plant $USER_HOME/.aws/credentials (skipped)."
+            plant_decoy "$USER_HOME/.ssh/id_ed25519_backup" "$SUDO_USER" ssh || echo "[WARN] Could not plant $USER_HOME/.ssh/id_ed25519_backup (skipped)."
         fi
+        plant_decoy /root/.ssh/id_ed25519_backup root ssh || echo "[WARN] Could not plant /root/.ssh/id_ed25519_backup (skipped)."
     fi
     mv -f "$HONEY_LIST.new" "$HONEY_LIST"
     while read -r _ path; do
@@ -437,7 +448,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.27 detection daemon (educational)
+Description=CyberShield DFIR v${CS_VERSION} detection daemon (educational)
 After=network.target
 
 [Service]
@@ -487,7 +498,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.27 installed.
+[OK] CyberShield DFIR v${CS_VERSION} installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

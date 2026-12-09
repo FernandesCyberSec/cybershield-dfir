@@ -1,5 +1,5 @@
 {
- "_comment": "Control self-assessment for a home Linux computer (educational; not an audit, insurance or certification opinion). 'check' names the engine's test (or 'declared': answered by the user in cybershield --risk-profile); 'weight' (1-3) is the risk reduction used for priorities; 'insurer' names the related control that cyber insurers commonly ask about; 'refs' resolve in references.json.",
+ "_comment": "Control self-assessment for a home Linux computer (educational; not an audit, insurance or certification opinion). 'check' names the engine's test (or 'declared': answered by the user in cybershield --risk-profile); 'weight' (1-3) is the risk reduction used for priorities; 'insurer' names the related control that cyber insurers commonly ask about; 'refs' resolve in references.json. Scenarios carry the parts of a risk statement (asset, vulnerability, cause, event, consequence), why the impact is what it is, the early warnings, the physical side and what each treatment (mitigate, transfer, accept, avoid) means for them; controls carry their type (preventive, detective, corrective, recovery) and how often they should be tested again. These feed the questions of the risk centre.",
  "controls": [
   {
    "id": "CTL-UPDATES",
@@ -25,7 +25,9 @@
     "CSF-PR.PS-02",
     "CSF-ID.RA-01",
     "ISO27001-A.8.8"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 30
   },
   {
    "id": "CTL-AUTOUPDATE",
@@ -46,7 +48,9 @@
     "CIS-7.4",
     "CSF-PR.PS-02",
     "ISO27001-A.8.8"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 90
   },
   {
    "id": "CTL-EOL",
@@ -73,7 +77,9 @@
     "Linux Mint 20": "2025-04-30",
     "LMDE 7": "2030-06-30",
     "LMDE 6": "2026-01-01"
-   }
+   },
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-ENCRYPTION",
@@ -94,7 +100,9 @@
     "CSF-PR.DS-01",
     "ISO27001-A.8.24",
     "ISO27001-A.8.1"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-PRIVATEDATA",
@@ -124,7 +132,9 @@
     "CSF-PR.DS-01",
     "ISO27001-A.8.24",
     "ISO27001-A.8.10"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 30
   },
   {
    "id": "CTL-FIREWALL",
@@ -144,7 +154,9 @@
     "CIS-4.5",
     "CSF-PR.IR-01",
     "ISO27001-A.8.20"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 90
   },
   {
    "id": "CTL-REMOTE",
@@ -171,7 +183,9 @@
     "CSF-PR.AA-03",
     "ISO27001-A.8.20",
     "ISO27001-A.8.5"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 90
   },
   {
    "id": "CTL-BACKUP",
@@ -196,7 +210,9 @@
     "CSF-PR.DS-11",
     "ISO27001-A.8.13"
    ],
-   "manual_question": "If no automatic backup is set up: do you copy your important files by hand to an external disk at least once a month?"
+   "manual_question": "If no automatic backup is set up: do you copy your important files by hand to an external disk at least once a month?",
+   "type": "recovery",
+   "test_every_days": 30
   },
   {
    "id": "CTL-OFFLINE",
@@ -222,7 +238,9 @@
     "CIS-11.4",
     "CSF-PR.DS-11",
     "ISO27001-A.8.13"
-   ]
+   ],
+   "type": "recovery",
+   "test_every_days": 90
   },
   {
    "id": "CTL-RESTORE",
@@ -248,7 +266,9 @@
     "CIS-11.5",
     "CSF-PR.DS-11",
     "ISO27001-A.8.13"
-   ]
+   ],
+   "type": "recovery",
+   "test_every_days": 180
   },
   {
    "id": "CTL-MFA",
@@ -275,7 +295,9 @@
     "CIS-6.5",
     "CSF-PR.AA-03",
     "ISO27001-A.8.5"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-SCREENLOCK",
@@ -295,7 +317,9 @@
     "CIS-4.3",
     "CSF-PR.PS-01",
     "ISO27001-A.8.1"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-ADMIN",
@@ -315,7 +339,9 @@
     "CIS-5.4",
     "CSF-PR.AA-05",
     "ISO27001-A.8.2"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-MONITOR",
@@ -337,7 +363,9 @@
     "CSF-PR.PS-04",
     "ISO27001-A.8.15",
     "ISO27001-A.8.16"
-   ]
+   ],
+   "type": "detective",
+   "test_every_days": 30
   },
   {
    "id": "CTL-HARDENING",
@@ -357,7 +385,9 @@
     "CIS-4.1",
     "CSF-PR.PS-01",
     "ISO27001-A.8.9"
-   ]
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   },
   {
    "id": "CTL-IRCONTACTS",
@@ -383,7 +413,9 @@
     "CIS-17.2",
     "CSF-RS.CO-02",
     "ISO27001-A.5.24"
-   ]
+   ],
+   "type": "corrective",
+   "test_every_days": 365
   }
  ],
  "scenarios": [
@@ -442,7 +474,21 @@
      "on": "impact",
      "by": 0.5
     }
-   ]
+   ],
+   "asset": "Your files (documents, photos, work) and the computer's ability to run.",
+   "vulnerability": "Programs with known flaws not yet patched, downloads run without checking, and backups the malware can reach.",
+   "cause": "A malicious download or attachment, or a flaw in an exposed or unpatched program.",
+   "event": "Malware runs with your rights and encrypts or deletes every file it can write, including connected backup disks.",
+   "consequence": "Files lost or held for ransom, days of work to rebuild the computer, and possibly your data published.",
+   "impact_why": "Impact 5 because a home computer usually holds the only copy of years of personal files and ransomware reaches every disk that is connected when it runs.",
+   "early_warning": "Programs started from Downloads or /tmp (cs-lin-037), shells started by a browser or a document viewer (cs-lin-036), security tools or logs being switched off (cs-lin-018, cs-lin-019, cs-lin-021).",
+   "physical": "A backup disk kept next to the computer can be lost to the same fire, flood or theft; keep one copy elsewhere.",
+   "treatments": {
+    "mitigate": "Keep updates current, run only software from known sources, keep one backup copy disconnected and test a restore.",
+    "transfer": "Some home or cyber insurance policies pay for data recovery and expert help; they do not bring files back and usually require backups and updates.",
+    "accept": "Only acceptable when an offline backup exists and was restored at least once: then the loss is time, not data.",
+    "avoid": "Not realistic for a computer used online; you can avoid parts of it (no pirated software, no macros in documents)."
+   }
   },
   {
    "id": "RSK-ACCOUNT",
@@ -471,7 +517,21 @@
      "on": "impact",
      "by": 1
     }
-   ]
+   ],
+   "asset": "Your e-mail, bank, cloud and social media accounts; your e-mail is the key that resets all the others.",
+   "vulnerability": "Passwords reused across sites, no second factor, and phishing pages that look like the real sign-in.",
+   "cause": "A phishing message, an infostealer on the computer or a breach of another site where the same password was used.",
+   "event": "Someone signs in as you and changes the password and the recovery options.",
+   "consequence": "Money moved, your contacts scammed in your name, private messages exposed, and weeks to recover the account.",
+   "impact_why": "Impact 4: the e-mail account opens every other account, but providers can usually restore access when you prove who you are.",
+   "early_warning": "Sign-in alerts from your providers, password reset e-mails you did not ask for, decoy credentials read on this computer (cs-lin-024).",
+   "physical": "A phone stolen while unlocked gives access to the authenticator and to e-mail: lock it and keep backup codes on paper at home.",
+   "treatments": {
+    "mitigate": "Two-factor sign-in (an authenticator app or a security key) on e-mail, bank and cloud, and a password manager with a different password per site.",
+    "transfer": "Banks refund some fraud when you report it quickly; card insurance and some home policies cover identity theft costs.",
+    "accept": "Acceptable for accounts that hold nothing of value; never for e-mail or bank.",
+    "avoid": "Close accounts you no longer use: an account that does not exist cannot be taken over."
+   }
   },
   {
    "id": "RSK-THEFT",
@@ -501,7 +561,21 @@
      "on": "impact",
      "by": 0.5
     }
-   ]
+   ],
+   "asset": "The laptop or disk itself and, more important, every file and saved password on it.",
+   "vulnerability": "A disk that is not encrypted, a session left unlocked, and personal files outside the encrypted volume.",
+   "cause": "Burglary, a bag stolen in public, a computer sent for repair or sold without wiping.",
+   "event": "Someone reads the disk in another computer or uses the unlocked session.",
+   "consequence": "Personal documents, browser passwords and e-mail in the hands of a stranger; the cost of the hardware.",
+   "impact_why": "Impact 4: the hardware costs money, but the data on an unencrypted disk can be used for fraud for years.",
+   "early_warning": "None on the computer itself: the warning is physical (where the laptop is). The privacy scan shows what would be exposed today.",
+   "physical": "This is the physical risk itself: lock the door, do not leave the laptop in a car, keep the serial number and a photo for the police and the insurer.",
+   "treatments": {
+    "mitigate": "Encrypt the disk (or at least keep personal files in VeraCrypt), lock the screen automatically and keep a backup so losing the machine loses no data.",
+    "transfer": "Home contents insurance usually covers the hardware (keep the invoice and serial number); it does not cover the misuse of your data.",
+    "accept": "Acceptable for a desktop that never leaves the house, if personal data is in an encrypted volume.",
+    "avoid": "Do not carry the laptop where you do not need it; keep sensitive files off portable devices."
+   }
   },
   {
    "id": "RSK-INTRUSION",
@@ -547,7 +621,21 @@
      "on": "impact",
      "by": 0.5
     }
-   ]
+   ],
+   "asset": "Control of this computer and everything it can reach on your network.",
+   "vulnerability": "A service listening to the network (SSH, remote desktop, file sharing) with a weak password or a known flaw, and no firewall.",
+   "cause": "Automated scanning from the internet or another device on the same network finding an open, weak service.",
+   "event": "An attacker gets a session and runs commands as a user, then tries to become root.",
+   "consequence": "Data stolen, the computer used against others, persistence that survives restarts.",
+   "impact_why": "Impact 4: a remote session gives the same reach as sitting at the keyboard.",
+   "early_warning": "Repeated failed logins (cs-lin-003), IDS alerts (cs-lin-004), new ports open to the network and new accounts or sudo members (cs-lin-039).",
+   "physical": "Visitors plugged into the home network or Wi-Fi with a weak password put an attacker on the same network; use a guest network.",
+   "treatments": {
+    "mitigate": "Firewall blocking incoming connections, no remote access open with passwords (SSH keys only, or closed), updates, and monitoring.",
+    "transfer": "Cyber insurance for individuals covers part of the response cost; it will ask whether remote access was protected.",
+    "accept": "Acceptable when nothing listens to the network and the firewall is on: the residual risk is low.",
+    "avoid": "Turn off services you do not use; the safest port is a closed one."
+   }
   },
   {
    "id": "RSK-PERSISTENCE",
@@ -593,7 +681,21 @@
      "on": "impact",
      "by": 0.5
     }
-   ]
+   ],
+   "asset": "The integrity of the system: whether what runs is what you installed.",
+   "vulnerability": "A way in (malicious download, intrusion) plus persistence locations nobody watches.",
+   "cause": "Malware or an intruder that wants to come back after a restart.",
+   "event": "A cron job, a systemd service, an autostart entry, an SSH key or a preload library is added to start the malware again.",
+   "consequence": "Spying that lasts months: passwords, documents and activity sent out quietly.",
+   "impact_why": "Impact 4: the damage grows with time, and a hidden program makes every other control less trustworthy.",
+   "early_warning": "File integrity alerts on persistence locations (cs-lin-013 to cs-lin-016, cs-lin-034, cs-lin-035) and unexplained changes to accounts, SUID programs and autostart (cs-lin-039).",
+   "physical": "Someone with a few minutes at an unlocked computer can plant persistence; lock the screen.",
+   "treatments": {
+    "mitigate": "Monitoring of persistence locations (CyberShield), AppArmor, a daily account without administrator rights, and declared maintenance windows so real changes are explained.",
+    "transfer": "Not really transferable: insurance pays for the clean-up, not for the months of exposure.",
+    "accept": "Not acceptable once a persistence alert is confirmed: rebuild from trusted media and restore data from backup.",
+    "avoid": "Install software only from the distribution's repositories; each extra source is another way to install something persistent."
+   }
   },
   {
    "id": "RSK-DATALOSS",
@@ -620,7 +722,21 @@
      "on": "impact",
      "by": 1
     }
-   ]
+   ],
+   "asset": "Your files and the time you put into them.",
+   "vulnerability": "A single copy of the data, on one disk, in one place.",
+   "cause": "Disk failure, a full disk, a mistaken deletion, fire, water, a power surge.",
+   "event": "Files become unreadable or are destroyed with the disk that held them.",
+   "consequence": "Photos, documents and work lost for good; recovery services are expensive and often fail.",
+   "impact_why": "Impact 4: what cannot be recreated (photos, personal records) is gone; most other things can be rebuilt with time.",
+   "early_warning": "Disk-full warnings (cs-lin-038), SMART errors in the logs, backups that stopped running.",
+   "physical": "Fire, flood, a power surge and theft destroy the computer and the backup disk next to it at the same time; a UPS or surge protector and an off-site copy are the physical controls.",
+   "treatments": {
+    "mitigate": "The 3-2-1 rule: three copies, on two kinds of media, one of them off-site or offline; and a restore test now and then.",
+    "transfer": "Home insurance pays for the hardware, never for the data; this risk can only be reduced, not transferred.",
+    "accept": "Acceptable only for data you can download or recreate.",
+    "avoid": "Keep important documents also in a second place (a family member's house, an encrypted cloud copy)."
+   }
   }
  ]
 }

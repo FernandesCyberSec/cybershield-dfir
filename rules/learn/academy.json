@@ -109,7 +109,8 @@
     "cs-lin-013",
     "cs-lin-016",
     "cs-lin-034",
-    "cs-lin-035"
+    "cs-lin-035",
+    "cs-lin-039"
    ],
    "terms": [
     "Persistence",
@@ -132,7 +133,8 @@
    ],
    "concept": [
     "Once inside, a careful intruder removes the evidence: stops auditd, deletes or empties logs, clears shell history, removes audit rules or makes files immutable. These actions are themselves loud if something independent records them. CyberShield's vault is chained with an HMAC and can be mirrored off the machine, so the detections made before the wipe survive it.",
-    "The hard part is noise: logrotate, journald, package tools and boot jobs rotate or recreate logs every day. Good rules exclude them by what they are (the binary, no login session, the exact files touched), never by a name an attacker could reuse."
+    "The hard part is noise: logrotate, journald, package tools and boot jobs rotate or recreate logs every day. Good rules exclude them by what they are (the binary, no login session, the exact files touched), never by a name an attacker could reuse.",
+    "Proving the record was not rewritten, and explaining what is benign (v5.0). The vault chains each entry to the previous one with an HMAC, so editing or removing an entry breaks the chain at that point, and cybershield --verify says between which two entries. But whoever holds the key (root) could rebuild a whole new chain. A seal closes that gap: once a day the count of entries and the last digest are written down and copied away from the vault (the evidence folder, the mirror folder; sudo cybershield --seal does it now). A rebuilt chain no longer matches the seal kept elsewhere. The other side of anti-forensics is false alarms: deleting logs and reloading audit rules are also what administrators and installers do. A professional does not ignore those alerts, he explains them narrowly: the same rule, inside a declared maintenance window or within minutes of an installation, and only with the expected program. cybershield --explained lists each explained detection with the reason and the command to check it yourself."
    ],
    "lessons": [
     "cs-lin-018",
@@ -145,7 +147,10 @@
    "terms": [
     "Log tampering",
     "Audit vault",
-    "HMAC"
+    "HMAC",
+    "Vault seal",
+    "Benign explanation",
+    "Maintenance window (change window)"
    ]
   },
   {
@@ -275,7 +280,9 @@
     "Inherent risk is the risk before controls; residual risk is what remains after them. Treating a risk means choosing one of four options (ISO 31000 6.5; ISO/IEC 27005 clause 8): reduce it with controls, avoid it by stopping the activity, transfer it (insurance, a contract) or accept it knowingly. Insurance transfers the financial consequence, not the event: the files are still encrypted, the data still leaked. This is why insurers price, and sometimes refuse, cover according to the controls in place: an uncontrolled risk is not insurable at a reasonable price.",
     "How insurers look at it. Before offering cover and setting its price, cyber insurers commonly ask about a short list of key controls: two-factor sign-in for remote and administrator access; email and web filtering; encrypted, tested backups kept away from the computer; control of administrator accounts; endpoint detection and response; patching and vulnerability management; an incident response plan; security awareness training; hardening, including closing remote desktop; logging and monitoring; replacing or isolating end-of-life systems; and supply-chain risk management. Insurance transfers part of the financial loss, not the incident: the controls are what make the incident less likely and smaller. Each control in cybershield --controls says which of these it relates to.",
     "Quantifying risk. Matrices of 'low, medium, high' are quick but hard to compare or add up. FAIR (Factor Analysis of Information Risk; the Open Group standards O-RT and O-RA, and the FAIR Institute's model) defines risk as the probable frequency and probable magnitude of future loss. Loss event frequency comes from how often a threat acts and how often it succeeds; loss magnitude adds primary losses (recovery, replacement) and secondary ones (fines, reputation). The result is a range in money per year, which is what a board, or an insurer, can weigh against the cost of a control. cybershield --risks keeps to the simpler qualitative method, so every step can be checked by hand: six scenarios for a home computer (ransomware, account takeover, theft, remote intrusion, hidden malware, data loss), each with a likelihood and an impact from 1 to 5, the likelihood raised by related detections of the last 90 days and both lowered by the controls in place, giving the inherent and the residual risk and the treatments that would lower it most.",
-    "Limits, honestly. This is a self-assessment of one home computer, for learning; it is not an audit, an insurance assessment or a certification. The weights (1 to 3) are CyberShield's judgement of how much risk each control removes, not a standard's. A high posture does not mean safe, and a low one does not mean compromised: it shows where effort would reduce risk most. PRACTICE: run cybershield --risk-profile, then cybershield --controls; fix the first priority, run it again, and write down what changed and why."
+    "Limits, honestly. This is a self-assessment of one home computer, for learning; it is not an audit, an insurance assessment or a certification. The weights (1 to 3) are CyberShield's judgement of how much risk each control removes, not a standard's. A high posture does not mean safe, and a low one does not mean compromised: it shows where effort would reduce risk most. PRACTICE: run cybershield --risk-profile, then cybershield --controls; fix the first priority, run it again, and write down what changed and why.",
+    "Managing risk, not only measuring it (the risk centre: cybershield --risk-centre, Dashboard > Risk > Risk centre). Professional risk tools keep the same things for every risk, at any scale: an owner who answers for it; a treatment decision with its reason and date (mitigate, transfer, accept or avoid), where an accepted risk has a review date because circumstances change; an appetite, the highest level you accept, so that the register tells you which risks need a decision; control tests with their evidence, date and next due date, because a control that worked last year may have stopped working silently; and key risk indicators that warn early (alerts left untriaged, tests overdue, risks above appetite, a falling posture). Each scenario and control answers the questions a risk professional asks: the asset, threat and vulnerability; the cause, event and consequence; why this likelihood and this impact; why the gap between inherent and residual; who owns it; what early warning you would see; and its physical side, because fire, water and theft reach the same data by another road.",
+    "The loop with detection. Only alerts that reached the triage queue and were not closed as false positive or benign raise a likelihood: detections below the threshold, excepted ones and those explained by an installation or a declared maintenance window are kept as evidence but cannot be triaged, so they must not raise a risk you cannot act on. That is why the verdict you give when you close an alert matters for the register, and why change management (sudo cybershield --maintenance) matters for detection."
    ],
    "lessons": [],
    "terms": [
@@ -289,7 +296,11 @@
     "Posture (control self-assessment)",
     "Cyber insurance",
     "FAIR",
-    "Risk register"
+    "Risk register",
+    "Risk appetite",
+    "Risk owner",
+    "Key risk indicator (KRI)",
+    "Control test (design and effectiveness)"
    ]
   }
  ],
@@ -2354,6 +2365,71 @@
    "malicious": [
     "A disk filled quickly right after other detections, especially by a file in /tmp or a growing log",
     "Log or vault write errors followed by activity that left no record"
+   ]
+  },
+  "cs-lin-039": {
+   "objectives": [
+    "Explain what baseline drift is and why it catches what single log lines miss",
+    "Tell an explained change (package, installer, maintenance window) from an unexplained one",
+    "Check an unexplained change with the before and after values, and decide what to do"
+   ],
+   "concept": "Most detections look at one event. Drift detection looks at the state of the machine: CyberShield takes a snapshot every six hours of what decides who can do what (local accounts, members of privileged groups such as sudo and docker, sudo rules, SUID and SGID programs, desktop autostart entries, ports open to the network, installed packages and the persistence files) and compares it with the previous one. Professional tools do the same (osquery, Tripwire, the configuration drift views of EDR consoles). The hard part is not finding changes, it is explaining them: a busy desktop changes every day. So each change is matched with what could explain it: the package that ships the file was installed or upgraded at that time (dpkg.log), the CyberShield installer ran (its own log), or an administrator declared a maintenance window with a reason. Only what nothing explains becomes alert cs-lin-039, and only in the categories the file integrity monitor does not already cover. A change that is unexplained is not proof of an attack; it is a question that a professional must be able to answer.",
+   "sample": "2026-12-09T22:41:07.512Z oem cybershield-drift: UNEXPLAINED category=group change=changed item=\"sudo\" detail=\"mint,support\"",
+   "fields": [
+    [
+     "cybershield-drift: UNEXPLAINED",
+     "the what-changed comparison found a change nothing explains"
+    ],
+    [
+     "category=group",
+     "which kind of thing changed: account, group, sudoers, suid, autostart or port"
+    ],
+    [
+     "change=changed",
+     "added, removed or changed since the previous snapshot"
+    ],
+    [
+     "item=\"sudo\"",
+     "the account, group, file or port; here the sudo group"
+    ],
+    [
+     "detail=\"mint,support\"",
+     "the new value: the sudo group now has a member called support"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "See the change with its before and after values",
+     "cmd": "sudo cybershield --changes",
+     "expect": "[UNEXPLAINED] group     changed  sudo\n              before: mint\n              after:  mint,support\n              ATT&CK: T1098 Account Manipulation\n              check: getent group sudo",
+     "interpret": "A new member of sudo can become root. You did not install anything and you did not declare a window: this needs an answer."
+    },
+    {
+     "title": "Find who made it",
+     "cmd": "sudo grep -E 'usermod|gpasswd|useradd' /var/log/auth.log | tail",
+     "expect": "Dec  9 22:39:58 oem usermod[48211]: add 'support' to group 'sudo'",
+     "interpret": "The account tools write to auth.log. An entry tells you when and, with the sudo line just before it, who. No entry while the change exists means /etc/group was edited directly, which ordinary administration never needs."
+    },
+    {
+     "title": "Check the account itself",
+     "cmd": "getent passwd support; sudo lastlog -u support",
+     "expect": "support:x:1001:1001::/home/support:/bin/bash\nsupport          pts/2    192.0.2.44      Tue Dec  9 22:40:31 +0000 2026",
+     "interpret": "A login from a remote address right after the account was created is the pattern of an intruder making a way back in."
+    },
+    {
+     "title": "Next time you change something on purpose, declare it first",
+     "cmd": "sudo cybershield --maintenance 30 --reason 'adding my user to the docker group'",
+     "expect": "[OK] Maintenance window open until 2026-12-09T23:11:00Z (30 min): adding my user to the docker group",
+     "interpret": "The change is then explained, with your name and reason sealed in the audit vault. This is change management, the habit that makes drift detection usable."
+    }
+   ],
+   "benign": [
+    "You added yourself to a group or created an account by hand and forgot to declare a maintenance window",
+    "Software installed without dpkg (AppImage, Flatpak, snap, pip, a .run installer) added an autostart entry or opened a port"
+   ],
+   "malicious": [
+    "A new account or a new member of sudo, docker or lxd that nobody remembers adding, with no auth.log entry",
+    "A new SUID program outside the packages, or a new port open to the network served by a program in /tmp or a home folder"
    ]
   }
  }

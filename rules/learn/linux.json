@@ -781,5 +781,26 @@
   ],
   "lab": null,
   "refs": []
+ },
+ "cs-lin-039": {
+  "what": "Something that decides who can do what on this computer changed, and nothing explains it: no package installation, no CyberShield installer run, no maintenance window.",
+  "why": "New accounts, new members of sudo or docker, new sudo rules, new SUID programs, new autostart entries and new open ports are how an intruder keeps or widens access; on a home computer the legitimate ones come with an installation or a decision you remember.",
+  "attacker": "T1136.001 local account, T1098 account manipulation, T1548 sudo and SUID abuse, T1547.013 XDG autostart; done after the first access, to come back or to become root.",
+  "steps": [
+   {
+    "title": "See the change with its before and after values",
+    "cmd": "sudo cybershield --changes"
+   },
+   {
+    "title": "Who and what changed it (accounts and groups)",
+    "cmd": "sudo grep -E 'useradd|usermod|groupadd|gpasswd|passwd' /var/log/auth.log | tail -20"
+   },
+   {
+    "title": "Any installation at that time",
+    "cmd": "tail -20 /var/log/dpkg.log; tail -5 /var/log/cybershield/installer.log"
+   }
+  ],
+  "lab": null,
+  "refs": []
  }
 }

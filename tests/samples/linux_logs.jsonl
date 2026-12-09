@@ -137,3 +137,6 @@
 {"source": "/var/log/cybershield/health.log", "line": "2026-12-09T16:05:00.000Z oem cybershield-health: DISK_LOW mount=/ used=93% free=17.2GiB", "expect": "cs-lin-038", "note": "System disk above 90%"}
 {"source": "/var/log/cybershield/health.log", "line": "2026-12-09T16:20:00.000Z oem cybershield-health: DISK_CRITICAL mount=/ used=100% free=0.0GiB", "expect": "cs-lin-038", "note": "System disk full"}
 {"source": "/var/log/cybershield/health.log", "line": "2026-12-09T17:00:00.000Z oem cybershield-health: DISK_OK mount=/ used=76% free=57.0GiB", "expect": null, "note": "Back under 85%: no detection"}
+{"source": "/var/log/cybershield/behaviour.log", "line": "2026-12-09T22:41:07.512Z oem cybershield-drift: UNEXPLAINED category=group change=changed item=\"sudo\" detail=\"mint,support\"", "expect": "cs-lin-039", "note": "Unexplained new member of the sudo group"}
+{"source": "/var/log/cybershield/behaviour.log", "line": "2026-12-09T22:41:07.512Z oem cybershield-drift: UNEXPLAINED category=port change=added item=\"tcp:0.0.0.0:4444\" detail=\"nc\"", "expect": "cs-lin-039", "note": "Unexplained port open to the network"}
+{"source": "/var/log/cybershield/behaviour.log", "line": "2026-12-09T22:41:07.512Z oem cybershield-drift: BASELINE items=812", "expect": null, "note": "Drift baseline line is not an alert"}

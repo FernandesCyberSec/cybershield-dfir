@@ -732,6 +732,49 @@
      "changes_system": false
     }
    ]
+  },
+  "drift": {
+   "title": "Unexplained change to accounts, privileges or exposure",
+   "rules": [
+    "cs-lin-039"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "What changed, before and after",
+     "cmd": "sudo cybershield --changes",
+     "why": "The report names the category, the item, the old and new values, the ATT&CK technique and the command that checks it.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Who made account and group changes",
+     "cmd": "sudo grep -E 'useradd|usermod|groupadd|gpasswd|chpasswd|visudo' /var/log/auth.log | tail -30",
+     "why": "Account tools log to auth.log with the user who ran them; no entry while the change exists means it was made by editing files directly, which is suspicious.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "Was anything installed at that time",
+     "cmd": "tail -30 /var/log/dpkg.log; ls -lt /etc/xdg/autostart ~/.config/autostart 2>/dev/null | head",
+     "why": "Software installed outside dpkg (AppImage, Flatpak, pip, .run) is not seen by the explanation step; if you installed something, this is where it shows.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Undo a change you did not make",
+     "cmd": "sudo cybershield --changes | grep -A4 UNEXPLAINED",
+     "why": "Each unexplained line has a check command; remove the account (sudo userdel -r), the group member (sudo gpasswd -d), the SUID bit (sudo chmod u-s) or the autostart file only after you have kept the evidence (the command above with | tee changes-$(date -u +%Y%m%dT%H%M%SZ).txt saves it).",
+     "changes_system": false
+    },
+    {
+     "phase": "Recover",
+     "title": "Next time, declare the work first",
+     "cmd": "sudo cybershield --maintenance 30 --reason 'adding my user to the docker group'",
+     "why": "A maintenance window records who, when and why in the audit vault, so the change is explained instead of alerted. This is the change-management habit every SOC relies on.",
+     "changes_system": true
+    }
+   ]
   }
  }
 }

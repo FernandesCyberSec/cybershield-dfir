@@ -149,7 +149,7 @@ def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeyp
         menu = root.nametowidget(mb.cget("menu"))
         labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
         before = set(str(w) for w in root.winfo_children())
-        menu.invoke(1)                                     # the questions
+        menu.invoke(2)                                     # the questions (0 is the risk centre, 1 the controls)
         root.update()
         form = next(w for w in root.winfo_children() if str(w) not in before and w.winfo_class() == "Toplevel")
         radios = [w for w in _walk(form) if w.winfo_class() == "Radiobutton"]
@@ -170,6 +170,65 @@ def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeyp
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     labels, radios, text = seen["result"]
-    assert len(labels) == 4 and radios == 15                # five questions, yes / partly / no each
+    assert len(labels) == 5 and radios == 15                # five questions, yes / partly / no each
+    assert labels[0].startswith("Risk centre")
     assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 5
     assert "CONTROL SELF-ASSESSMENT" in text and "CTL-MFA" in text
+
+
+def test_risk_centre_tabs_heat_map_questions_and_a_decision(capture, tmp_path, monkeypatch):
+    path = str(tmp_path / "cfg" / "risk-profile.json")
+    monkeypatch.setattr(cs, "risk_profile_path", lambda user=None: path)
+    data = cs.load_controls()
+    monkeypatch.setattr(cs, "assess_controls", lambda *a, **k: [(c, "FAIL", "test evidence") for c in data["controls"]])
+    import tkinter.messagebox as mbox
+    monkeypatch.setattr(mbox, "showinfo", lambda *a, **k: None)
+    monkeypatch.setattr(mbox, "showwarning", lambda *a, **k: None)
+
+    def look(root):
+        import time
+        mb = next(w for w in _walk(root) if w.winfo_class() == "Menubutton" and "Risk" in str(w.cget("text")))
+        root.nametowidget(mb.cget("menu")).invoke(0)
+        root.update()
+        win = next(w for w in root.winfo_children() if w.winfo_class() == "Toplevel")
+        for _ in range(100):
+            root.update()
+            if getattr(win, "risk_state", {}).get("rows"):
+                break
+            time.sleep(0.05)
+        root.update()
+        nb = find(win, "TNotebook")
+        tabs = [nb.tab(t, "text") for t in nb.tabs()]
+        trees = [w for w in _walk(win) if w.winfo_class() == "Treeview"]
+        reg, ctl = trees[0], trees[1]
+        reg.selection_set("RSK-RANSOMWARE")
+        root.update()
+        ctl.selection_set("CTL-BACKUP")
+        root.update()
+        canvas_items = len(find(win, "Canvas").find_all())
+        # record a decision through the form
+        combo = next(w for w in _walk(win) if w.winfo_class() == "TCombobox")
+        combo.set("RSK-ACCOUNT")
+        reason = [w for w in _walk(win) if w.winfo_class() == "Text" and int(w.cget("height")) == 3][0]
+        reason.insert("1.0", "turn on two-factor sign-in for e-mail and bank")
+        next(w for w in _walk(win) if w.winfo_class() == "Button" and "Record decision" in str(w.cget("text"))).invoke()
+        root.update()
+        return tabs, reg.get_children(), "\n".join(texts(win)), canvas_items
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    tabs, rows, text, items = seen["result"]
+    assert tabs == ["Overview", "Register", "Treatment", "Controls"]
+    assert len(rows) == 6 and items > 25                                # 25 cells plus the scenario markers
+    for part in ("Key risk indicators", "Why this likelihood?", "Which treatment, and why not the others?",
+                 "Does it actually work?", "Is it preventive, detective, corrective or recovery?", "Treatment plan"):
+        assert part in text, part
+    rec = cs.load_risk_profile(path)["treatments"]["RSK-ACCOUNT"]
+    assert rec["option"] == "mitigate" and rec["reason"].startswith("turn on two-factor")
+
+
+def test_console_learn_tab_has_the_risk_bridge(capture, tmp_path):
+    seen = capture(lambda root: "\n".join(texts(console_tabs(root)[3])))
+    cs.launch_triage_gui({"id": "cs-lin-037", "title": "Program Run From Downloads", "details": "x", "evidence": "x",
+                          "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path))
+    text = seen["result"]
+    assert "WHICH RISK DOES THIS ALERT TOUCH?" in text and "Open RSK-RANSOMWARE in the risk centre" in text

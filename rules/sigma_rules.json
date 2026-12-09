@@ -1652,6 +1652,47 @@
     "sigma_id": "3c7a9e52-6b1d-4f08-8e2a-9d4c1b7f0a26"
   },
   {
+    "id": "cs-lin-039",
+    "title": "Unexplained Change to Accounts, Privileges or Exposure",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/behaviour.log",
+    "keyword_groups": [
+      [
+        "cybershield-drift: UNEXPLAINED"
+      ]
+    ],
+    "cvss": 7.4,
+    "severity": "HIGH",
+    "sla": "4 h (High)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1098 Account Manipulation",
+    "cwe": "CWE-269 (Improper Privilege Management)",
+    "sensor": "CyberShield what-changed snapshots (every 6 h and sudo cybershield --changes)",
+    "compliance": "ISO/IEC 27001:2022 A.8.9, A.8.2, A.5.18 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.9",
+      "ISO27001-A.8.2",
+      "ISO27001-A.5.18",
+      "CSF-DE.CM-09"
+    ],
+    "note": "The line names the category, the change and the item. sudo cybershield --changes shows it with the before and after values, the ATT&CK technique and the command to check it.",
+    "falsepositives": [
+      "A change you made by hand outside a maintenance window (adding yourself to a group, a sudo rule, an app that starts at login): declare a window first with sudo cybershield --maintenance 30 --reason TEXT",
+      "Software installed without dpkg (AppImage, Flatpak, snap, pip, a .run installer) that adds an autostart entry or opens a port"
+    ],
+    "sigma_id": "7f2c4e81-3a9d-4b6e-9c15-2d8e0a4b6f39",
+    "tags": [
+      "attack.persistence",
+      "attack.privilege_escalation",
+      "attack.t1136.001",
+      "attack.t1098",
+      "attack.t1548.001",
+      "attack.t1548.003",
+      "attack.t1547.013"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",
