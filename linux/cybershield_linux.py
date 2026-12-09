@@ -38,7 +38,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.22.0"
+__version__ = "4.22.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -4726,7 +4726,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
 
     BG, CARD, CODE, FG, MUTED, ACCENT, BORDER = "#16181d", "#1e2127", "#111317", "#e6edf3", "#8b949e", "#1f6feb", "#2f343f"
     root.title(t["title"])
-    root.geometry("1240x860")
+    root.geometry(f"1240x{max(560, min(860, root.winfo_screenheight() - 90))}")
     root.configure(bg=BG)
     style = ttk.Style(root)
     try:
@@ -4811,7 +4811,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
     detail = tk.Text(root, height=14, bg=CODE, fg=FG, insertbackground=FG, relief="flat", wrap="word", font=("Monospace", 9),
                      padx=10, pady=8)
     detail.pack(fill="both", expand=False, padx=14, pady=(4, 6))
-    label(root, t["footer"], 8, fg=MUTED).pack(fill="x", padx=14, pady=(0, 10))
+    label(root, t["footer"], 8, fg=MUTED).pack(side="bottom", fill="x", padx=14, pady=(0, 10),
+                                               before=root.pack_slaves()[0])   # kept visible on short screens
 
     state = {"rows": {}, "acts": {}, "hours": 24.0}
 
@@ -5009,7 +5010,9 @@ def launch_triage_gui(alert_data, cfg=None):
     BG_MAIN, BG_CARD, BG_CODE, BG_BAR, BORDER = "#16181d", "#1e2127", "#111317", "#23272f", "#2f343f"
     FG_TEXT, FG_MUTED, ACCENT, BTN_SEC, DANGER = "#e6edf3", "#8b949e", "#1f6feb", "#262b33", "#b62324"
     root.title(t["title"])
-    root.geometry("980x780")
+    # Fit small screens (e.g. 1366x768 with a panel): never taller than the screen; the bottom bars are packed first
+    # (side=bottom), so when space is short the tabs shrink instead of the buttons and footer disappearing.
+    root.geometry(f"980x{max(560, min(780, root.winfo_screenheight() - 90))}")
     root.configure(bg=BG_MAIN)
 
     def draw_icon(cv, ok=False):
@@ -5158,12 +5161,12 @@ def launch_triage_gui(alert_data, cfg=None):
     pb_box.configure(state="disabled")
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
-    f_info.pack(fill="x")
     tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
     tk.Label(f_info, text="Designed with ♥ by jpg.fernandes@gmail.com", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8)).pack(side="right")
 
     btn_bar = tk.Frame(root, bg=BG_CARD, padx=16, pady=10, highlightbackground=BORDER, highlightthickness=1)
-    btn_bar.pack(fill="x", pady=(4, 0))
+    btn_bar.pack(side="bottom", fill="x", pady=(4, 0), before=nb)
+    f_info.pack(side="bottom", fill="x", before=nb)
     tk.Button(btn_bar, text=t["close"], bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=18, pady=6, command=root.destroy).pack(side="left")
 
     def do_block():

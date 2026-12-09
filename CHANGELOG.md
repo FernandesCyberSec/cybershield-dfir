@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.22.1] - 2026-12-09
+### Fixed
+- On screens about 768 pixels high, the triage console lost its bottom bar (Exit, Block, Popup, Export buttons and the footer) and the dashboard lost its footer: the windows were taller than the screen and the bars were packed last. Windows now fit the screen height, and the bars are packed first at the bottom, so the tabs shrink instead. Checked on a 1366x768 screen.
+
 ## [4.22.0] - 2026-12-08
 ### Added
 - **Response playbooks** (`rules/learn/playbooks.json`): 15 playbooks covering every Linux rule (cron, systemd, SSH keys, preload, APT trust, accounts, password guessing, privilege use, logging tampering, decoy credentials, network alerts, automated/AI activity, clock, AppArmor, generic), in NIST SP 800-61r3 phases, each starting with preserving the evidence. Steps that change the system are marked `[CHANGES]`.
