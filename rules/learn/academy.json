@@ -371,7 +371,7 @@
    "fields": [
     [
      "category=systemd",
-     "/etc/systemd/system, the user unit folders and the .wants links"
+     "/etc/systemd/system (units, .wants links, overrides) and, since v4.25, the users' own units in ~/.config/systemd/user"
     ],
     [
      "path=",

@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [4.25.0] - 2026-12-09 (content 2026.12.09.4)
+### Added
+- **Replay and case studies**: `cybershield --replay CASE` runs a case's recorded log lines through the daemon's own pipeline (rules, audit event assembly, correlation on event time, process lineage) without writing anything, shows the detections and quizzes the analyst; `--solution CASE`; `--case-studies`. Two cases in `rules/learn/cases.json` (content): "night-ssh" and "helpful-download". Cases are part of signed content packs; validation replays them and refuses a pack whose cases no longer produce their expected detections. Also in Learn > Academy.
+- **Process lineage**: detections with a process id carry its parent chain (from /proc, or from auditd `cs_exec` records when the process has ended); shown in the console summary and on the incident report's summary page.
+- File integrity monitoring watches per-user systemd units (`~/.config/systemd/user`, T1543.002).
+
+### Changed
+- `--academy` no longer says "the rest show the teaching card" when every rule has a full lesson, and lists the case studies.
+- The cs-lin-015 lesson describes what is watched exactly.
+
 ## [Content 2026.12.09.3] - 2026-12-09
 Content pack only (no engine change; needs 4.24.0): `sudo cybershield --update-content`.
 ### Added

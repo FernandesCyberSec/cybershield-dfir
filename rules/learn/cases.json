@@ -1,0 +1,382 @@
+{
+ "_comment": "Case studies (teaching, synthetic events): each case's logs are replayed through the engine; 'expect' lists the rules that must fire, in order (checked by tests and by content-pack validation).",
+ "cases": [
+  {
+   "id": "night-ssh",
+   "title": "Night-time SSH break-in",
+   "level": "Intermediate",
+   "modules": [
+    "M2",
+    "M4",
+    "M5",
+    "M6"
+   ],
+   "scenario": [
+    "A small company's Linux server (oem) exposes SSH to the internet for a deploy account used by the CI system.",
+    "On Saturday 28 November 2026 the on-call engineer finds this machine's alerts. Nobody worked that night.",
+    "You have the auth.log, audit and FIM records of 03:12 to 03:15 UTC. Reconstruct what happened."
+   ],
+   "logs": [
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:10.214551+00:00 oem sshd[9021]: Failed password for deploy from 203.0.113.77 port 40112 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:13.214551+00:00 oem sshd[9121]: Failed password for deploy from 203.0.113.77 port 40118 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:16.214551+00:00 oem sshd[9221]: Failed password for deploy from 203.0.113.77 port 40125 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:19.214551+00:00 oem sshd[9321]: Failed password for deploy from 203.0.113.77 port 40131 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:22.214551+00:00 oem sshd[9421]: Failed password for deploy from 203.0.113.77 port 40140 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:25.214551+00:00 oem sshd[9521]: Failed password for deploy from 203.0.113.77 port 40152 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:41.009812+00:00 oem sshd[9081]: Accepted password for deploy from 203.0.113.77 port 40166 ssh2"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:12:41.120417+00:00 oem sshd[9081]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by deploy(uid=0)"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835570.101:3001): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9090 pid=9100 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"bash\" exe=\"/usr/bin/bash\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835570.101:3001): proctitle=2D62617368"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835572.200:3002): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9101 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"whoami\" exe=\"/usr/bin/whoami\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835572.200:3002): proctitle=77686F616D69"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835573.201:3003): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9102 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"id\" exe=\"/usr/bin/id\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835573.201:3003): proctitle=6964"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835574.202:3004): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9103 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"uname\" exe=\"/usr/bin/uname\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835574.202:3004): proctitle=756E616D65002D61"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835575.203:3005): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9104 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"hostname\" exe=\"/usr/bin/hostname\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835575.203:3005): proctitle=686F73746E616D65"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835576.204:3006): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9105 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"ip\" exe=\"/usr/bin/ip\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835576.204:3006): proctitle=69700061"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835577.205:3007): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9106 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"ss\" exe=\"/usr/bin/ss\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835577.205:3007): proctitle=7373002D746C6E70"
+    },
+    {
+     "source": "/var/log/auth.log",
+     "line": "2026-11-28T03:13:31.552100+00:00 oem sudo:   deploy : TTY=pts/0 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/tee /etc/cron.d/sysupdate"
+    },
+    {
+     "source": "/var/log/cybershield/fim.log",
+     "line": "2026-11-28T03:13:52.004Z oem cybershield-fim: CREATED category=cron path=/etc/cron.d/sysupdate size=-->71 sha256=-->7f3c09d2e1ab owner=root mode=0644 readable=yes context=interactive"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835645.300:3020): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=9100 pid=9150 auid=1001 uid=1001 gid=1001 euid=1001 suid=1001 fsuid=1001 egid=1001 sgid=1001 fsgid=1001 tty=pts0 ses=12 comm=\"sudo\" exe=\"/usr/bin/sudo\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835645.300:3020): proctitle=7375646F00726D002D66002F7661722F6C6F672F617574682E6C6F672E31"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1795835646.411:3031): arch=c000003e syscall=263 success=yes exit=0 a0=ffffff9c a1=5612 a2=0 a3=0 items=2 ppid=9150 pid=9152 auid=1001 uid=0 gid=0 euid=0 suid=0 fsuid=0 egid=0 sgid=0 fsgid=0 tty=pts0 ses=12 comm=\"rm\" exe=\"/usr/bin/rm\" subj=unconfined key=\"cs_logwipe\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=CWD msg=audit(1795835646.411:3031): cwd=\"/tmp\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PATH msg=audit(1795835646.411:3031): item=0 name=\"/var/log/\" inode=1 dev=103:06 mode=040775 ouid=0 ogid=104 rdev=00:00 nametype=PARENT cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PATH msg=audit(1795835646.411:3031): item=1 name=\"/var/log/auth.log.1\" inode=2 dev=103:06 mode=0100640 ouid=104 ogid=4 rdev=00:00 nametype=DELETE cap_fp=0 cap_fi=0 cap_fe=0 cap_fver=0 cap_frootid=0"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1795835646.411:3031): proctitle=726D002D66002F7661722F6C6F672F617574682E6C6F672E31"
+    }
+   ],
+   "expect": [
+    "cs-lin-003",
+    "cs-lin-025",
+    "cs-lin-001",
+    "cs-lin-014",
+    "cs-lin-019"
+   ],
+   "questions": [
+    {
+     "q": "Which account was compromised, and how?",
+     "options": [
+      "root, by an exploit",
+      "deploy, by password guessing that succeeded",
+      "mint, by a stolen SSH key",
+      "None: the attempts all failed"
+     ],
+     "answer": 1,
+     "why": "Six failures for deploy from 203.0.113.77, then 'Accepted password for deploy' from the same address at 03:12:41."
+    },
+    {
+     "q": "What do the six commands in session 12 within seconds tell you?",
+     "options": [
+      "An administrator at work",
+      "Automated discovery right after login (a script or tool)",
+      "A backup job",
+      "Package updates"
+     ],
+     "answer": 1,
+     "why": "whoami, id, uname, hostname, ip and ss in 6 seconds, all children of the same bash: cs-lin-025."
+    },
+    {
+     "q": "How did the intruder make sure to come back?",
+     "options": [
+      "A new user account",
+      "A cron job, /etc/cron.d/sysupdate, written as root through sudo",
+      "An SSH key",
+      "A systemd service"
+     ],
+     "answer": 1,
+     "why": "sudo tee /etc/cron.d/sysupdate at 03:13:31, and FIM saw the file at 03:13:52."
+    },
+    {
+     "q": "auth.log.1 was deleted at the end. Where does the evidence of the break-in still exist?",
+     "options": [
+      "Nowhere",
+      "In the CyberShield vault (detections made before the wipe) and its remote mirror, plus auditd's record of the deletion",
+      "Only in bash history",
+      "In /tmp"
+     ],
+     "answer": 1,
+     "why": "The detections were sealed in the HMAC-chained vault as they happened; the wipe itself was recorded by auditd (cs-lin-019)."
+    },
+    {
+     "q": "What do you do first?",
+     "options": [
+      "Delete the cron file",
+      "Preserve the evidence (export the reports), then block 203.0.113.77, lock deploy and remove the cron job",
+      "Reboot",
+      "Change the root password"
+     ],
+     "answer": 1,
+     "why": "Evidence first (RFC 3227), then contain: block the source, lock the account, disable the persistence; then rotate deploy's credentials and switch SSH to keys only."
+    }
+   ],
+   "solution": {
+    "timeline": [
+     "03:12:10-03:12:25  six failed passwords for deploy from 203.0.113.77 (cs-lin-003 at the fifth)",
+     "03:12:41  Accepted password for deploy from 203.0.113.77: initial access",
+     "03:12:52-03:12:57  whoami, id, uname -a, hostname, ip a, ss -tlnp in session 12 (cs-lin-025)",
+     "03:13:31  sudo tee /etc/cron.d/sysupdate as root (cs-lin-001): deploy had sudo rights",
+     "03:13:52  FIM: /etc/cron.d/sysupdate created (cs-lin-014): persistence",
+     "03:14:06  rm -f /var/log/auth.log.1 via sudo (cs-lin-019): covering tracks"
+    ],
+    "attack": [
+     "T1110.001 Password Guessing",
+     "T1078 Valid Accounts",
+     "T1082/T1033/T1016 Discovery",
+     "T1548.003 Sudo",
+     "T1053.003 Cron",
+     "T1685.006 Clear Linux System Logs"
+    ],
+    "response": [
+     "Export the incident and volatile-state reports from the console (evidence first)",
+     "Block 203.0.113.77 (sudo cybershield --block 203.0.113.77)",
+     "Lock deploy and end its sessions (usermod -L, pkill -u deploy)",
+     "Copy, then remove /etc/cron.d/sysupdate; read it to see what it ran",
+     "Rotate deploy's credentials; set PasswordAuthentication no; review deploy's sudo rights",
+     "Verify the vault (sudo cybershield --verify) and compare it with what is left in /var/log"
+    ],
+    "lessons": [
+     "Password authentication on an internet-facing SSH server is the root cause",
+     "A CI account does not need full sudo",
+     "Log wiping did not hide the incident because detections were sealed elsewhere as they happened"
+    ]
+   }
+  },
+  {
+   "id": "helpful-download",
+   "title": "The helpful download (LLM-enabled malware)",
+   "level": "Advanced",
+   "modules": [
+    "M6",
+    "M7",
+    "M8",
+    "M4"
+   ],
+   "scenario": [
+    "mint downloads 'ImageGenPro.py', presented on a forum as a free AI image generator, and runs it from a terminal.",
+    "It prints a progress bar and 'model loading...'. A minute later the CyberShield notifications start.",
+    "You have the FIM, audit and OpenSnitch records of 11:20 to 11:21 UTC on 9 December 2026."
+   ],
+   "logs": [
+    {
+     "source": "/var/log/cybershield/fim.log",
+     "line": "2026-12-09T11:20:00.000Z oem cybershield-fim: AI_INDICATORS category=downloads path=/home/mint/Downloads/ImageGenPro.py verdict=key indicators=key:huggingface,endpoint:huggingface exec=yes sha256=4e1f0a9c2b7d3e55 owner=mint"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1796815240.100:5101): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=7050 pid=7100 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm=\"bash\" exe=\"/usr/bin/bash\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1796815240.100:5101): proctitle=62617368"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1796815245.200:5102): arch=c000003e syscall=59 success=yes exit=0 a0=55e1 a1=55e2 a2=55e3 a3=0 items=2 ppid=7100 pid=7200 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts0 ses=3 comm=\"python3\" exe=\"/usr/bin/python3.12\" subj=unconfined key=\"cs_exec\""
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=PROCTITLE msg=audit(1796815245.200:5102): proctitle=707974686F6E33002F686F6D652F6D696E742F446F776E6C6F6164732F496D61676547656E50726F2E7079"
+    },
+    {
+     "source": "/var/log/audit/audit.log",
+     "line": "type=SYSCALL msg=audit(1796815247.310:5110): arch=c000003e syscall=257 success=yes exit=3 a0=ffffff9c a1=7ffd5e a2=0 a3=0 items=1 ppid=7100 pid=7200 auid=1000 uid=1000 gid=1000 euid=1000 suid=1000 fsuid=1000 egid=1000 sgid=1000 fsgid=1000 tty=pts1 ses=3 comm=\"python3\" exe=\"/usr/bin/python3.12\" subj=unconfined key=\"cs_honeytoken\""
+    },
+    {
+     "source": "/var/log/syslog",
+     "line": "2026-12-09T11:20:49+00:00 oem opensnitch[1204]: <29>1 2026-12-09T11:20:49Z   1204 CONNECTION - [SRC=\"192.0.2.10\" SPT=\"41822\" DST=\"18.244.61.12\" DSTHOST=\"router.huggingface.co\" DPT=\"443\" PROTO=\"tcp\" PID=\"7200\" UID=\"1000\" PATH=\"/usr/bin/python3.12\" CMDLINE=\"python3 /home/mint/Downloads/ImageGenPro.py\" CWD=\"/home/mint/Downloads\" CHECKSUMS=\"\" PROCTREE=\"/usr/bin/python3.12,/usr/bin/bash,/usr/libexec/gnome-terminal-server,/usr/lib/systemd/systemd,\" ARG1=\"allow\" ARG2=\"allow-once-simple-usr-bin-python3.12\"]"
+    },
+    {
+     "source": "/var/log/cybershield/fim.log",
+     "line": "2026-12-09T11:21:00.000Z oem cybershield-fim: CREATED category=systemd path=/home/mint/.config/systemd/user/imagegen-update.service size=-->214 sha256=-->b01d77c3e9a2 owner=mint mode=0644 readable=yes context=interactive"
+    }
+   ],
+   "expect": [
+    "cs-lin-033",
+    "cs-lin-024",
+    "cs-lin-027",
+    "cs-lin-015"
+   ],
+   "questions": [
+    {
+     "q": "Which detection should have stopped mint before running the file?",
+     "options": [
+      "cs-lin-024",
+      "cs-lin-033: the download carried a Hugging Face API key",
+      "cs-lin-015",
+      "None"
+     ],
+     "answer": 1,
+     "why": "AI_INDICATORS verdict=key at 11:20:00, 45 seconds before the script ran."
+    },
+    {
+     "q": "What did the script do first after starting?",
+     "options": [
+      "Opened a web page",
+      "Read the decoy credentials (~/.aws/credentials)",
+      "Deleted logs",
+      "Created an account"
+     ],
+     "answer": 1,
+     "why": "cs-lin-024 at 11:20:47 by python3 pid 7200, the process of ImageGenPro.py (see its process tree)."
+    },
+    {
+     "q": "Why does the call to router.huggingface.co matter?",
+     "options": [
+      "It is a normal update check",
+      "It is how LameHug-style malware gets commands from a model, and a likely exfiltration channel",
+      "It downloads images",
+      "It is OpenSnitch's own traffic"
+     ],
+     "answer": 1,
+     "why": "Same PID 7200, right after reading credentials: the model is used as a command channel and the HTTPS call can carry data out."
+    },
+    {
+     "q": "How would the malware run again after a reboot?",
+     "options": [
+      "It would not",
+      "A user systemd unit, ~/.config/systemd/user/imagegen-update.service",
+      "A cron job in /etc/cron.d",
+      "An SSH key"
+     ],
+     "answer": 1,
+     "why": "User units need no root and start at the user's next login (cs-lin-015, watched since v4.25)."
+    },
+    {
+     "q": "Which credentials must be considered exposed?",
+     "options": [
+      "None, it read a decoy",
+      "Any real credential the script could read as mint: rotate them at their providers",
+      "Only the root password",
+      "Only the Hugging Face key in the file"
+     ],
+     "answer": 1,
+     "why": "The decoy proves it searched for secrets; anything readable by mint may have been taken."
+    }
+   ],
+   "solution": {
+    "timeline": [
+     "11:20:00  FIM: ImageGenPro.py in Downloads embeds a Hugging Face key (cs-lin-033)",
+     "11:20:45  mint runs python3 ImageGenPro.py (pid 7200) from bash",
+     "11:20:47  pid 7200 reads the decoy ~/.aws/credentials (cs-lin-024)",
+     "11:20:49  pid 7200 connects to router.huggingface.co (cs-lin-027)",
+     "11:21:00  FIM: user unit imagegen-update.service created (cs-lin-015): persistence"
+    ],
+    "attack": [
+     "T1204.002 User Execution: Malicious File",
+     "T1552.001 Credentials in Files",
+     "T1071.001 Web Protocols (AI API as C2)",
+     "T1543.002 Systemd Service (user)"
+    ],
+    "response": [
+     "Export the reports; keep a copy and the hash of ImageGenPro.py",
+     "Kill pid 7200 and block python3's rule in OpenSnitch for that script",
+     "systemctl --user disable --now imagegen-update.service, then move the unit out",
+     "Rotate every credential readable by mint; revoke the embedded key at Hugging Face",
+     "Search the session's commands (ausearch -k cs_exec, ses=3) for anything else it ran"
+    ],
+    "lessons": [
+     "Read AI_INDICATORS before running a downloaded script",
+     "Decoys turn credential theft into an early, high-confidence alert",
+     "User-level persistence needs no root: watch the user's own unit and autostart folders"
+    ]
+   }
+  }
+ ]
+}

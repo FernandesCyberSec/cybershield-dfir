@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CyberShield DFIR v4.24 — Linux installer
+# CyberShield DFIR v4.25 — Linux installer
 # License: MIT | Educational & lab use only (no warranties)
 #
 # Interactive:      sudo bash linux/install-linux.sh
@@ -76,7 +76,7 @@ ask() { # ask VAR "prompt" default
 }
 
 echo "=================================================================="
-echo "  CyberShield DFIR v4.24 — Installer (Linux)"
+echo "  CyberShield DFIR v4.25 — Installer (Linux)"
 echo "  MIT License | Educational & lab use only (no warranties)"
 echo "=================================================================="
 cat <<'EOF_TERMS'
@@ -169,7 +169,7 @@ if [ "$(printf '%s\n%s\n' "$NEW_CONTENT" "$OLD_CONTENT" | sort -V | tail -1)" = 
 else
     install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
     for pair in learn/linux.json:learn.json references.json:references.json learn/glossary.json:glossary.json \
-                learn/playbooks.json:playbooks.json learn/academy.json:academy.json content.json:content.json; do
+                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json content.json:content.json; do
         src="$REPO_ROOT/rules/${pair%%:*}"
         [ -f "$src" ] && install -o root -g root -m 0644 "$src" "$ETC_DIR/${pair##*:}"
     done
@@ -417,7 +417,7 @@ fi
 
 cat > "$UNIT" <<EOF_SVC
 [Unit]
-Description=CyberShield DFIR v4.24 detection daemon (educational)
+Description=CyberShield DFIR v4.25 detection daemon (educational)
 After=network.target
 
 [Service]
@@ -467,7 +467,7 @@ fi
 cybershield --verify || true
 cat <<EOF_DONE
 
-[OK] CyberShield DFIR v4.24 installed.
+[OK] CyberShield DFIR v4.25 installed.
   cybershield --dashboard       dashboard: status, scans, top detections, ATT&CK (also in the application menu)
   sudo cybershield --scan quick scan now (quick | full)
   sudo cybershield --verify     verify the audit vault

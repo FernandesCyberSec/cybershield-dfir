@@ -41,7 +41,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "4.24.0"
+__version__ = "4.25.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -632,7 +632,10 @@ FIM_TARGETS = (  # (category, glob patterns)
     ("cron", ("/etc/crontab", "/etc/cron.d/*", "/etc/cron.hourly/*", "/etc/cron.daily/*", "/etc/cron.weekly/*",
               "/etc/cron.monthly/*", "/var/spool/cron/crontabs/*")),
     ("systemd", ("/etc/systemd/system/*.service", "/etc/systemd/system/*.timer", "/etc/systemd/system/*.socket",
-                 "/etc/systemd/system/*.wants/*", "/etc/systemd/system/*.d/*.conf")),
+                 "/etc/systemd/system/*.wants/*", "/etc/systemd/system/*.d/*.conf",
+                 # per-user units (v4.25): start at the user's login without root (T1543.002 user services)
+                 "/home/*/.config/systemd/user/*.service", "/home/*/.config/systemd/user/*.timer",
+                 "/home/*/.config/systemd/user/*.wants/*")),
     ("preload", ("/etc/ld.so.preload",)),
     ("history", ("/root/.bash_history", "/root/.zsh_history", "/home/*/.bash_history", "/home/*/.zsh_history")),
     ("downloads", ("/home/*/Downloads/*", "/root/Downloads/*")),
@@ -1212,6 +1215,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     health = HealthMonitor()
     deduper = LineDeduper()
     assembler = AuditEventAssembler()
+    lineage = ProcessLineage()
     last_reload = time.monotonic()
     last_beat = None
     print(f"[cybershield] daemon {__version__} watching: {', '.join(follower.state) or 'nothing'}; "
@@ -1239,7 +1243,10 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
 
             def emit(al, source):
                 al.pop("path_exclude", None)                     # rule logic, not part of the stored alert
+                tree = alert_lineage(lineage, al, al.get("_line"))
                 al = correlator.submit(al)
+                if al and tree:
+                    al["lineage"] = sanitize_field(tree, 400)
                 if al and al.get("skip_during_shutdown") and system_shutting_down():
                     return                                       # every service stops when the machine shuts down
                 if al:
@@ -1248,6 +1255,8 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
             for source, line in follower.poll():
                 if deduper.duplicate(line):
                     continue
+                if source == AUDIT_LOG:
+                    lineage.observe(line)
                 if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
                     persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):
@@ -1546,7 +1555,7 @@ REPORT_TEXT = {
         "no_technique": "No ATT&CK technique (context rule)",
         "sys_clock_events": "Clock events (last 24 h)", "clock_events_none": "None recorded by the health monitor",
         "k_clock": "Clock", "k_vault": "Audit vault at export", "k_detected": "Alert time (as logged)",
-        "k_logsource": "Log source", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
+        "k_logsource": "Log source", "k_lineage": "Process tree (parent > child)", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
         "score_note": "{score}/10, {band} (CVSS v3.1 band; risk score assigned by the rule, not a CVSS assessment)",
         "sys_hostname": "Host name", "sys_fqdn": "Fully qualified name", "sys_os": "Operating system", "sys_kernel": "Kernel",
         "sys_arch": "Architecture", "sys_machine_id": "Machine ID (/etc/machine-id)", "sys_hw": "Hardware (vendor / model)",
@@ -2003,7 +2012,8 @@ def build_report_model(action, alert_data, cfg, ev):
                   (t["k_mitre"], mitre), (t["k_cwe"], alert_data.get("cwe") or alert_data.get("cve", "n/a")),
                   (t["k_detected"], str(alert_data.get("timestamp", "—"))),
                   (t["k_logsource"], str(alert_data.get("source", alert_data.get("logsource", "n/a")))),
-                  (t["k_sla"], str(alert_data.get("sla", "n/a")))],
+                  (t["k_sla"], str(alert_data.get("sla", "n/a")))]
+                 + ([(t["k_lineage"], str(alert_data["lineage"]))] if alert_data.get("lineage") else []),
         "system": [(t["sys_hostname"], system["hostname"]), (t["sys_fqdn"], system["fqdn"]), (t["sys_os"], system["os"]),
                    (t["sys_kernel"], system["kernel"]), (t["sys_arch"], system["arch"]),
                    (t["sys_machine_id"], system["machine_id"] or t["unknown"]), (t["sys_hw"], system["hw"] or t["unknown"]),
@@ -2266,6 +2276,8 @@ def render_report_pdf(model, pdf_path):
                          (t["k_examiner"], f"{req[t['k_examiner']]}  ·  {model['role']}"), (t["k_vault"], model["vault"])]))
     if model.get("supplement"):
         story += [KeepTogether([h2(t["s_supplement"]), kv(model["supplement"])])]
+    if al.get(t["k_lineage"]):
+        story += [labelled(t["k_lineage"], code(al[t["k_lineage"]]))]
     story += [labelled(t["k_finding"], code(model["key_fact"])),
               KeepTogether([h2(t["k_conclusion"]), para(model["conclusion"], st_body)]),
               labelled(t["s_integrity_short"], code(model["integrity"])),
@@ -3960,8 +3972,10 @@ def academy_text(module=None, data=None, prog=None):
         n, done, passed, labs = _module_progress(m, prog)
         status = f"{done}/{n} read, {passed} quiz passed, {labs} labs" if n else "concepts"
         out.append(f"  {m['id']}  {m['title']:<52} {m['level']:<13} {status}")
-    out += ["", f"Full lessons: {len(full)} of {sum(len(m.get('lessons', [])) for m in data['modules'])}; the rest show the teaching card "
-            "and the rule's logic.", "Start: cybershield --academy M1   |   a lesson: cybershield --lesson cs-lin-014",
+    total = sum(len(m.get("lessons", [])) for m in data["modules"])
+    out += ["", f"Full lessons: {len(full)} of {total}" + ("." if len(full) >= total else "; the rest show the teaching card and the rule's logic."),
+            f"Case studies: {len(load_cases()['cases'])} (cybershield --case-studies): investigate recorded incidents end to end.",
+            "Start: cybershield --academy M1   |   a lesson: cybershield --lesson cs-lin-014",
             "Teaching content: not part of the evidence. MIT License | Educational & lab use only (no warranties)."]
     return "\n".join(out)
 
@@ -3998,7 +4012,7 @@ CONTENT_KEY = "/etc/cybershield/content-signing.pub"
 CONTENT_BACKUP_DIR = "/var/lib/cybershield-content-backup"
 CONTENT_REPO = "FernandesCyberSec/cybershield-dfir"
 CONTENT_NAMES = ("sigma_rules.json", "references.json", "learn.json", "glossary.json", "playbooks.json", "academy.json",
-                 "content.json")
+                 "cases.json", "content.json")
 CONTENT_PACK_RE = re.compile(r"^cybershield-content-(\d{4}\.\d{2}\.\d{2}\.\d+)\.tar\.gz$")
 CONTENT_MAX_BYTES = 8 * 1024 * 1024
 REFERENCES_REVIEW_DAYS = 365
@@ -4095,6 +4109,10 @@ def validate_content(d):
     commands = [(f"playbook {pid}", s.get("cmd", "")) for pid, b in books.get("playbooks", {}).items() for s in b.get("steps", [])]
     commands += [(f"lesson {rid}", w.get("cmd", "")) for rid, l in academy.get("lessons", {}).items() for w in l.get("walkthrough", [])]
     commands += [(f"card {rid}", s.get("cmd", "")) for rid, c in cards.items() if isinstance(c, dict) for s in c.get("steps", [])]
+    for case in load_cases([os.path.join(d, "cases.json")]).get("cases", []):
+        got = [x.get("id") for x in replay(case.get("logs", []), rules)]
+        if got != case.get("expect"):
+            problems.append(f"case {case.get('id')}: replay gives {got}, expected {case.get('expect')}")
     for where, cmd in commands:
         if any(p.search(cmd) for p in DANGEROUS_COMMAND_RES):
             problems.append(f"{where}: dangerous command refused: {cmd[:80]}")
@@ -4126,7 +4144,8 @@ def content_diff(old_dir, new_dir):
              ("Academy lessons", "academy.json", lambda d: d.get("lessons", {}) if isinstance(d, dict) else {}),
              ("Academy modules", "academy.json", lambda d: {m["id"]: m for m in d.get("modules", [])} if isinstance(d, dict) else {}),
              ("playbooks", "playbooks.json", lambda d: d.get("playbooks", {}) if isinstance(d, dict) else {}),
-             ("glossary terms", "glossary.json", lambda d: {t["term"]: t for t in d.get("terms", [])} if isinstance(d, dict) else {})]
+             ("glossary terms", "glossary.json", lambda d: {t["term"]: t for t in d.get("terms", [])} if isinstance(d, dict) else {}),
+             ("case studies", "cases.json", lambda d: {c["id"]: c for c in d.get("cases", [])} if isinstance(d, dict) else {})]
     out = []
     for label, name, pick in kinds:
         old, new = keyed(name, pick)
@@ -4325,6 +4344,234 @@ def content_check(cfg, now=None, pub_path=CONTENT_KEY):
     except ValueError:
         pass
     return ("OK", name, f"version {ver}, key {fp[:16]}{age}")
+
+
+# --------------------------------------------------------------------------- process lineage (v4.25)
+
+class ProcessLineage:
+    """Who started whom: the chain of parent processes of a detection's process, from /proc while it still runs and
+    from the audit records of programs started in login sessions (key cs_exec) when it has already ended."""
+
+    def __init__(self, maxlen=5000, proc="/proc"):
+        self.procs = {}                       # pid -> {"ppid", "comm", "exe", "title"}
+        self.serials = {}                     # audit serial -> pid (to attach the PROCTITLE record)
+        self.order = deque(maxlen=maxlen)
+        self.proc = proc
+
+    def observe(self, line):
+        if line.startswith("type=SYSCALL") and " syscall=59 " in line and "success=yes" in line:
+            m = re.search(r"msg=audit\([0-9.]+:(\d+)\).* ppid=(\d+) pid=(\d+) .*comm=\"([^\"]*)\" exe=\"([^\"]*)\"", line)
+            if m:
+                serial, ppid, pid = m.group(1), int(m.group(2)), int(m.group(3))
+                if len(self.order) == self.order.maxlen:
+                    self.procs.pop(self.order[0], None)
+                self.order.append(pid)
+                self.procs[pid] = {"ppid": ppid, "comm": m.group(4), "exe": m.group(5), "title": ""}
+                self.serials[serial] = pid
+                if len(self.serials) > 2 * self.order.maxlen:
+                    self.serials.clear()
+        elif line.startswith("type=PROCTITLE"):
+            m = re.search(r"msg=audit\([0-9.]+:(\d+)\): proctitle=(\S+)", line)
+            if m and m.group(1) in self.serials:
+                self.procs.get(self.serials.pop(m.group(1)), {})["title"] = _decode_proctitle(m.group(2))
+
+    def _live(self, pid):
+        try:
+            with open(f"{self.proc}/{pid}/stat", "r", encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+            comm = stat[stat.index("(") + 1:stat.rindex(")")]
+            ppid = int(stat[stat.rindex(")") + 2:].split()[1])
+            with open(f"{self.proc}/{pid}/cmdline", "rb") as f:
+                title = f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+            return {"ppid": ppid, "comm": comm, "title": title}
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def chain(self, pid, depth=10):
+        """'systemd(1) > sshd(812) > bash(6190) > python3 /tmp/x.py(6204)', oldest first; '' if unknown."""
+        out, seen = [], set()
+        while pid and pid not in seen and len(out) < depth:
+            seen.add(pid)
+            p = self._live(pid) or self.procs.get(pid)
+            if not p:
+                out.append(f"?({pid})")
+                break
+            label = (p.get("title") or p.get("comm") or "?")[:60]
+            out.append(f"{label}({pid})")
+            if pid == 1:
+                break
+            pid = p.get("ppid")
+        return " > ".join(reversed(out)) if len(out) > 1 or (out and not out[0].startswith("?")) else ""
+
+
+def _decode_proctitle(value):
+    v = value.strip('"')
+    if re.fullmatch(r"[0-9A-Fa-f]+", v) and len(v) % 2 == 0:
+        try:
+            return bytes.fromhex(v).replace(b"\0", b" ").decode("utf-8", "replace").strip()
+        except ValueError:
+            pass
+    return v
+
+
+def alert_lineage(lineage, alert, line=None):
+    """Process tree of a detection; when the process itself was not recorded (e.g. rm run by sudo), its parent's
+    chain plus the process named in the record."""
+    text = line or alert.get("details", "")
+    pid = alert_pid(alert, text)
+    if not pid:
+        return ""
+    tree = lineage.chain(pid)
+    if not tree:
+        m = re.search(r"\bppid=(\d+)", text)
+        c = re.search(r'\bcomm="([^"]*)"', text)
+        base = lineage.chain(int(m.group(1))) if m else ""
+        tree = f"{base} > {c.group(1) if c else '?'}({pid})" if base else ""
+    return tree
+
+
+def alert_pid(alert, line=None):
+    """The process a detection is about: pid= of an audit record, PID="..." of OpenSnitch."""
+    text = line or alert.get("details", "")
+    m = re.search(r"(?<![a-z])pid=(\d+)", text) or re.search(r'\bPID="(\d+)"', text)
+    return int(m.group(1)) if m else None
+
+
+# --------------------------------------------------------------------------- replay and case studies (v4.25)
+
+CASES_PATHS = ["/etc/cybershield/cases.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "cases.json")]
+_SURICATA_TS = re.compile(r"^(\d{2})/(\d{2})/(\d{4})-(\d{2}):(\d{2}):(\d{2})")
+
+
+def line_epoch(line):
+    """Event time of a log line (ISO 8601, auditd epoch, Suricata fast.log, syslog), or None."""
+    m = re.search(r"msg=audit\((\d+)\.\d+:", line)
+    if m:
+        return float(m.group(1))
+    m = re.match(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})?", line)
+    if m:
+        try:
+            dt = datetime.fromisoformat(m.group(1) + (m.group(3) or "+00:00").replace("Z", "+00:00"))
+            return dt.timestamp()
+        except ValueError:
+            return None
+    m = _SURICATA_TS.match(line)
+    if m:
+        mo, d, y, hh, mi, ss = map(int, m.groups())
+        return datetime(y, mo, d, hh, mi, ss, tzinfo=timezone.utc).timestamp()
+    return None
+
+
+def load_cases(paths=None):
+    for p in paths or CASES_PATHS:
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data.get("cases"), list):
+                return data
+        except (OSError, ValueError, AttributeError):
+            continue
+    return {"cases": []}
+
+
+def replay(lines, rules=None):
+    """Runs recorded log lines through the same pipeline as the daemon (rules, audit event assembly, correlation with
+    the events' own times, process lineage) without writing anything. Returns the detections in order."""
+    rules = rules if rules is not None else load_sigma_rules("linux")
+    t = {"now": 0.0}
+    correlator = AlertCorrelator(clock=lambda: t["now"])
+    assembler = AuditEventAssembler()
+    lineage = ProcessLineage(proc="/nonexistent")
+    out = []
+
+    def emit(al, source, line):
+        al.pop("path_exclude", None)
+        tree = alert_lineage(lineage, al, al.get("_line"))
+        al = correlator.submit(al)
+        if al:
+            al = {k: v for k, v in al.items() if isinstance(v, (str, int, float))}
+            al.update(source=source, time=datetime.fromtimestamp(t["now"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t["now"] else "")
+            if tree:
+                al["lineage"] = tree
+            out.append(al)
+    for item in lines:
+        source, line = item["source"], item["line"]
+        t["now"] = line_epoch(line) or t["now"]
+        lineage.observe(line)
+        for al in evaluate_sigma_alerts(line, rules, source):
+            if al.get("path_exclude") and assembler.hold(line, al):
+                continue
+            emit(al, source, line)
+        for al in assembler.observe(line):
+            emit(al, source, line)
+    for _ in range(2):
+        for al in assembler.tick():
+            emit(al, AUDIT_LOG, "")
+    return out
+
+
+def cases_text(data=None, prog=None):
+    data, prog = data or load_cases(), prog or load_progress()
+    if not data["cases"]:
+        return "No case studies installed."
+    out = ["CASE STUDIES: recorded incidents replayed through the detection engine on your machine, without touching it.",
+           "Investigate the detections, answer the questions, then compare with the solution.", ""]
+    for c in data["cases"]:
+        score = prog["lessons"].get("case:" + c["id"], {}).get("quiz")
+        out.append(f"  {c['id']:<22} {c['level']:<13} {c['title']}" + (f"   [{score:.0f}%]" if score is not None else ""))
+    out += ["", "  cybershield --replay CASE   |   cybershield --solution CASE",
+            "Teaching content: synthetic events, not evidence. MIT License | Educational & lab use only (no warranties)."]
+    return "\n".join(out)
+
+
+def _case(cid, data=None):
+    return next((c for c in (data or load_cases())["cases"] if c["id"] == cid), None)
+
+
+def replay_case(cid, ask=input, out=print, data=None, progress_file=None, rules=None, interactive=True):
+    """Shows the scenario, replays the case's logs through the engine and quizzes the analyst. 0 passed, 1 not, 2 none."""
+    case = _case(cid, data)
+    if not case:
+        out(f"No case {cid!r}.\n\n" + cases_text(data))
+        return 2
+    out(f"CASE {case['id']}: {case['title']} ({case['level']})\n")
+    out("\n".join("  " + p for p in case["scenario"]))
+    out(f"\nReplaying {len(case['logs'])} recorded log lines through the detection engine (nothing is written to the vault)...\n")
+    dets = replay(case["logs"], rules)
+    for n, d in enumerate(dets, 1):
+        out(f"  {n:>2}. {d.get('time', ''):<21} {d.get('id', ''):<11} {d.get('cvss', ''):>4}  {d.get('title', '')}")
+        out(f"      {d.get('details', '')[:150]}")
+        if d.get("lineage"):
+            out(f"      process tree: {d['lineage']}")
+    out(f"\n{len(dets)} detections. Useful: cybershield --lesson RULE, cybershield --playbook RULE, cybershield --glossary TERM.")
+    if not interactive:
+        return 0
+    good = 0
+    out("\nINVESTIGATE")
+    for n, q in enumerate(case["questions"], 1):
+        out(f"\nQ{n}. {q['q']}")
+        for i, o in enumerate(q["options"]):
+            out(f"   {'ABCD'[i]}) {o}")
+        a = ask("Your answer (A-D): ").strip().upper()[:1]
+        right = "ABCD"[q["answer"]]
+        good += a == right
+        out(f"   {'Correct.' if a == right else 'Not quite: the answer is ' + right + '.'} {q['why']}")
+    pct = 100.0 * good / len(case["questions"])
+    mark_progress("case:" + case["id"], "quiz", pct, progress_file)
+    out(f"\nScore {good}/{len(case['questions'])} ({pct:.0f}%). Full solution: cybershield --solution {case['id']}")
+    return 0 if pct >= QUIZ_PASS * 100 else 1
+
+
+def solution_text(cid, data=None):
+    case = _case(cid, data)
+    if not case:
+        return f"No case {cid!r}."
+    s = case["solution"]
+    out = [f"SOLUTION {case['id']}: {case['title']}", "", "WHAT HAPPENED (timeline)"] + [f"  {x}" for x in s["timeline"]]
+    out += ["", "ATT&CK"] + [f"  {x}" for x in s["attack"]] + ["", "RESPONSE"] + [f"  {n}. {x}" for n, x in enumerate(s["response"], 1)]
+    out += ["", "LESSONS"] + [f"  - {x}" for x in s["lessons"]]
+    out.append("\nTeaching content: synthetic events, not evidence. MIT License | Educational & lab use only (no warranties).")
+    return "\n".join(out)
 
 
 AUTO_OPEN_PRESETS = (9.0, 7.0, 4.0, 0.1, None)   # CVSS v3.1 band floors (critical, high, medium, low) and off
@@ -5514,11 +5761,19 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         for m in data["modules"]:
             items.append(("module", m["id"]))
             items += [("lesson", rid) for rid in m.get("lessons", [])]
+        cases = load_cases()["cases"]
+        if cases:
+            items.append(("cases", None))
+            items += [("case", c["id"]) for c in cases]
         lst = tk.Listbox(win, width=56, bg=CARD, fg=FG, selectbackground=ACCENT, relief="flat", font=("Sans", 9),
                          highlightthickness=0, exportselection=False)
         titles = {r.get("id"): r.get("title", "") for r in load_sigma_rules("linux")}
         full = set(data.get("lessons", {}))
         for kind, key in items:
+            if kind in ("cases", "case"):
+                lst.insert("end", "Case studies" if kind == "cases" else
+                           f"     {key}  " + next(c["title"] for c in cases if c["id"] == key))
+                continue
             lst.insert("end", "Overview and progress" if kind == "overview" else
                        (f"{key}  " + next(m["title"] for m in data["modules"] if m["id"] == key)) if kind == "module" else
                        f"     {key}  {titles.get(key, '')}{'' if key in full else ' (card)'}")
@@ -5532,8 +5787,16 @@ def launch_dashboard(cfg=None, refresh_ms=60000):
         def show(_e=None):
             sel = lst.curselection()
             kind, key = items[sel[0]] if sel else items[0]
-            body = (academy_text(data=data) if kind == "overview" else academy_text(key, data=data) if kind == "module"
-                    else lesson_text(key, jurisdiction(cfg), data=data))
+            if kind in ("cases", "case"):
+                lines = []
+                if kind == "case":
+                    replay_case(key, out=lines.append, interactive=False)
+                    lines.append(f"\nInvestigate and answer the questions in a terminal: cybershield --replay {key}"
+                                 f"\nSolution: cybershield --solution {key}")
+                body = "\n".join(lines) if kind == "case" else cases_text()
+            else:
+                body = (academy_text(data=data) if kind == "overview" else academy_text(key, data=data) if kind == "module"
+                        else lesson_text(key, jurisdiction(cfg), data=data))
             if kind == "lesson":
                 mark_progress(key, "read", utc_stamp())
             txt.configure(state="normal")
@@ -5678,6 +5941,7 @@ def launch_triage_gui(alert_data, cfg=None):
                    f"Weakness: {alert_data.get('cwe') or alert_data.get('cve', 'n/a')}\n"
                    f"Source: {src} | Acting user: {actor} -> Target account: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
                    f"Related provisions: {alert_data.get('compliance', 'n/a')}"
+                   + (f"\nProcess tree: {alert_data['lineage']}" if alert_data.get("lineage") else "")
                    + (f"\nKnown false positives: {known_false_positives(alert_data)}" if known_false_positives(alert_data) else "")
                    + (f"\nAnalyst note: {alert_data['note']}" if alert_data.get("note") else "")), mono=True)
     code_step(tabs[0], t["s1"], "who -a")
@@ -5956,6 +6220,9 @@ def main(argv=None):
     g.add_argument("--check-content", nargs="?", const="", metavar="PACK", help="like --update-content but only shows what would change")
     g.add_argument("--rollback-content", action="store_true", help="restore the content saved before the last update (root)")
     g.add_argument("--trust-content-key", metavar="FILE.pub", help="trust the Ed25519 key content packs are signed with (root)")
+    g.add_argument("--case-studies", action="store_true", help="Academy case studies: recorded incidents to investigate")
+    g.add_argument("--replay", metavar="CASE", help="replay a case through the detection engine (nothing written) and investigate it")
+    g.add_argument("--solution", metavar="CASE", help="the commented solution of a case")
     g.add_argument("--academy", nargs="?", const="", metavar="MODULE", help="CyberShield Academy: modules and progress (or one module)")
     g.add_argument("--lesson", metavar="RULE", help="full lesson for a rule: concept, the rule's logic, annotated log line, steps with example output")
     g.add_argument("--quiz", metavar="RULE", help="quiz for a lesson (records your best score)")
@@ -6118,6 +6385,14 @@ def main(argv=None):
         return rollback_content(cfg)
     if a.trust_content_key:
         return trust_content_key(cfg, a.trust_content_key)
+    if a.case_studies:
+        print(cases_text())
+        return 0
+    if a.replay:
+        return replay_case(a.replay)
+    if a.solution:
+        print(solution_text(a.solution))
+        return 0
     if a.academy is not None:
         print(academy_text(a.academy or None))
         return 0
