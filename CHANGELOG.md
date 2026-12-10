@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.0.1] - 2026-12-10 (content 2026.12.10.1)
+### Fixed
+- Rule cs-lin-039 used the ATT&CK tag `attack.privilege_escalation`; the Sigma specification spells it `attack.privilege-escalation`, so `sigma check` (CI) failed on 5.0.0. The ATT&CK Navigator layer now also shows the rule under Privilege Escalation.
+
 ## [5.0.0] - 2026-12-09 (content 2026.12.09.11)
 A new major version: content packs for 5.x need engine 5.0.0 (new `explanations.json`, new fields in `controls.json`).
 

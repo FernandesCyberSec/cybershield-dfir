@@ -221,7 +221,7 @@
       "tactic": "privilege-escalation",
       "score": 2,
       "color": "#f9a825",
-      "comment": "Account Manipulation | rules: cs-lin-017 | Linux: samples | labelled samples: 2",
+      "comment": "Account Manipulation | rules: cs-lin-017, cs-lin-039 | Linux: samples | labelled samples: 4",
       "enabled": true,
       "showSubtechniques": true,
       "metadata": [
@@ -231,7 +231,7 @@
         },
         {
           "name": "rules",
-          "value": "cs-lin-017"
+          "value": "cs-lin-017, cs-lin-039"
         }
       ]
     },

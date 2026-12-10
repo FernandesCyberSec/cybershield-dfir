@@ -1684,7 +1684,7 @@
     "sigma_id": "7f2c4e81-3a9d-4b6e-9c15-2d8e0a4b6f39",
     "tags": [
       "attack.persistence",
-      "attack.privilege_escalation",
+      "attack.privilege-escalation",
       "attack.t1136.001",
       "attack.t1098",
       "attack.t1548.001",
