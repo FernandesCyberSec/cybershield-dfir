@@ -1,0 +1,35 @@
+title: Security Layer Not Working (Daily Check)
+id: 3c9e1a7b-5d24-4f86-b0c3-8e7a2f61d945
+status: experimental
+description: "The daily check (cybershield-doctor.timer) found a security layer of this computer that is installed and enabled but not running, or a CyberShield check that failed: the firewall, Suricata, OpenSnitch, AppArmor, auditd, AIDE's daily check or the Wazuh agent. Layers often stop silently after an update or a configuration mistake; an intruder also stops them on purpose to work unseen."
+references:
+    - https://attack.mitre.org/techniques/T1562/001/
+author: Joao Fernandes
+date: 2026-12-10
+tags:
+    - attack.defense-impairment
+    - attack.t1685.005
+logsource:
+    product: linux
+    service: cybershield_health
+detection:
+    selection_health:
+        - 'cybershield-health: '
+    selection_event:
+        - 'LAYER_FAIL'
+    condition: selection_health and selection_event
+falsepositives:
+    - "A service you stopped on purpose without disabling it (disable it: sudo systemctl disable --now UNIT)"
+    - "A package update that restarted the service a moment before the check"
+level: medium
+cybershield:
+    id: cs-lin-040
+    cvss: 6.5
+    sla: 24 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: 'T1562.001 Disable or Modify Tools'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: CyberShield daily check (cybershield-doctor.timer runs cybershield --doctor once a day)
+    references: [ISO27001-8.2, ISO27001-9.1, ISO27001-A.8.15, CSF-DE.CM-09]
+    note: "check= names the layer, detail= says its state and the command to look at it. sudo cybershield --doctor shows every check."

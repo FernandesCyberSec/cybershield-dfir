@@ -53,6 +53,19 @@ def find(w, cls):
     return None
 
 
+@pytest.fixture(autouse=True)
+def _collect_tk_on_main_thread():
+    """A destroyed Tk interpreter's leftover objects must be freed on the main thread: if the garbage collector first runs
+    inside a worker thread of the next window, Tcl aborts the process."""
+    import gc
+    import threading
+    yield
+    for th in threading.enumerate():
+        if th is not threading.current_thread() and th.daemon:
+            th.join(timeout=10)
+    gc.collect()
+
+
 @pytest.fixture
 def capture(monkeypatch, tmp_path):
     """Opens a window, runs `look(root)` instead of waiting for the user, then closes it."""
@@ -170,7 +183,7 @@ def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeyp
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     labels, radios, text = seen["result"]
-    assert len(labels) == 5 and radios == 15                # five questions, yes / partly / no each
+    assert len(labels) == 6 and radios == 15                # five questions, yes / partly / no each
     assert labels[0].startswith("Risk centre")
     assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 5
     assert "CONTROL SELF-ASSESSMENT" in text and "CTL-MFA" in text
@@ -217,10 +230,12 @@ def test_risk_centre_tabs_heat_map_questions_and_a_decision(capture, tmp_path, m
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     tabs, rows, text, items = seen["result"]
-    assert tabs == ["Overview", "Register", "Treatment", "Controls"]
+    assert tabs == ["Overview", "Register", "Treatment", "Controls", "Continuity (BIA)", "Gap analysis", "Standards"]
     assert len(rows) == 6 and items > 25                                # 25 cells plus the scenario markers
     for part in ("Key risk indicators", "Why this likelihood?", "Which treatment, and why not the others?",
-                 "Does it actually work?", "Is it preventive, detective, corrective or recovery?", "Treatment plan"):
+                 "Does it actually work?", "Is it preventive, detective, corrective or recovery?", "Treatment plan",
+                 "ISO/IEC 27001:2022 6.1.2 d) 2)", "Approval and acceptance of residual risk", "Business impact analysis",
+                 "AST-FILES", "GAP ANALYSIS", "CIS CONTROLS V8.1 SAFEGUARDS", "CONTINUITY GAPS"):
         assert part in text, part
     rec = cs.load_risk_profile(path)["treatments"]["RSK-ACCOUNT"]
     assert rec["option"] == "mitigate" and rec["reason"].startswith("turn on two-factor")

@@ -15,6 +15,7 @@ Usage (the installer creates the `cybershield` wrapper):
 """
 import argparse
 import errno
+import gc
 import getpass
 import gzip
 import hashlib
@@ -42,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.1.1"
+__version__ = "5.2.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -811,12 +812,17 @@ def file_attributes(path):
     return "".join(ch for bit, ch in ATTR_FLAGS.items() if flags & bit)
 
 
-def attr_snapshot(patterns=ATTR_TARGETS):
-    """{"attr:" + path: entry} for regular files and folders that carry the i or a attribute."""
+def attr_snapshot(patterns=ATTR_TARGETS, decoys=None):
+    """{"attr:" + path: entry} for regular files and folders that carry the i or a attribute. Decoy files are skipped:
+    reading attributes opens the file, and opening a decoy is exactly what raises cs-lin-024 (until 5.2 this made the
+    file integrity monitor read the SSH decoys every minute)."""
     import glob as _glob
     snap = {}
+    skip = set(honeytokens() if decoys is None else decoys)
     for pattern in patterns:
         for path in sorted(_glob.glob(pattern)):
+            if path in skip:
+                continue
             try:
                 st = os.lstat(path)
             except OSError:
@@ -960,7 +966,8 @@ def package_window_left(now=None, logs=PACKAGE_LOGS):
 EXPLANATIONS_PATHS = ["/etc/cybershield/explanations.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "explanations.json")]
 MAINTENANCE_FILE = "/etc/cybershield/maintenance.json"
 MAINTENANCE_MAX_MIN = 240
-EXPLANATION_WINDOWS = ("package", "maintenance", "always")
+EXPLANATION_WINDOWS = ("package", "maintenance", "always", "selfcheck")
+SELFCHECK_FILE = "/run/cybershield/decoy-check.json"      # CyberShield's own decoy check: its pid, for 2 minutes at most
 
 
 def load_explanations(paths=None):
@@ -987,8 +994,10 @@ def explanation_problems(data, rule_ids=None):
                 problems.append(f"explanation {eid}: missing {k}")
         if e.get("window") not in EXPLANATION_WINDOWS:
             problems.append(f"explanation {eid}: window must be one of {', '.join(EXPLANATION_WINDOWS)}")
-        if e.get("window") == "always" and not e.get("line_all"):
-            problems.append(f"explanation {eid}: an 'always' explanation needs line_all (it must be narrow)")
+        if e.get("window") == "always" and not (e.get("line_all") or (e.get("line_any") and all(
+                str(x).startswith('exe="/') for x in e["line_any"]))):
+            problems.append(f"explanation {eid}: an 'always' explanation needs line_all, or line_any of exact exe=\"/...\" "
+                            "values (it must be narrow)")
         if not (isinstance(e.get("rules"), list) and e["rules"]):
             problems.append(f"explanation {eid}: rules must be a non-empty list")
         elif rule_ids is not None:
@@ -1069,6 +1078,15 @@ def end_maintenance(cfg):
     return True, "[OK] Maintenance window closed."
 
 
+def active_selfcheck(now=None, path=None):
+    try:
+        with open(path or SELFCHECK_FILE, encoding="utf-8") as f:
+            chk = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return chk if isinstance(chk, dict) and (now or time.time()) <= float(chk.get("until", 0)) and chk.get("pid") else None
+
+
 def explain_detection(cfg, alert, line, now=None, data=None, package=None, maintenance=None):
     """The first explanation that holds for this detection: (explanation, what was seen) or (None, None)."""
     data = data or load_explanations()
@@ -1085,6 +1103,11 @@ def explain_detection(cfg, alert, line, now=None, data=None, package=None, maint
             if not left:
                 continue
             seen = f"a package or the CyberShield installer wrote its log less than {PACKAGE_WINDOW_SEC // 60} min before"
+        elif e["window"] == "selfcheck":
+            chk = active_selfcheck(now)
+            if not chk or f" pid={chk['pid']} " not in f" {text} ":
+                continue
+            seen = f"CyberShield's own decoy integrity check (pid {chk['pid']}, started by {chk.get('by', '?')})"
         elif e["window"] == "maintenance":
             w = active_maintenance(cfg, now) if maintenance is None else maintenance
             if not w:
@@ -3810,6 +3833,29 @@ def _acting_user():
     return getpass.getuser()
 
 
+def close_rule_alerts(cfg, rid, verdict, note, before=None):
+    """Root: closes every open alert of one rule (optionally only those up to a time), each recorded in the vault as
+    its own triage entry with the same note. For a burst with one known cause; never a way around reading them."""
+    if os.geteuid() != 0:
+        return False, f"Recording triage needs root: sudo cybershield --close-rule {rid} --verdict {verdict or 'benign'} --note '...'"
+    if verdict not in VERDICTS:
+        return False, "Closing needs a verdict: --verdict tp | fp | benign."
+    if len(str(note or "").strip()) < 15:
+        return False, "Write why they are all the same (--note, at least 15 characters): it is the record of your decision."
+    limit = _utc_epoch(before) if before else None
+    if before and not limit:
+        return False, "--before is a UTC time like 2026-12-10T12:00:00Z."
+    states = alert_states(cfg)
+    todo = [a for a in all_alerts(cfg) if a.get("id") == rid and states.get(a.get("entry_digest"), {"state": "new"})["state"] != "closed"
+            and (limit is None or _utc_epoch(a.get("timestamp")) <= limit)]
+    done = 0
+    for a in todo:
+        ok, _ = triage_alert(cfg, a["entry_digest"], "close", verdict, note)
+        done += 1 if ok else 0
+    return True, (f"[OK] Closed {done} of {len(todo)} open {rid} alert(s) as {VERDICTS[verdict]}" + (f" up to {before}" if before else "")
+                  + f", each recorded in the audit vault with the note: {sanitize_field(note, 120)}")
+
+
 def triage_alert(cfg, ref, action, verdict=None, note=""):
     """Root: records an analyst action on an alert in the vault and in the triage index. Returns (ok, message)."""
     if action not in TRIAGE_ACTIONS:
@@ -5867,7 +5913,8 @@ def _ctl_autoupdate(probe, ctl):
         return "PASS", "Linux Mint's automatic updates are enabled (Update Manager > Preferences > Automation)"
     for f in probe.glob("/etc/apt/apt.conf.d/*"):
         try:
-            text = open(f, "r", encoding="utf-8", errors="replace").read()
+            with open(f, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
         except OSError:
             continue
         if re.search(r'^\s*APT::Periodic::Unattended-Upgrade\s+"1"', text, re.M) and probe.exists("/usr/bin/unattended-upgrade"):
@@ -6025,6 +6072,26 @@ def _ctl_admin(probe, ctl):
     if probe.user in members:
         return "PARTIAL", f"your daily account ({probe.user}) is an administrator; administrators: {', '.join(sorted(members))}"
     return "PASS", f"{probe.user} is not an administrator; administrators: {', '.join(sorted(members)) or 'none listed'}"
+
+
+def _ctl_sudomfa(probe, ctl):
+    """Does sudo ask for a second factor? pam_u2f (security key) = PASS, a time-based code = PARTIAL, nothing = FAIL."""
+    found = {}
+    for f in ("/etc/pam.d/sudo", "/etc/pam.d/common-auth", "/etc/pam.d/polkit-1"):
+        try:
+            text = probe.read(f) or ""
+        except PermissionError:
+            continue
+        for line in text.splitlines():
+            line = line.split("#", 1)[0]
+            for mod in ("pam_u2f.so", "pam_google_authenticator.so", "pam_oath.so"):
+                if mod in line and line.split()[:1] == ["auth"]:
+                    found.setdefault(mod, []).append(os.path.basename(f))
+    if "pam_u2f.so" in found:
+        return "PASS", "sudo asks for a security key (pam_u2f in " + ", ".join(sorted(set(found["pam_u2f.so"]))) + ")"
+    if found:
+        return "PARTIAL", "a time-based code is required (" + ", ".join(f"{k} in {', '.join(v)}" for k, v in found.items()) + "); a security key resists phishing and screen capture"
+    return "FAIL", "sudo asks only for your password (no pam_u2f, TOTP or OATH module in /etc/pam.d/sudo or common-auth)"
 
 
 def _ctl_monitoring(probe, ctl):
@@ -6250,7 +6317,7 @@ def _ctl_privatedata(probe, ctl):
 CONTROL_CHECKS = {"updates": _ctl_updates, "autoupdate": _ctl_autoupdate, "eol": _ctl_eol, "encryption": _ctl_encryption,
                   "firewall": _ctl_firewall, "remote": _ctl_remote, "backup": _ctl_backup, "screenlock": _ctl_screenlock,
                   "admin": _ctl_admin, "monitoring": _ctl_monitoring, "apparmor": _ctl_apparmor,
-                  "privatedata": _ctl_privatedata}
+                  "privatedata": _ctl_privatedata, "sudomfa": _ctl_sudomfa}
 
 
 CONTROL_TYPES = ("preventive", "detective", "corrective", "recovery")
@@ -6303,6 +6370,16 @@ def control_problems(data, refs, rule_ids=None):
             problems.append(f"scenario {sid}: treatments must explain {', '.join(TREATMENT_OPTIONS)}")
         if rule_ids is not None and set(sc.get("rules", [])) - set(rule_ids):
             problems.append(f"scenario {sid}: unknown rules {sorted(set(sc.get('rules', [])) - set(rule_ids))}")
+    sids = {sc.get("id") for sc in data.get("scenarios", [])}
+    for a in data.get("assets", []):
+        aid = a.get("id", "?")
+        if not re.fullmatch(r"AST-[A-Z0-9-]+", str(aid)) or not a.get("title") or not a.get("mbco"):
+            problems.append(f"asset {aid}: id AST-..., title and mbco are required")
+        if set(a.get("scenarios", [])) - sids or set(a.get("controls", [])) - seen:
+            problems.append(f"asset {aid}: unknown scenarios or controls")
+        nums = [a.get("rto_h"), a.get("mtpd_h")] + ([a.get("rpo_h")] if a.get("has_rpo") else [])
+        if not all(isinstance(x, (int, float)) and x >= 0 for x in nums) or a["rto_h"] > a["mtpd_h"]:
+            problems.append(f"asset {aid}: rto_h, mtpd_h (and rpo_h for data) must be hours >= 0 with rto_h <= mtpd_h")
     return problems
 
 
@@ -6521,7 +6598,8 @@ def risk_text(rows, results, days=RISK_WINDOW_DAYS):
         else:
             out.append("  Treat: every related control is in place; accept, or transfer (insurance) what remains.")
         out.append("")
-    out += ["Method: ISO 31000:2018 and ISO/IEC 27005:2022 (risk = likelihood and consequence); the scales, the starting values",
+    out += ["Clauses and items of each standard behind every step: cybershield --risk-standards",
+            "Method: ISO 31000:2018 and ISO/IEC 27005:2022 (risk = likelihood and consequence); the scales, the starting values",
             "and how much each control lowers them are CyberShield's judgement for a home computer, shown so you can disagree.",
             "Treatments: reduce (controls), avoid, transfer (insurance) or accept (ISO 31000 6.5). MIT License | no warranty."]
     return "\n".join(out)
@@ -6754,6 +6832,89 @@ def heatmap_text(rows):
     return "\n".join(out)
 
 
+# The clause (and item) of each standard behind every question the risk centre asks: ISO 31000:2018, ISO/IEC 27001:2022
+# (6.1.2 and 6.1.3 with their items), ISO/IEC 27005:2022, NIST SP 800-30 Rev. 1 tasks and NIST CSF 2.0 subcategories.
+RISK_QUESTION_REFS = {
+    "What is the asset, the threat and the vulnerability?": ["ISO27001-6.1.2c1", "ISO27005-7.2.1", "ISO31000-6.4.2", "SP80030-T2-2",
+                                                             "SP80030-T2-3", "CSF-ID.RA-01", "CSF-ID.RA-03"],
+    "What is the cause, the event and the consequence?": ["ISO31000-6.4.2", "ISO27005-7.2.1"],
+    "Why this likelihood?": ["ISO27001-6.1.2d2", "ISO27005-7.3.3", "ISO31000-6.4.3", "SP80030-T2-4", "CSF-ID.RA-04"],
+    "Why this impact?": ["ISO27001-6.1.2d1", "ISO27005-7.3.2", "ISO31000-6.4.3", "SP80030-T2-5", "CSF-ID.RA-04"],
+    "What is inherent and what is residual, and why the gap?": ["ISO27001-6.1.2d3", "ISO27005-7.3.4", "ISO27005-6.4.3.4",
+                                                                "SP80030-T2-6", "CSF-ID.RA-05"],
+    "Is it within appetite?": ["ISO27001-6.1.2a1", "ISO27001-6.1.2e1", "ISO27001-6.1.2e2", "ISO27005-7.4.1", "ISO27005-7.4.2",
+                               "ISO31000-6.3.4", "ISO31000-6.4.4", "CSF-GV.RM-02"],
+    "Which treatment, and why not the others?": ["ISO27001-6.1.3a", "ISO27001-6.1.3b", "ISO27005-8.2", "ISO31000-6.5.2", "CSF-ID.RA-06"],
+    "Who owns it, and when is it reviewed?": ["ISO27001-6.1.2c2", "ISO27001-6.1.3e", "ISO27001-6.1.3f", "ISO27005-7.2.2",
+                                              "ISO27005-8.6.1", "ISO27005-8.6.2", "ISO27005-8.6.3", "ISO31000-6.5.3", "ISO31000-6.6"],
+    "What early warning would I see?": ["ISO31000-6.6", "SP80030-T4-1", "ISO27001-9.1"],
+    "What is the physical side of this risk?": ["ISO27001-A.7.8", "ISO27001-A.7.9", "ISO27001-A.7.11"],
+    "Which alerts touched it?": ["ISO27005-7.3.3", "CSF-ID.RA-05", "ISO27001-8.2"],
+    "What risk does this control reduce, and how?": ["ISO27001-6.1.3b", "ISO27005-8.4"],
+    "Does it actually work?": ["ISO27001-9.1", "ISO31000-6.6"],
+    "Is it preventive, detective, corrective or recovery?": ["ISO27001-6.1.3b"],
+    "What happens if it fails silently?": ["ISO31000-6.6", "ISO27001-9.1"],
+    "How long can I live without it?": ["ISO22301-8.2.2", "ISO22300-3", "SP80034-3.2", "ISO27001-A.5.30"],
+}
+RISK_PROCESS = (   # (step, references, where in CyberShield)
+    ("Context and risk criteria (appetite, scales)", ["ISO31000-6.3.4", "ISO27001-6.1.2a1", "ISO27005-6.4.3.4", "CSF-GV.RM-01",
+                                                       "CSF-GV.RM-02"], "--appetite; scales Low/Medium/High/Critical on 5 x 5"),
+    ("Risk identification (asset, threat, vulnerability, owner)", ["ISO31000-6.4.2", "ISO27001-6.1.2c1", "ISO27001-6.1.2c2",
+                                                                    "ISO27005-7.2.1", "ISO27005-7.2.2", "SP80030-T2-2", "SP80030-T2-3",
+                                                                    "CSF-ID.RA-01", "CSF-ID.RA-03"], "six scenarios in controls.json; owner in --treat"),
+    ("Risk analysis (consequences, likelihood, level)", ["ISO31000-6.4.3", "ISO27001-6.1.2d1", "ISO27001-6.1.2d2", "ISO27001-6.1.2d3",
+                                                         "ISO27005-7.3.2", "ISO27005-7.3.3", "ISO27005-7.3.4", "SP80030-T2-4",
+                                                         "SP80030-T2-5", "SP80030-T2-6", "CSF-ID.RA-04", "CSF-ID.RA-05"],
+     "--risks RSK-ID: likelihood and impact, inherent and residual"),
+    ("Risk evaluation (against criteria, priorities)", ["ISO31000-6.4.4", "ISO27001-6.1.2e1", "ISO27001-6.1.2e2", "ISO27005-7.4.1",
+                                                        "ISO27005-7.4.2"], "within or above appetite; register sorted by residual"),
+    ("Risk treatment (options, controls, plan)", ["ISO31000-6.5.2", "ISO31000-6.5.3", "ISO27001-6.1.3a", "ISO27001-6.1.3b",
+                                                  "ISO27001-6.1.3e", "ISO27005-8.2", "ISO27005-8.4", "ISO27005-8.6.1", "CSF-ID.RA-06"],
+     "--treat: mitigate, transfer, accept, avoid; controls with evidence"),
+    ("Approval and acceptance of residual risk", ["ISO27001-6.1.3f", "ISO27005-8.6.2", "ISO27005-8.6.3"],
+     "owner, reason, review date (at most a year) of an accepted risk"),
+    ("Monitoring and review", ["ISO31000-6.6", "ISO27001-8.2", "ISO27001-9.1", "SP80030-T4-1"],
+     "key risk indicators, control tests and their due dates, risk history"),
+    ("Recording and reporting", ["ISO31000-6.7"], "--risk-report (PDF, sealed), control test records with SHA-256"),
+    ("Business impact analysis (MTPD, RTO, RPO, MBCO)", ["ISO22301-8.2.2", "ISO22300-3", "ISO22317-BIA", "SP80034-3.2", "ISO27001-A.5.30",
+                                                          "CSF-ID.AM-05"], "--bia and --bia-set; Risk centre > Continuity"),
+    ("Gap analysis and Statement of Applicability", ["ISO27001-6.1.3c", "ISO27001-6.1.3d", "ISO27005-8.4", "ISO27005-8.5"],
+     "--gap-analysis CIS|ISO27001|CSF; Risk centre > Gap analysis"),
+    ("Continuity strategies, plans and exercises", ["ISO22301-8.3", "ISO22301-8.4", "ISO22301-8.5", "ISO27001-A.5.29", "CSF-RC.RP-01"],
+     "backups kept offline, restore tests, the incident contacts and the playbooks"),
+)
+
+
+def refs_block(ids, table=None):
+    table = table or load_references()
+    rows = [f"  {ref_label(r, table)} — {table['refs'][r]['title']}" for r in ids if r in table["refs"]]
+    return ("Standards:\n" + "\n".join(rows)) if rows else ""
+
+
+def with_refs(qa):
+    table = load_references()
+    out = []
+    for q, a in qa:
+        block = refs_block(RISK_QUESTION_REFS.get(q, []), table)
+        out.append((q, f"{a}\n{block}" if block else a))
+    return out
+
+
+def risk_standards_text():
+    table = load_references()
+    out = ["STANDARDS AND FRAMEWORKS BEHIND THE RISK CENTRE — each step of the risk process, the clause (and item) of each",
+           "standard that defines it, and where CyberShield does it. Mappings show what each step supports, not compliance.", ""]
+    for step, ids, where in RISK_PROCESS:
+        out.append(step.upper())
+        out += [f"  {ref_label(r, table)} — {table['refs'][r]['title']}" for r in ids if r in table["refs"]]
+        out += [f"  In CyberShield: {where}", ""]
+    docs = sorted({table["refs"][r]["doc"] for _, ids, _ in RISK_PROCESS for r in ids if r in table["refs"]})
+    out.append("SOURCES")
+    out += [f"  {table['docs'][d]['name']} — {table['docs'][d].get('url', '')}" for d in docs]
+    out.append(f"  References verified: {table.get('verified', '?')}")
+    return "\n".join(out)
+
+
 def scenario_qa(sc, r, results, profile, alerts=None, data=None):
     """[(question, answer)] for one scenario, from this computer's data (ISO 31000, ISO/IEC 27005, NIST SP 800-30)."""
     data = data or load_controls()
@@ -6796,12 +6957,17 @@ def scenario_qa(sc, r, results, profile, alerts=None, data=None):
         ("What early warning would I see?", sc["early_warning"]),
         ("What is the physical side of this risk?", sc["physical"]),
     ]
+    bia = [(a, v, st) for a, v, st, _ in bia_rows(data, profile) if sc["id"] in a.get("scenarios", [])]
+    if bia:
+        qa.append(("How long can I live without it?", "\n".join(
+            f"{a['title']}: MTPD {_hours(v['mtpd_h'])}, RTO {_hours(v['rto_h'])}" + (f", RPO {_hours(v['rpo_h'])}" if v["rpo_h"] is not None else "")
+            + f" — {st}. MBCO: {v['mbco']}" for a, v, st in bia) + "\nDetails and gaps: cybershield --bia"))
     if alerts is not None:
         mine = [a for a in alerts if a.get("id") in sc.get("rules", [])]
         qa.append(("Which alerts touched it?", "\n".join(f"{a.get('timestamp')}  {a.get('id')}  {a.get('title', '')[:70]}  "
                                                        f"(cybershield --lesson {a.get('entry_digest', '')[:12]})" for a in mine[-10:])
                    or f"None in the queue. The rules that watch it: {', '.join(sc.get('rules', [])) or 'none'}."))
-    return qa
+    return with_refs(qa)
 
 
 def control_qa(ctl, st, ev, data=None, history=None, now=None):
@@ -6814,7 +6980,7 @@ def control_qa(ctl, st, ev, data=None, history=None, now=None):
     changed = next((f"{p['status']} -> {q['status']} on {q['tested'][:10]}" for p, q in zip(recs[::-1][1:], recs[::-1])
                     if p["status"] != q["status"]), "")
     others = {sc["id"]: [c["id"] for c in sc["controls"] if c["id"] != ctl["id"]] for sc, _ in uses}
-    return [
+    qa = [
         ("What risk does this control reduce, and how?",
          "\n".join(f"{sc['id']} {sc['title']}: lowers {c['on']} by {c['by']:g} when it passes (half when partial)" for sc, c in uses)
          or "No scenario uses it yet: it counts in the posture only."),
@@ -6829,6 +6995,7 @@ def control_qa(ctl, st, ev, data=None, history=None, now=None):
         ("Which frameworks ask for it?", ", ".join(ref_label(x) for x in ctl.get("refs", [])) or "-"),
         ("Would an insurer ask about it?", f"Yes: {ctl['insurer']}." if ctl.get("insurer") else "Not usually on its own."),
     ]
+    return with_refs(qa)
 
 
 def qa_text(qa):
@@ -6989,6 +7156,31 @@ def risk_report_pdf(cfg, results, rows, profile, path=None, now=None):
                        f"{str(ev)[:150]} [sha256 {hashlib.sha256(str(ev).encode()).hexdigest()[:12]}]"])
     story.append(table(["Control", "Type", "Status", "Tested / next", "Evidence"], rows_c,
                        [W * 0.25, W * 0.1, W * 0.12, W * 0.15, W * 0.38]))
+    story.append(Paragraph("Business impact analysis (ISO 22301:2019 8.2.2)", st_h2))
+    story.append(table(["Asset", "MTPD", "RTO / achieved", "RPO / achieved", "MBCO", "Status"],
+                       [[f"{a['id']} {a['title']}", _hours(v["mtpd_h"]), f"{_hours(v['rto_h'])} / {_hours(v['achieved_rto_h'])}",
+                         f"{_hours(v['rpo_h'])} / {_hours(v['achieved_rpo_h'])}", v["mbco"], st_]
+                        for a, v, st_, _ in bia_rows(profile=profile)],
+                       [W * 0.2, W * 0.08, W * 0.14, W * 0.14, W * 0.32, W * 0.12]))
+    story.append(Paragraph(esc("MTPD: longest tolerable disruption. RTO: when it must be back (inside the MTPD). RPO: how much data "
+                               "can be lost. MBCO: what must work first (ISO 22300:2021). 'Achieved' is what you measured."), st_s))
+    story.append(Paragraph("Gap analysis (ISO/IEC 27001:2022 6.1.3 c))", st_h2))
+    grows = []
+    for fw in GAP_FRAMEWORKS:
+        g = gap_analysis(results, fw)
+        assessed = [x for x in g if x[3] != "not assessed"]
+        pct = round(100 * sum(1 if x[3] == "met" else 0.5 if x[3] == "partly" else 0 for x in assessed) / len(assessed)) if assessed else None
+        gaps = [load_references()["refs"][x[0]]["provision"] for x in g if x[3] in ("gap", "partly")]
+        grows.append([GAP_FRAMEWORKS[fw][1], f"{len(g)} mapped, {len(assessed)} assessed", f"{pct if pct is not None else '-'}%",
+                      ", ".join(gaps[:8]) + (" ..." if len(gaps) > 8 else "") or "none"])
+    story.append(table(["Framework", "Items", "Met", "Gaps (partly or not met)"], grows, [W * 0.24, W * 0.18, W * 0.08, W * 0.5]))
+    story.append(Paragraph("Covers the items CyberShield's controls map to, not every item of each framework; not a statement of "
+                           "compliance.", st_s))
+    story.append(Paragraph("Standards applied (clause and item)", st_h2))
+    rt = load_references()
+    story.append(table(["Step of the risk process", "Clauses", "In CyberShield"],
+                       [[step, "; ".join(ref_label(r, rt) for r in ids if r in rt["refs"]), where] for step, ids, where in RISK_PROCESS],
+                       [W * 0.25, W * 0.47, W * 0.28]))
     story += [Paragraph("Method and limits", st_h2),
               Paragraph("Method: ISO 31000:2018 and ISO/IEC 27005:2022 (risk as likelihood and consequence), NIST SP 800-30 Rev. 1 "
                         "for the scenario structure. Likelihood starts from CyberShield's estimate for a home computer and rises with "
@@ -7026,6 +7218,169 @@ def export_risk_report(cfg, path=None, results=None, rows=None):
     else:
         msg += f"\n     Seal it in the audit vault: sudo cybershield --seal-report '{out}'"
     return True, msg
+
+
+# --------------------------------------------------------------------------- business impact analysis and gap analysis (v5.2)
+# BIA (ISO 22301:2019 8.2.2; terms in ISO 22300:2021; method in ISO/TS 22317:2021 and NIST SP 800-34 Rev. 1, 3.2): for each
+# thing you depend on, how long you can be without it (MTPD), when it must be back (RTO, inside the MTPD), how much data
+# you can afford to lose (RPO), and the minimum that must work first (MBCO). What you can achieve today is compared with
+# those targets: the difference is a continuity gap. The gap analysis compares the controls in place with what each
+# framework item asks (ISO/IEC 27001:2022 6.1.3 c) and d), ISO/IEC 27005:2022 8.4 and 8.5).
+
+BIA_FIELDS = ("rto_h", "rpo_h", "mtpd_h", "achieved_rto_h", "achieved_rpo_h")
+GAP_FRAMEWORKS = {"CIS": ("CIS-", "CIS Controls v8.1 Safeguards"), "ISO27001": ("ISO27001-A.", "ISO/IEC 27001:2022 Annex A controls"),
+                  "CSF": ("CSF-", "NIST CSF 2.0 subcategories")}
+
+
+def _hours(v):
+    if v is None:
+        return "-"
+    v = float(v)
+    return f"{v / 24:g} d" if v >= 48 and v % 24 == 0 else f"{v:g} h"
+
+
+def bia_rows(data=None, profile=None):
+    """[(asset, values, status, notes)]: targets (yours or the suggested ones), what you can achieve, and the gaps."""
+    data, profile = data or load_controls(), profile if profile is not None else load_risk_profile()
+    mine = profile.get("bia") or {}
+    out = []
+    for a in data.get("assets", []):
+        v = {"rto_h": a["rto_h"], "rpo_h": a.get("rpo_h") if a.get("has_rpo") else None, "mtpd_h": a["mtpd_h"], "mbco": a["mbco"],
+             "achieved_rto_h": None, "achieved_rpo_h": None, "own": False}
+        for k, val in (mine.get(a["id"]) or {}).items():
+            if k in BIA_FIELDS + ("mbco",) and val is not None:
+                v[k], v["own"] = val, True
+        if not a.get("has_rpo"):
+            v["rpo_h"] = v["achieved_rpo_h"] = None
+        notes, status = [], "OK"
+        if v["rto_h"] > v["mtpd_h"]:
+            status = "INCONSISTENT"
+            notes.append(f"the RTO ({_hours(v['rto_h'])}) is longer than the MTPD ({_hours(v['mtpd_h'])}): recovery would come too late")
+        for k, name, fix in (("rto_h", "RTO", a.get("measure_rto") or "test a restore or a rebuild and time it (CTL-RESTORE); write the steps down"),
+                             ("rpo_h", "RPO", a.get("measure_rpo") or "back up more often, automatically, with one copy offline (CTL-BACKUP, CTL-OFFLINE)")):
+            target, got = v[k], v["achieved_" + k]
+            if target is None:
+                continue
+            if got is None:
+                status = "NOT MEASURED" if status == "OK" else status
+                notes.append(f"{name} achieved not measured yet: {fix}")
+            elif float(got) > float(target):
+                status = "GAP" if status in ("OK", "NOT MEASURED") else status
+                notes.append(f"{name} gap: {_hours(got)} achievable against a target of {_hours(target)} ({_hours(float(got) - float(target))} "
+                             f"short): {fix}")
+        out.append((a, v, status, notes))
+    return out
+
+
+def set_bia(aid, values, path=None, data=None, now=None):
+    """Records your own BIA values for an asset (hours, and the MBCO text). Returns (ok, message)."""
+    data = data or load_controls()
+    assets = {a["id"]: a for a in data.get("assets", [])}
+    aid = str(aid or "").upper()
+    if aid not in assets:
+        return False, f"No asset {aid!r}: {', '.join(assets)}"
+    clean = {}
+    for k, val in values.items():
+        if val is None or val == "":
+            continue
+        if k == "mbco":
+            clean[k] = sanitize_field(val, 300)
+            continue
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            return False, f"{k} must be a number of hours."
+        if num < 0 or num > 24 * 366:
+            return False, f"{k} must be between 0 and 8784 hours."
+        if k in ("rpo_h", "achieved_rpo_h") and not assets[aid].get("has_rpo"):
+            return False, f"{aid} holds no data of its own: it has no RPO."
+        clean[k] = num
+    profile = load_risk_profile(path)
+    bia = dict(profile.get("bia") or {})
+    rec = dict(bia.get(aid) or {})
+    rec.update(clean)
+    rec["updated"] = datetime.fromtimestamp(now or time.time(), timezone.utc).strftime("%Y-%m-%d")
+    rto, mtpd = rec.get("rto_h", assets[aid]["rto_h"]), rec.get("mtpd_h", assets[aid]["mtpd_h"])
+    if rto > mtpd:
+        return False, f"The RTO ({_hours(rto)}) cannot be longer than the MTPD ({_hours(mtpd)}): it must come back before the damage is unacceptable."
+    bia[aid] = rec
+    save_risk_profile(None, path, extra={"bia": bia})
+    return True, f"[OK] {aid} {assets[aid]['title']}: " + ", ".join(f"{k}={v}" for k, v in clean.items())
+
+
+def bia_text(rows):
+    out = ["BUSINESS IMPACT ANALYSIS — what you depend on, how long you can be without it, and what you can achieve today",
+           "MTPD maximum tolerable period of disruption · RTO recovery time objective (inside the MTPD) · RPO recovery point",
+           "objective (how much data you can lose) · MBCO minimum business continuity objective (what must work first)", "",
+           f"{'Asset':<40} {'MTPD':>7} {'RTO':>7} {'got':>7} {'RPO':>7} {'got':>7}  Status"]
+    for a, v, st, _ in rows:
+        out.append(f"{a['id'] + ' ' + a['title']:<40.40} {_hours(v['mtpd_h']):>7} {_hours(v['rto_h']):>7} {_hours(v['achieved_rto_h']):>7} "
+                   f"{_hours(v['rpo_h']):>7} {_hours(v['achieved_rpo_h']):>7}  {st}")
+    out.append("")
+    for a, v, st, notes in rows:
+        out += [f"{a['id']}  {a['title']} ({'your values' if v['own'] else 'suggested values: change them with --bia-set'})",
+                f"  What: {a['what']}", f"  MBCO: {v['mbco']}",
+                f"  Threatened by: {', '.join(a['scenarios'])}; recovered by: {', '.join(a['controls'])}"]
+        out += [f"  - {n}" for n in notes] or ["  - targets met by what you can achieve today"]
+        out.append("")
+    out += ["Set yours: cybershield --bia-set AST-FILES --rto 48 --rpo 24 --mtpd 168 --achieved-rto 6 --achieved-rpo 168",
+            "  (hours; 'achieved' = what you measured: the age of your last backup copy, the time a restore test took)",
+            refs_block(["ISO22301-8.2.2", "ISO22300-3", "ISO22317-BIA", "SP80034-3.2", "ISO27001-A.5.30", "CSF-ID.AM-05"]),
+            "Educational self-assessment: not an audit, insurance or certification opinion."]
+    return "\n".join(out)
+
+
+def gap_analysis(results, framework="CIS", data=None):
+    """[(reference id, label, title, status, controls)] for every item of the framework the controls map to; status
+    met / partly / gap / not assessed. Covers the items these controls map to, not the whole framework."""
+    prefix = GAP_FRAMEWORKS[framework][0]
+    table = load_references()
+    by_ref = {}
+    for c, st, _ in results:
+        for r in c.get("refs", []):
+            if r.startswith(prefix) and r in table["refs"]:
+                by_ref.setdefault(r, []).append((c["id"], st))
+    out = []
+    natural = lambda lbl: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", lbl)]   # noqa: E731 (11.2 after 2.2)
+    for r, ctls in sorted(by_ref.items(), key=lambda x: natural(ref_label(x[0], table))):
+        sts = {st for _, st in ctls}
+        status = ("not assessed" if sts <= {"UNKNOWN"} else "met" if sts - {"UNKNOWN"} == {"PASS"} else
+                  "gap" if sts - {"UNKNOWN"} == {"FAIL"} else "partly")
+        out.append((r, ref_label(r, table), table["refs"][r]["title"], status, ctls))
+    return out
+
+
+def gap_text(results, framework="ALL", rows=None, profile=None, cfg=None):
+    fws = list(GAP_FRAMEWORKS) if framework == "ALL" else [framework]
+    out = ["GAP ANALYSIS — the controls in place against what each framework item asks (ISO/IEC 27001:2022 6.1.3 c) and d),",
+           "ISO/IEC 27005:2022 8.4 and 8.5). It covers the items CyberShield's controls map to, not every item of each framework.", ""]
+    for fw in fws:
+        g = gap_analysis(results, fw)
+        assessed = [x for x in g if x[3] != "not assessed"]
+        score = round(100 * sum(1 if x[3] == "met" else 0.5 if x[3] == "partly" else 0 for x in assessed) / len(assessed)) if assessed else None
+        out.append(f"{GAP_FRAMEWORKS[fw][1].upper()}: {len(g)} items mapped, {len(assessed)} assessed, "
+                   f"{score if score is not None else '-'}% met (partly counts half)")
+        for rid, label, title, st, ctls in g:
+            out.append(f"  [{st:<12}] {label} — {title}")
+            out.append("                 controls: " + ", ".join(f"{c} {s}" for c, s in ctls))
+        out.append("")
+    if rows is not None:
+        b = [x for x in bia_rows(profile=profile) if x[2] != "OK"]
+        out.append("CONTINUITY GAPS (business impact analysis, ISO 22301:2019 8.2.2)")
+        out += [f"  {a['id']} {a['title']}: {st}; " + "; ".join(n) for a, _, st, n in b] or ["  none: every target is met"]
+        out.append("")
+        prof = profile if profile is not None else load_risk_profile()
+        tre = prof.get("treatments") or {}
+        missing = [sc["id"] for sc, r in rows if sc["id"] not in tre and not within_appetite(r["residual"], appetite(prof))]
+        out.append("PROCESS GAPS")
+        out.append("  Risks above appetite without an owner's decision (ISO/IEC 27001:2022 6.1.3 f)): " + (", ".join(missing) or "none"))
+        hist = control_history()[0]
+        due = [c["id"] for c, _, _ in results if control_next_test(c, hist)[2]]
+        out.append("  Control tests overdue (ISO/IEC 27001:2022 9.1): " + (", ".join(due) or "none"))
+        out.append("")
+    out.append("Mappings show what each control supports; they are not a statement of compliance. Statement of Applicability: "
+               "for each item, whether it applies and why; this list is where you start it.")
+    return "\n".join(out)
 
 
 def alert_risks(rule_id, data=None):
@@ -8262,6 +8617,43 @@ def logrotate_check(path=LOGROTATE_CONF):
             if ok else f"{path} missing or not covering {LOG_DIR}: CyberShield's own logs would grow without limit (reinstall)")
 
 
+SECURITY_LAYERS = (   # (unit, what it does): checked only when the unit is installed
+    ("suricata.service", "network intrusion detection (Suricata)"),
+    ("opensnitch.service", "outbound application firewall (OpenSnitch)"),
+    ("apparmor.service", "application confinement (AppArmor)"),
+    ("ufw.service", "inbound firewall (UFW)"),
+    ("wazuh-agent.service", "Wazuh agent (central logs)"),
+    ("dailyaidecheck.timer", "daily file integrity check (AIDE)"),
+    ("auditd.service", "kernel audit (auditd)"),
+)
+
+
+def security_layer_checks(runner=command_output):
+    """[(status, check, detail)] for the other security layers on this computer: installed units that are not running
+    are the silent failures that follow an update."""
+    listed = runner(["systemctl", "list-unit-files", "--no-legend", "--no-pager"])
+    out = []
+    for unit, what in SECURITY_LAYERS:
+        if not re.search(rf"^{re.escape(unit)}\s", listed, re.M):
+            continue
+        state = runner(["systemctl", "is-active", unit]).strip() or "unknown"
+        enabled = runner(["systemctl", "is-enabled", unit]).strip() or "unknown"
+        if state == "active":
+            out.append(("OK", f"Layer {what}", f"{unit} active"))
+        elif enabled in ("disabled", "masked"):
+            out.append(("WARN", f"Layer {what}", f"{unit} is {enabled}: off on purpose? (sudo systemctl enable --now {unit})"))
+        else:
+            out.append(("FAIL", f"Layer {what}", f"{unit} is {state} although enabled: sudo systemctl status {unit} to see why"))
+    return out
+
+
+def doctor_health_lines(results, host=None):
+    """Health-log lines (rule cs-lin-040) for the daily check: one per check that FAILED (warnings stay in --doctor)."""
+    host = host or sanitize_field(os.uname().nodename, 64)
+    return [f"{iso_utc()} {host} cybershield-health: LAYER_FAIL check=\"{sanitize_field(name, 80)}\" "
+            f"detail=\"{sanitize_field(detail, 200)}\"" for st, name, detail in results if st == "FAIL"]
+
+
 def doctor(cfg, runner=command_output, now=None):
     """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
     now = now or time.time()
@@ -8271,6 +8663,7 @@ def doctor(cfg, runner=command_output, now=None):
 
     state = runner(["systemctl", "is-active", "cybershield-dfir.service"]).strip()
     add("OK" if state == "active" else "FAIL", "Detection service", f"cybershield-dfir.service is {state or 'unknown'}")
+    res.extend(security_layer_checks(runner))
 
     rules = load_sigma_rules("linux")
     add("OK" if rules else "FAIL", "Rules", f"{len(rules)} Linux rules loaded, SHA-256 {rules_digest()[:16] or '?'}…")
@@ -8451,24 +8844,57 @@ def honeytoken_entries(path=None):
         return []
 
 
-def decoys_status(cfg, list_path=None, runner=None):
+def decoys_status(cfg, list_path=None, runner=None, deep=False, selfcheck_path=None):
     """[{path, kind, state, watched, reads, last}] for every decoy: is it still the file we planted, is auditd
-    watching it, and how many times something read it (alerts cs-lin-024 that name it)."""
+    watching it, and how many alerts name it. Without deep, nothing is opened (opening a decoy is what raises the
+    alert): unchanged = same size and not modified since it was planted. With deep, the content is hashed, inside a
+    short self-check window so those reads are recorded as explained (EXP-DECOY-SELF), not queued."""
+    list_path = list_path or HONEYTOKEN_LIST
     rules = (runner or command_output)(["auditctl", "-l"])
     alerts = [a for a in all_alerts(cfg) if a.get("id") == "cs-lin-024"]
-    out = []
-    for digest, path in honeytoken_entries(list_path):
+    try:
+        planted = os.stat(list_path).st_mtime
+    except OSError:
+        planted = time.time()
+    chk = selfcheck_path or SELFCHECK_FILE
+    if deep:
         try:
-            state = "intact" if sha256_file(path) == digest else "changed"
-        except FileNotFoundError:
-            state = "missing"
+            os.makedirs(os.path.dirname(chk), exist_ok=True)
+            _write_private(chk, json.dumps({"pid": os.getpid(), "until": time.time() + 120, "by": _acting_user()}))
         except OSError:
-            state = "unreadable"
-        hits = [a for a in alerts if path in json.dumps(a)]
-        out.append({"path": path, "kind": "SSH private key" if "/.ssh/" in path else "cloud credentials",
-                    "state": state, "watched": f"-w {path} " in rules or f"path={path} " in rules,
-                    "reads": len(hits), "last": hits[-1].get("timestamp") if hits else None})
+            pass
+    out = []
+    try:
+        for digest, path in honeytoken_entries(list_path):
+            try:
+                st = os.stat(path)
+                if deep:
+                    state = "intact" if sha256_file(path) == digest else "changed"
+                else:
+                    state = "unchanged since planted (not opened)" if st.st_size > 0 and st.st_mtime <= planted + 60 else "changed"
+            except FileNotFoundError:
+                state = "missing"
+            except OSError:
+                state = "unreadable"
+            hits = [a for a in alerts if path in json.dumps(a)]
+            out.append({"path": path, "kind": "SSH private key" if "/.ssh/" in path else "cloud credentials",
+                        "state": state, "watched": f"-w {path} " in rules or f"path={path} " in rules,
+                        "reads": len(hits), "last": hits[-1].get("timestamp") if hits else None})
+    finally:
+        if deep:
+            try:
+                os.remove(chk)
+            except OSError:
+                pass
     return out
+
+
+def decoy_scanner_config(paths):
+    """Lines that keep AIDE and the Wazuh agent from reading the decoys (their reads are explained, but a scanner has no
+    reason to open a decoy at all)."""
+    aide = "\n".join("!" + re.escape(p) + "$" for p in paths)
+    wazuh = "\n".join(f"  <ignore>{p}</ignore>" for p in paths)
+    return aide, wazuh
 
 
 def decoys_text(rows):
@@ -8485,8 +8911,17 @@ def decoys_text(rows):
             "hardest problem of a SOC (noise) around: one decoy alert is worth more than a hundred ordinary ones. Infostealers",
             "and intruders look for exactly these files (ATT&CK T1552.001 credentials in files, T1552.004 private keys).",
             "Professional deception (honeytokens, canary files, fake accounts) works the same way at company scale.",
-            "Keep them believable: do not open them yourself, and tell your backup tool to skip them or add it to the rule's filter.",
+            "Keep them believable: do not open them yourself.",
+            "Reads by AIDE, the Wazuh agent, backup tools (EXP-DECOY-SCANNER) and CyberShield's own --deep check (EXP-DECOY-SELF)",
+            "are still recorded and sealed, but marked as explained and kept out of the queue: cybershield --explained shows them.",
             "A changed decoy is no longer treated as one: the installer leaves it alone and stops watching it."]
+    paths = [r["path"] for r in rows]
+    if paths:
+        aide, wazuh = decoy_scanner_config(paths)
+        out += ["", "Better still, keep scanners away from the decoys (they have no reason to open them):",
+                "  AIDE:  sudo tee /etc/aide/aide.conf.d/99_cybershield_decoys <<'EOF'", *[f"  {l}" for l in aide.splitlines()], "  EOF",
+                "  Wazuh agent: inside <syscheck> in /var/ossec/etc/ossec.conf, then sudo systemctl restart wazuh-agent:",
+                *[f"  {l}" for l in wazuh.splitlines()]]
     return "\n".join(out)
 
 
@@ -8635,7 +9070,7 @@ DASH_TEXT = {
            "labs": "Lab exercises", "controls": "Control self-assessment", "profile": "Questions only you can answer…",
            "assessing": "Assessing the controls on this computer (a few seconds)…", "save": "Save and assess",
            "privacy": "Privacy scan", "scanning": "Scanning your home folder (read-only)…",
-           "risks": "Risk register (text)", "centre": "Risk centre…"},
+           "risks": "Risk register (text)", "centre": "Risk centre…", "standards": "Standards and frameworks"},
 }
 DASH_STATUS_COLOURS = {"OK": "#2ea043", "WARN": "#d29922", "FAIL": "#f85149"}
 
@@ -8890,6 +9325,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             win.text_box.delete("1.0", "end")
             win.text_box.insert("1.0", done[0], "hang")
             win.text_box.configure(state="disabled")
+        gc.collect()
         threading.Thread(target=work, daemon=True).start()
         win.after(150, poll)
         return win
@@ -8911,6 +9347,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             win.text_box.delete("1.0", "end")
             win.text_box.insert("1.0", done[0], "hang")
             win.text_box.configure(state="disabled")
+        gc.collect()
         threading.Thread(target=work, daemon=True).start()
         win.after(150, poll)
         return win
@@ -8931,6 +9368,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             win.text_box.delete("1.0", "end")
             win.text_box.insert("1.0", done[0], "hang")
             win.text_box.configure(state="disabled")
+        gc.collect()
         threading.Thread(target=work, daemon=True).start()
         win.after(150, poll)
         return win
@@ -8977,7 +9415,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         nb = ttk.Notebook(win)
         nb.pack(fill="both", expand=True, padx=12, pady=(0, 6))
         tabs = {}
-        for key, name in (("over", "Overview"), ("reg", "Register"), ("treat", "Treatment"), ("ctl", "Controls")):
+        for key, name in (("over", "Overview"), ("reg", "Register"), ("treat", "Treatment"), ("ctl", "Controls"),
+                          ("bia", "Continuity (BIA)"), ("gap", "Gap analysis"), ("std", "Standards")):
             tabs[key] = tk.Frame(nb, bg=BG)
             nb.add(tabs[key], text=name)
         bottom = tk.Frame(win, bg=BG)
@@ -9038,6 +9477,85 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         ctl.pack(fill="x", padx=4, pady=(6, 4))
         ctl_box = text_box(tk.Frame(tabs["ctl"], bg=BG))
         ctl_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        # Continuity (BIA): the assets, their targets and what is achieved, with a form to record your own values
+        bia_tv = ttk.Treeview(tabs["bia"], columns=("id", "ti", "mtpd", "rto", "arto", "rpo", "arpo", "st"), show="headings", height=5)
+        for cid, name, w in zip(("id", "ti", "mtpd", "rto", "arto", "rpo", "arpo", "st"),
+                                ("Asset", "Title", "MTPD", "RTO", "RTO achieved", "RPO", "RPO achieved", "Status"),
+                                (110, 230, 60, 60, 95, 60, 95, 110)):
+            bia_tv.heading(cid, text=name)
+            bia_tv.column(cid, width=w, anchor="w", stretch=cid == "ti")
+        for tag, colour in (("OK", "#3fb950"), ("GAP", "#f85149"), ("NOT MEASURED", MUTED), ("INCONSISTENT", "#d29922")):
+            bia_tv.tag_configure(tag, foreground=colour)
+        bia_tv.pack(fill="x", padx=4, pady=(6, 4))
+        bia_form = tk.Frame(tabs["bia"], bg=CARD, padx=10, pady=8)
+        bia_form.pack(fill="x", padx=4)
+        bv = {k: tk.StringVar() for k in ("rto_h", "rpo_h", "mtpd_h", "achieved_rto_h", "achieved_rpo_h", "mbco")}
+        brow = tk.Frame(bia_form, bg=CARD)
+        brow.pack(fill="x")
+        for k, name, w in (("mtpd_h", "MTPD h", 6), ("rto_h", "RTO h", 6), ("achieved_rto_h", "achieved", 6), ("rpo_h", "RPO h", 6),
+                           ("achieved_rpo_h", "achieved", 6)):
+            label(brow, name, bg=CARD).pack(side="left")
+            tk.Entry(brow, textvariable=bv[k], width=w, bg=CODE, fg=FG, insertbackground=FG, relief="flat").pack(side="left", padx=(4, 12))
+        brow2 = tk.Frame(bia_form, bg=CARD)
+        brow2.pack(fill="x", pady=(6, 0))
+        label(brow2, "MBCO", bg=CARD).pack(side="left")
+        tk.Entry(brow2, textvariable=bv["mbco"], width=80, bg=CODE, fg=FG, insertbackground=FG, relief="flat").pack(side="left", padx=4)
+        bia_box = text_box(tk.Frame(tabs["bia"], bg=BG), 8)
+        bia_box.master.pack(fill="both", expand=True, padx=4, pady=(4, 4))
+
+        def bia_fill():
+            bia_tv.delete(*bia_tv.get_children())
+            for a, v, st_, _ in bia_rows(profile=st["profile"]):
+                bia_tv.insert("", "end", iid=a["id"], tags=(st_,), values=(a["id"], a["title"], _hours(v["mtpd_h"]), _hours(v["rto_h"]),
+                                                                           _hours(v["achieved_rto_h"]), _hours(v["rpo_h"]),
+                                                                           _hours(v["achieved_rpo_h"]), st_))
+            fill(bia_box, "Business impact analysis", [(f"{a['id']} {a['title']} — {st_}", f"MBCO: {v['mbco']}\n"
+                                                         + ("\n".join(f"- {n}" for n in notes) or "Targets met.")) for a, v, st_, notes in bia_rows(profile=st["profile"])]
+                 + [("Standards", refs_block(["ISO22301-8.2.2", "ISO22300-3", "ISO22317-BIA", "SP80034-3.2", "ISO27001-A.5.30"]))])
+
+        def on_bia(_e=None):
+            sel = bia_tv.selection()
+            hit = [x for x in bia_rows(profile=st["profile"]) if sel and x[0]["id"] == sel[0]]
+            if hit:
+                a, v, _, _ = hit[0]
+                for k in bv:
+                    bv[k].set("" if v.get(k) is None else (f"{float(v[k]):g}" if k != "mbco" else v[k]))
+
+        def bia_save():
+            sel = bia_tv.selection()
+            if not sel:
+                return
+            ok, msg = set_bia(sel[0], {k: bv[k].get().strip() for k in bv})
+            (messagebox.showinfo if ok else messagebox.showwarning)("Continuity", msg, parent=win)
+            if ok:
+                st["profile"] = load_risk_profile()
+                bia_fill()
+                bia_tv.selection_set(sel[0])
+        bia_tv.bind("<<TreeviewSelect>>", on_bia)
+        button(bia_form, "Save values", bia_save, True).pack(anchor="e", pady=(6, 0))
+        # Gap analysis: one framework at a time
+        gbar = tk.Frame(tabs["gap"], bg=BG)
+        gbar.pack(fill="x", padx=4, pady=(6, 2))
+        gv = tk.StringVar(value="CIS")
+        label(gbar, "Framework").pack(side="left")
+        gcombo = ttk.Combobox(gbar, textvariable=gv, values=list(GAP_FRAMEWORKS) + ["ALL"], width=10, state="readonly")
+        gcombo.pack(side="left", padx=6)
+        gap_box = text_box(tk.Frame(tabs["gap"], bg=BG))
+        gap_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+
+        def gap_fill(_e=None):
+            if not st["rows"]:
+                return
+            gap_box.configure(state="normal")
+            gap_box.delete("1.0", "end")
+            gap_box.insert("1.0", gap_text(st["results"], gv.get(), st["rows"], st["profile"], cfg))
+            gap_box.configure(state="disabled")
+        gcombo.bind("<<ComboboxSelected>>", gap_fill)
+        std_box = text_box(tk.Frame(tabs["std"], bg=BG))
+        std_box.master.pack(fill="both", expand=True, padx=4, pady=6)
+        fill(std_box, "Standards and frameworks", [(step, "\n".join(f"{ref_label(r)} — {load_references()['refs'][r]['title']}"
+                                                                     for r in ids if r in load_references()['refs'])
+                                                     + f"\nIn CyberShield: {where}") for step, ids, where in RISK_PROCESS])
         # Treatment: a form and the plan
         form = tk.Frame(tabs["treat"], bg=CARD, padx=12, pady=10)
         form.pack(fill="x", padx=4, pady=6)
@@ -9191,6 +9709,9 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
                 return
             st["results"], st["rows"], st["profile"], st["alerts"] = done[0]
             draw()
+            bia_fill()
+            gap_fill()
+        gc.collect()
         threading.Thread(target=work, daemon=True).start()
         win.after(150, poll)
         win.risk_state = st
@@ -9209,6 +9730,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         menu.add_command(label=t["profile"], command=profile_window)
         menu.add_command(label=t["privacy"], command=privacy_window)
         menu.add_command(label=t["risks"], command=risks_window)
+        menu.add_command(label=t["standards"], command=lambda: result_window(t["standards"], risk_standards_text(), wrap="word"))
         mb.configure(menu=menu)
         return mb
 
@@ -9237,6 +9759,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             result_window(t["result"], text)
             draw_lights()
             refresh()
+        gc.collect()
         threading.Thread(target=work, daemon=True).start()
 
     def content_window():
@@ -9245,6 +9768,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
 
         def work():
             update_content(cfg, None, apply=False, out=lines.append)
+        gc.collect()
         th = threading.Thread(target=work, daemon=True)
         th.start()
 
@@ -9600,7 +10124,7 @@ def launch_triage_gui(alert_data, cfg=None):
         if not rk_box.winfo_exists():
             return
         if not rk_done:
-            rk_box.after(150, rk_poll)
+            rk_after[:] = [rk_box.after(150, rk_poll)]
             return
         res, rows, prof = rk_done[0]
         rk_box.configure(state="normal")
@@ -9628,8 +10152,18 @@ def launch_triage_gui(alert_data, cfg=None):
                 rk_box.insert("end", "\n")
             rk_box.insert("end", "Educational self-assessment: not an audit, insurance or certification opinion.")
         rk_box.configure(state="disabled")
+    rk_after = []
+    gc.collect()                                            # free old Tk objects here, never in the worker
     threading.Thread(target=rk_work, daemon=True).start()
-    rk_box.after(150, rk_poll)
+    rk_after.append(rk_box.after(150, rk_poll))
+
+    def rk_cancel(_e=None):
+        for i in rk_after:
+            try:
+                rk_box.after_cancel(i)
+            except tk.TclError:
+                pass
+    rk_box.bind("<Destroy>", rk_cancel)
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
@@ -9793,6 +10327,8 @@ def main(argv=None):
     g.add_argument("--list", nargs="?", const=10, type=int, metavar="N", help="list the N most recent alerts (with --all: every detection)")
     g.add_argument("--ack", metavar="REF", help="acknowledge an alert (number from --list or digest prefix; root)")
     g.add_argument("--close", metavar="REF", help="close an alert with --verdict tp|fp|benign (root)")
+    g.add_argument("--close-rule", metavar="RULE", help="close every open alert of one rule with --verdict and --note (root; "
+                   "--before TIME limits it to alerts up to then); each is recorded in the vault")
     g.add_argument("--reopen", metavar="REF", help="reopen a closed alert (root)")
     g.add_argument("--cases", action="store_true", help="alerts grouped into incidents, with their state")
     g.add_argument("--quarantine", metavar="PATH", help="move a suspicious file into the quarantine (root), with --reason")
@@ -9855,6 +10391,15 @@ def main(argv=None):
                    "treatment plan (text; the dashboard shows it as tabs)")
     g.add_argument("--risk-centre-gui", nargs="?", const="", metavar="RSK-ID", help="open the dashboard with the risk centre "
                    "(at that scenario)")
+    g.add_argument("--doctor-daily", action="store_true", help=argparse.SUPPRESS)
+    g.add_argument("--bia", action="store_true", help="business impact analysis: MTPD, RTO, RPO and MBCO of what you depend on, "
+                   "what you can achieve today and the continuity gaps (ISO 22301:2019 8.2.2)")
+    g.add_argument("--bia-set", metavar="AST-ID", help="record your BIA values for an asset: --rto --rpo --mtpd --achieved-rto "
+                   "--achieved-rpo (hours) --mbco TEXT")
+    g.add_argument("--gap-analysis", nargs="?", const="ALL", choices=("ALL",) + tuple(GAP_FRAMEWORKS), help="the controls in place "
+                   "against CIS Controls, ISO/IEC 27001 Annex A and NIST CSF 2.0 items, plus continuity and process gaps")
+    g.add_argument("--risk-standards", action="store_true", help="each step of the risk process with the clause and item of "
+                   "ISO 31000, ISO/IEC 27001, ISO/IEC 27005, NIST SP 800-30 and NIST CSF 2.0 behind it, and where CyberShield does it")
     g.add_argument("--risk-report", nargs="?", const="", metavar="FILE", help="risk report in PDF for whoever decides: summary, "
                    "heat map, register, treatment plan, indicators, controls with evidence (default: the evidence folder)")
     g.add_argument("--treat", metavar="RSK-ID", help="record a treatment decision: --option mitigate|transfer|accept|avoid "
@@ -9896,6 +10441,12 @@ def main(argv=None):
                     f"{EXCEPTION_DEFAULT_DAYS}); with --treat --option accept: days until the acceptance is reviewed (default 180)")
     ap.add_argument("--reason", default="", help="why: with --supplement, --except, --unexcept or --maintenance")
     ap.add_argument("--level", choices=LEARN_LEVELS, help="with --lesson: show the questions and steps of this level")
+    for flag in ("rto", "rpo", "mtpd", "achieved-rto", "achieved-rpo"):
+        ap.add_argument(f"--{flag}", type=float, default=None, help=f"with --bia-set: {flag.replace('-', ' ')} in hours")
+    ap.add_argument("--mbco", default=None, help="with --bia-set: the minimum that must work first")
+    ap.add_argument("--before", default=None, help="with --close-rule: only alerts up to this UTC time (2026-12-10T12:00:00Z)")
+    ap.add_argument("--deep", action="store_true", help="with --decoys: hash the decoys' content (those reads are recorded as "
+                    "explained, EXP-DECOY-SELF)")
     ap.add_argument("--option", choices=TREATMENT_OPTIONS, help="with --treat: the treatment")
     ap.add_argument("--owner", default="", help="with --treat: who owns the risk")
     ap.add_argument("--due", default=None, help="with --treat: date the treatment is due (YYYY-MM-DD)")
@@ -9920,6 +10471,10 @@ def main(argv=None):
             print("Alert not found in the queue.", file=sys.stderr)
             return 1
         return launch_triage_gui(al, cfg)
+    if a.close_rule:
+        ok, msg = close_rule_alerts(cfg, a.close_rule, a.verdict, a.note, a.before)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     for action in TRIAGE_ACTIONS:
         ref = getattr(a, action)
         if ref:
@@ -10058,6 +10613,32 @@ def main(argv=None):
         _keep_tests(results)
         print(controls_text(results, jurisdiction(cfg), a.controls or None))
         return 0
+    if a.doctor_daily:                                # the daily timer: every layer not OK becomes an alert (cs-lin-040)
+        results = doctor(cfg)
+        lines = doctor_health_lines(results)
+        if lines:
+            try:
+                os.makedirs(os.path.dirname(HEALTH_LOG), exist_ok=True)
+                _append_private(HEALTH_LOG, "\n".join(lines) + "\n", 0o640)
+            except OSError as e:
+                warn(f"daily check: {e}")
+        print(doctor_report(results))
+        return 0
+    if a.bia:
+        print(bia_text(bia_rows()))
+        return 0
+    if a.bia_set:
+        ok, msg = set_bia(a.bia_set, {"rto_h": a.rto, "rpo_h": a.rpo, "mtpd_h": a.mtpd, "achieved_rto_h": a.achieved_rto,
+                                      "achieved_rpo_h": a.achieved_rpo, "mbco": a.mbco})
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.gap_analysis:
+        results = assess_controls()
+        print(gap_text(results, a.gap_analysis, risk_register(results, detections_by_rule(cfg)), load_risk_profile(), cfg))
+        return 0
+    if a.risk_standards:
+        print(risk_standards_text())
+        return 0
     if a.risk_report is not None:
         ok, msg = export_risk_report(cfg, os.path.abspath(a.risk_report) if a.risk_report else None)
         print(msg, file=sys.stdout if ok else sys.stderr)
@@ -10100,13 +10681,15 @@ def main(argv=None):
             return 0
         print(f"[OK] Vault sealed: {seal['count']} entries, last of {seal['last_entry_time']}, digest {seal['last_digest'][:16]}..., "
               f"fingerprint {seal['fingerprint']}\nCopies: " + ", ".join(seal_paths(cfg)) +
-              "\nWrite the fingerprint down or send it to yourself: with it, a seal copy that was also changed is caught too.")
+              "\nKeep a copy off this computer: write the fingerprint down or send it to yourself, and/or let the Wazuh agent "
+              "ship the seals to the manager (integrations/wazuh/agent-localfile-linux.xml). Someone with root here can change "
+              "every local copy, never the ones elsewhere.")
         return 0
     if a.decoys:
         if os.geteuid() != 0:
             print("The decoy list is root-only: sudo cybershield --decoys", file=sys.stderr)
             return 1
-        print(decoys_text(decoys_status(cfg)))
+        print(decoys_text(decoys_status(cfg, deep=a.deep)))
         return 0
     if a.changes:
         if os.geteuid() != 0:

@@ -4,6 +4,24 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.2.0] - 2026-12-10 (content 2026.12.10.3)
+Content packs for 5.2 need engine 5.2.0 (new explanation window, assets, a new control check).
+
+### Added
+- **Standards with clause and item behind every risk question** (risk centre, `--risks RSK-ID`, `--controls CTL-ID`, the console's 7. Risk tab and the PDF): ISO 31000:2018 (6.3.4 to 6.7), ISO/IEC 27001:2022 (6.1.2 a) 1) to e) 2), 6.1.3 a) to f), 8.2, 9.1, Annex A), ISO/IEC 27005:2022 (6.4.3.4 to 8.6.3, 10.5.2), NIST SP 800-30 Rev. 1 (Tasks 2-2 to 2-6, 4-1), NIST CSF 2.0 (GV.RM, ID.RA, ID.AM-05, RC.RP-01), ISO 22301:2019 (8.2.2 to 8.5), ISO 22300:2021, ISO/TS 22317:2021 and NIST SP 800-34 Rev. 1 (3.2). `cybershield --risk-standards` and Risk centre > Standards map each step of the risk process to its clauses and to where CyberShield does it; the PDF has the same table. References verified 2026-12-10.
+- **Business impact analysis** (`cybershield --bia`, `--bia-set AST-ID --rto --rpo --mtpd --achieved-rto --achieved-rpo --mbco`, Risk centre > Continuity (BIA)): four assets (personal files, course and work files, e-mail and accounts, this computer) with suggested MTPD, RTO, RPO and MBCO you can change, what you measured, and the continuity gaps (RTO longer than MTPD, achieved worse than target, not measured), each with how to measure or close it. Scenarios answer "How long can I live without it?".
+- **Gap analysis** (`cybershield --gap-analysis [CIS|ISO27001|CSF]`, Risk centre > Gap analysis, PDF): each framework item the controls map to as met, partly, gap or not assessed, with the percentage met, plus continuity gaps (BIA) and process gaps (decisions missing, ISO/IEC 27001 6.1.3 f); tests overdue, 9.1). Not a statement of compliance; the start of a Statement of Applicability.
+- **Daily check of every security layer** (`cybershield-doctor.timer`, daily, also after the computer was off): `--doctor` now checks the units of Suricata, OpenSnitch, AppArmor, UFW, auditd, AIDE's daily check and the Wazuh agent when they are installed; each failure becomes alert **cs-lin-040** "Security Layer Not Working (Daily Check)" (T1685.005 Disable or Modify Tools, lesson in M5, Wazuh 100254). A unit disabled on purpose is a warning, not an alert.
+- **CTL-SUDOMFA**: does sudo ask for a security key (pam_u2f: PASS), a time-based code (PARTIAL) or only the password (FAIL); with the steps to set up a FIDO2 key safely. It lowers the likelihood of malware staying hidden and the impact of an intrusion.
+- **`--close-rule RULE --verdict V --note TEXT [--before TIME]`**: closes every open alert of one rule with the same verdict and note, each recorded in the vault.
+- **Vault seals off this computer**: the Wazuh agent configuration also ships `cybershield-seals.jsonl`; Wazuh rule 100204 keeps each seal on the manager.
+
+### Fixed
+- **The file integrity monitor opened the SSH decoys every minute** (reading a file's attributes opens it), so cs-lin-024 fired continuously from 5.0.0 on. Decoys are now skipped. Close the old ones in one step: `sudo cybershield --close-rule cs-lin-024 --verdict benign --note 'file integrity monitor read the SSH decoy every minute (fixed in 5.2.0)' --before` with the time you installed 5.2.0.
+- `--decoys` no longer opens the decoys (size and date only); `--decoys --deep` hashes them inside a two-minute self-check window tied to its process id, so those reads are explained (EXP-DECOY-SELF).
+- Decoy reads by AIDE, the Wazuh agent and backup tools (exact program path), by auditctl loading the watch, and by the installer's own check are recorded as explained (EXP-DECOY-SCANNER, EXP-DECOY-RULELOAD, EXP-DECOY-INSTALLER) instead of being dropped by the rule's filter or queued; `--decoys` prints the lines that keep AIDE and the Wazuh agent away from the decoys.
+- A file left open by the automatic-updates check.
+
 ## [5.1.1] - 2026-12-10 (content 2026.12.10.2)
 ### Added
 - **Triage console: tab 7. Risk**, next to 6. Response: the risk scenarios the alert feeds, their residual and inherent risk, what the alert does to them until it is closed, why the likelihood is what it is, appetite, owner and decision, the treatment options and the early warnings; buttons to open the scenario in the risk centre and to export the risk report (PDF). Computed in the background, like the risk centre.

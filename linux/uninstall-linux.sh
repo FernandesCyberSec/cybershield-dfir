@@ -17,7 +17,8 @@ read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 [ "${ACK^^}" = "YES" ] || exit 1
 
 systemctl disable --now cybershield-dfir.service 2>/dev/null || true
-rm -f /etc/systemd/system/cybershield-dfir.service
+systemctl disable --now cybershield-doctor.timer 2>/dev/null || true
+rm -f /etc/systemd/system/cybershield-dfir.service /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
 systemctl daemon-reload
 if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we planted, only if still untouched
     while read -r sum path; do

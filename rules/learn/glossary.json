@@ -54,6 +54,15 @@
    "refs": []
   },
   {
+   "term": "Business impact analysis (BIA)",
+   "definition": "The process of analysing the impact over time of a disruption on what you depend on, to set how long each can be unavailable and how fast it must come back (ISO 22301:2019 8.2.2; ISO/TS 22317:2021).",
+   "in_cybershield": "cybershield --bia and --bia-set; Risk centre > Continuity.",
+   "refs": [
+    "ISO22301-8.2.2",
+    "ISO22317-BIA"
+   ]
+  },
+  {
    "term": "CASE/UCO",
    "definition": "Open JSON-LD ontologies to exchange digital-forensic data (exhibits, hashes, actions) between tools.",
    "in_cybershield": "The .case.jsonld next to every report.",
@@ -154,6 +163,15 @@
    ]
   },
   {
+   "term": "Gap analysis",
+   "definition": "Comparing the controls and capabilities in place with what a standard, framework or target requires, item by item, to find what is missing (ISO/IEC 27001:2022 6.1.3 c); ISO/IEC 27005:2022 8.4).",
+   "in_cybershield": "cybershield --gap-analysis CIS|ISO27001|CSF; Risk centre > Gap analysis; continuity gaps from the BIA.",
+   "refs": [
+    "ISO27001-6.1.3c",
+    "ISO27005-8.4"
+   ]
+  },
+  {
    "term": "Hash (SHA-256)",
    "definition": "A fixed-size fingerprint of data; any change to a file changes it. Used to prove that evidence did not change.",
    "in_cybershield": "Every exhibit, report and rule set.",
@@ -245,6 +263,14 @@
    "refs": []
   },
   {
+   "term": "MBCO (minimum business continuity objective)",
+   "definition": "The minimum level of service or product that is acceptable while recovering from a disruption: what must work first (ISO 22300:2021).",
+   "in_cybershield": "the mbco text of each asset in --bia.",
+   "refs": [
+    "ISO22300-3"
+   ]
+  },
+  {
    "term": "MD5 / SHA-1",
    "definition": "Older hash functions, broken for collision resistance. Kept only to compare with tools that still use them; never the reference.",
    "in_cybershield": "--extra-hashes md5,sha1.",
@@ -255,6 +281,14 @@
    "definition": "A public knowledge base of adversary tactics (the goal, e.g. Persistence) and techniques (the how, e.g. T1053 Scheduled Task).",
    "in_cybershield": "Each rule's technique; --actors compares an activity with known groups; matches are hypotheses, not attribution.",
    "refs": []
+  },
+  {
+   "term": "MTPD (maximum tolerable period of disruption)",
+   "definition": "The time after which the impact of not having an activity or asset becomes unacceptable (ISO 22300:2021). The RTO must be shorter.",
+   "in_cybershield": "mtpd_h of each asset in --bia.",
+   "refs": [
+    "ISO22300-3"
+   ]
   },
   {
    "term": "NTP",
@@ -390,10 +424,28 @@
    ]
   },
   {
+   "term": "RPO (recovery point objective)",
+   "definition": "The point in time to which data must be restored, i.e. how much recent data you can afford to lose; it decides how often you back up (ISO 22300:2021; NIST SP 800-34 Rev. 1).",
+   "in_cybershield": "rpo_h (target) and achieved_rpo_h (age of your newest backup copy) in --bia.",
+   "refs": [
+    "ISO22300-3",
+    "SP80034-3.2"
+   ]
+  },
+  {
    "term": "RTC",
    "definition": "The hardware (real-time) clock that keeps time while the machine is off. Kept in UTC on Linux; in local time it jumps at daylight-saving changes.",
    "in_cybershield": "--doctor Hardware clock (RTC).",
    "refs": []
+  },
+  {
+   "term": "RTO (recovery time objective)",
+   "definition": "The time within which an activity or asset must be back at an acceptable minimum level after a disruption; it must fit inside the MTPD (ISO 22300:2021; NIST SP 800-34 Rev. 1).",
+   "in_cybershield": "rto_h (target) and achieved_rto_h (what a restore test showed) in --bia.",
+   "refs": [
+    "ISO22300-3",
+    "SP80034-3.2"
+   ]
   },
   {
    "term": "Sealing",
@@ -437,6 +489,15 @@
    "refs": [
     "NIS2-23-3",
     "NIS2-23-4-a"
+   ]
+  },
+  {
+   "term": "Statement of Applicability (SoA)",
+   "definition": "The document that lists the necessary controls, why they are included, whether they are implemented, and why any Annex A control is excluded (ISO/IEC 27001:2022 6.1.3 d)).",
+   "in_cybershield": "the gap analysis by ISO/IEC 27001 Annex A is where you start one.",
+   "refs": [
+    "ISO27001-6.1.3d",
+    "ISO27005-8.5"
    ]
   },
   {

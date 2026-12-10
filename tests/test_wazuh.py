@@ -59,6 +59,9 @@ def classify(event):
     for rid in (wr.REPORT_SEAL_ID, wr.HEARTBEAT_ID):
         if field_ok(WAZUH.find(f"rule[@id='{rid}']"), "severity"):
             return rid
+    seal = WAZUH.find(f"rule[@id='{wr.VAULT_SEAL_ID}']")
+    if field_ok(seal, "last_digest") and field_ok(seal, "fingerprint"):
+        return wr.VAULT_SEAL_ID
     return None
 
 

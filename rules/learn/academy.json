@@ -142,7 +142,8 @@
     "cs-lin-021",
     "cs-lin-020",
     "cs-lin-031",
-    "cs-lin-032"
+    "cs-lin-032",
+    "cs-lin-040"
    ],
    "terms": [
     "Log tampering",
@@ -282,7 +283,8 @@
     "Quantifying risk. Matrices of 'low, medium, high' are quick but hard to compare or add up. FAIR (Factor Analysis of Information Risk; the Open Group standards O-RT and O-RA, and the FAIR Institute's model) defines risk as the probable frequency and probable magnitude of future loss. Loss event frequency comes from how often a threat acts and how often it succeeds; loss magnitude adds primary losses (recovery, replacement) and secondary ones (fines, reputation). The result is a range in money per year, which is what a board, or an insurer, can weigh against the cost of a control. cybershield --risks keeps to the simpler qualitative method, so every step can be checked by hand: six scenarios for a home computer (ransomware, account takeover, theft, remote intrusion, hidden malware, data loss), each with a likelihood and an impact from 1 to 5, the likelihood raised by related detections of the last 90 days and both lowered by the controls in place, giving the inherent and the residual risk and the treatments that would lower it most.",
     "Limits, honestly. This is a self-assessment of one home computer, for learning; it is not an audit, an insurance assessment or a certification. The weights (1 to 3) are CyberShield's judgement of how much risk each control removes, not a standard's. A high posture does not mean safe, and a low one does not mean compromised: it shows where effort would reduce risk most. PRACTICE: run cybershield --risk-profile, then cybershield --controls; fix the first priority, run it again, and write down what changed and why.",
     "Managing risk, not only measuring it (the risk centre: cybershield --risk-centre, Dashboard > Risk > Risk centre). Professional risk tools keep the same things for every risk, at any scale: an owner who answers for it; a treatment decision with its reason and date (mitigate, transfer, accept or avoid), where an accepted risk has a review date because circumstances change; an appetite, the highest level you accept, so that the register tells you which risks need a decision; control tests with their evidence, date and next due date, because a control that worked last year may have stopped working silently; and key risk indicators that warn early (alerts left untriaged, tests overdue, risks above appetite, a falling posture). Each scenario and control answers the questions a risk professional asks: the asset, threat and vulnerability; the cause, event and consequence; why this likelihood and this impact; why the gap between inherent and residual; who owns it; what early warning you would see; and its physical side, because fire, water and theft reach the same data by another road.",
-    "The loop with detection. Only alerts that reached the triage queue and were not closed as false positive or benign raise a likelihood: detections below the threshold, excepted ones and those explained by an installation or a declared maintenance window are kept as evidence but cannot be triaged, so they must not raise a risk you cannot act on. That is why the verdict you give when you close an alert matters for the register, and why change management (sudo cybershield --maintenance) matters for detection."
+    "The loop with detection. Only alerts that reached the triage queue and were not closed as false positive or benign raise a likelihood: detections below the threshold, excepted ones and those explained by an installation or a declared maintenance window are kept as evidence but cannot be triaged, so they must not raise a risk you cannot act on. That is why the verdict you give when you close an alert matters for the register, and why change management (sudo cybershield --maintenance) matters for detection.",
+    "Continuity and gaps (v5.2). A risk register says what could happen; a business impact analysis (ISO 22301:2019 8.2.2, method in ISO/TS 22317:2021 and NIST SP 800-34 Rev. 1, 3.2) says how much each loss of service hurts over time. For each thing you depend on: the maximum tolerable period of disruption (MTPD), the recovery time objective (RTO, which must fit inside the MTPD), the recovery point objective (RPO, how much data you can lose, which decides how often you back up) and the minimum business continuity objective (MBCO, what must work first). The targets are decisions; what you can achieve is a measurement (the age of your newest backup, the time a restore test took). The difference is a continuity gap. A gap analysis does the same for controls: each item a framework asks for (CIS Controls, ISO/IEC 27001 Annex A, NIST CSF 2.0) against what is in place, which is how a Statement of Applicability starts (ISO/IEC 27001:2022 6.1.3 c) and d)). Every question in the risk centre names the clause and item behind it (cybershield --risk-standards)."
    ],
    "lessons": [],
    "terms": [
@@ -300,7 +302,14 @@
     "Risk appetite",
     "Risk owner",
     "Key risk indicator (KRI)",
-    "Control test (design and effectiveness)"
+    "Control test (design and effectiveness)",
+    "Business impact analysis (BIA)",
+    "RTO (recovery time objective)",
+    "RPO (recovery point objective)",
+    "MTPD (maximum tolerable period of disruption)",
+    "MBCO (minimum business continuity objective)",
+    "Gap analysis",
+    "Statement of Applicability (SoA)"
    ]
   }
  ],
@@ -2430,6 +2439,57 @@
    "malicious": [
     "A new account or a new member of sudo, docker or lxd that nobody remembers adding, with no auth.log entry",
     "A new SUID program outside the packages, or a new port open to the network served by a program in /tmp or a home folder"
+   ]
+  },
+  "cs-lin-040": {
+   "objectives": [
+    "Explain why defence layers fail silently and why a daily check matters",
+    "Read a LAYER_FAIL line and find the cause of a stopped service",
+    "Tell a stopped-by-update service from one stopped by someone"
+   ],
+   "concept": "Defence in depth only works while every layer is running. Updates restart services and sometimes leave them stopped, a configuration error stops a service at the next boot, and an intruder stops the defences first (ATT&CK T1685.005). CyberShield's own service watches itself, but the other layers (UFW, Suricata, OpenSnitch, AppArmor, auditd, AIDE's daily check, the Wazuh agent) need someone to look. A systemd timer (cybershield-doctor.timer) runs the same checks as sudo cybershield --doctor once a day, also after the computer was off at the planned time (Persistent=true), and writes one line per failed check to the health log; this rule turns each line into an alert. A service that is disabled on purpose is a warning, not a failure: the check tells an intention from an accident.",
+   "sample": "2026-12-10T09:12:40.512Z oem cybershield-health: LAYER_FAIL check=\"Layer network intrusion detection (Suricata)\" detail=\"suricata.service is failed although enabled: sudo systemctl status suricata.service to see why\"",
+   "fields": [
+    [
+     "cybershield-health: LAYER_FAIL",
+     "the daily check found a layer that is enabled but not running"
+    ],
+    [
+     "check=\"Layer network intrusion detection (Suricata)\"",
+     "which layer"
+    ],
+    [
+     "detail=\"suricata.service is failed although enabled ...\"",
+     "its state and the command that shows why"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "See every check",
+     "cmd": "sudo cybershield --doctor",
+     "expect": "[FAIL] Layer network intrusion detection (Suricata): suricata.service is failed although enabled",
+     "interpret": "Only the failed layer needs attention; the rest of the list tells you the other defences are up."
+    },
+    {
+     "title": "Read why it stopped",
+     "cmd": "sudo systemctl status suricata.service --no-pager -n 20",
+     "expect": "Active: failed (Result: exit-code) since Wed 2026-12-10 03:12:09 WET\n... rule file not found: /var/lib/suricata/rules/suricata.rules",
+     "interpret": "An error message that names a file or a setting points to an update or a configuration change, not to an attacker."
+    },
+    {
+     "title": "Was there an update at that time",
+     "cmd": "grep ' suricata' /var/log/dpkg.log | tail -3",
+     "expect": "2026-12-10 03:10:51 upgrade suricata:amd64 1:7.0.7-1 1:7.0.8-1",
+     "interpret": "An upgrade two minutes before the failure explains it. No update, no error, and the service stopped by a command (journalctl shows who) is the case to investigate as tampering."
+    }
+   ],
+   "benign": [
+    "A package update restarted the service and the new version needs a setting or a rule update",
+    "You stopped the service for a test and forgot to start it again"
+   ],
+   "malicious": [
+    "The service was stopped with systemctl by an account at an unusual hour, with no update before it",
+    "Several layers stopped at once, or the audit rules were removed at the same time (cs-lin-021)"
    ]
   }
  }

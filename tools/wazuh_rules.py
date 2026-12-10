@@ -35,6 +35,7 @@ PARENT_ID = 100200
 CONTAINMENT_ID = 100201
 REPORT_SEAL_ID = 100202
 HEARTBEAT_ID = 100203
+VAULT_SEAL_ID = 100204
 FIRST_RULE_ID = 100210
 # ATT&CK v19 ids that Wazuh's bundled ATT&CK database may not know yet -> the pre-v19 id it does know.
 # ATT&CK v19 renumbered these (MITRE's revoked-by relationships); Wazuh's bundled database still has the old ids.
@@ -103,6 +104,14 @@ def render(rules, id_map):
         '    <field name="severity" type="pcre2">^HEARTBEAT$</field>',
         "    <description>CyberShield DFIR heartbeat from $(host): version $(version), $(rules) rules, NTP $(ntp)</description>",
         "    <group>heartbeat,</group>",
+        "  </rule>",
+        "",
+        f'  <rule id="{VAULT_SEAL_ID}" level="3">',
+        "    <decoded_as>json</decoded_as>",
+        '    <field name="last_digest" type="pcre2">^[0-9a-f]{64}$</field>',
+        '    <field name="fingerprint" type="pcre2">^[0-9a-f]{16}$</field>',
+        "    <description>CyberShield DFIR vault seal from $(host): $(count) entries, last $(last_entry_time), fingerprint $(fingerprint)</description>",
+        "    <group>evidence,</group>",
         "  </rule>",
     ]
     for r in rules:

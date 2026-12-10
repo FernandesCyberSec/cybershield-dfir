@@ -1,6 +1,6 @@
 {
  "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance.",
- "verified": "2026-12-09",
+ "verified": "2026-12-10",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
@@ -136,6 +136,34 @@
    "url": "https://www.fairinstitute.org/",
    "kind": "framework",
    "short": "FAIR"
+  },
+  "ISO22301": {
+   "name": "ISO 22301:2019, Security and resilience — Business continuity management systems — Requirements",
+   "edition": "2nd edition, 2019-10 (amended 2024)",
+   "url": "https://www.iso.org/standard/75106.html",
+   "kind": "standard",
+   "short": "ISO 22301:2019"
+  },
+  "ISO22300": {
+   "name": "ISO 22300:2021, Security and resilience — Vocabulary",
+   "edition": "3rd edition, 2021",
+   "url": "https://www.iso.org/standard/77008.html",
+   "kind": "standard",
+   "short": "ISO 22300:2021"
+  },
+  "ISO22317": {
+   "name": "ISO/TS 22317:2021, Security and resilience — Business continuity management systems — Guidelines for business impact analysis",
+   "edition": "2nd edition, 2021-11",
+   "url": "https://www.iso.org/standard/79000.html",
+   "kind": "standard",
+   "short": "ISO/TS 22317:2021"
+  },
+  "SP80034": {
+   "name": "NIST SP 800-34 Rev. 1, Contingency Planning Guide for Federal Information Systems",
+   "edition": "Revision 1, May 2010 (updated 2010-11)",
+   "url": "https://doi.org/10.6028/NIST.SP.800-34r1",
+   "kind": "guidance",
+   "short": "NIST SP 800-34r1"
   }
  },
  "refs": {
@@ -806,6 +834,311 @@
    "doc": "ISO27001",
    "provision": "A.8.10",
    "title": "Information deletion"
+  },
+  "ISO31000-6.3.4": {
+   "doc": "ISO31000",
+   "provision": "6.3.4",
+   "title": "Defining risk criteria"
+  },
+  "ISO31000-6.4.2": {
+   "doc": "ISO31000",
+   "provision": "6.4.2",
+   "title": "Risk identification"
+  },
+  "ISO31000-6.4.3": {
+   "doc": "ISO31000",
+   "provision": "6.4.3",
+   "title": "Risk analysis"
+  },
+  "ISO31000-6.4.4": {
+   "doc": "ISO31000",
+   "provision": "6.4.4",
+   "title": "Risk evaluation"
+  },
+  "ISO31000-6.5.2": {
+   "doc": "ISO31000",
+   "provision": "6.5.2",
+   "title": "Selection of risk treatment options"
+  },
+  "ISO31000-6.5.3": {
+   "doc": "ISO31000",
+   "provision": "6.5.3",
+   "title": "Preparing and implementing risk treatment plans"
+  },
+  "ISO31000-6.6": {
+   "doc": "ISO31000",
+   "provision": "6.6",
+   "title": "Monitoring and review"
+  },
+  "ISO31000-6.7": {
+   "doc": "ISO31000",
+   "provision": "6.7",
+   "title": "Recording and reporting"
+  },
+  "ISO27005-6.4.3.4": {
+   "doc": "ISO27005",
+   "provision": "6.4.3.4",
+   "title": "Criteria for determining the level of risk"
+  },
+  "ISO27005-7.2.1": {
+   "doc": "ISO27005",
+   "provision": "7.2.1",
+   "title": "Identifying and describing information security risks"
+  },
+  "ISO27005-7.2.2": {
+   "doc": "ISO27005",
+   "provision": "7.2.2",
+   "title": "Identifying risk owners"
+  },
+  "ISO27005-7.3.2": {
+   "doc": "ISO27005",
+   "provision": "7.3.2",
+   "title": "Assessing potential consequences"
+  },
+  "ISO27005-7.3.3": {
+   "doc": "ISO27005",
+   "provision": "7.3.3",
+   "title": "Assessing likelihood"
+  },
+  "ISO27005-7.3.4": {
+   "doc": "ISO27005",
+   "provision": "7.3.4",
+   "title": "Determining the levels of risk"
+  },
+  "ISO27005-7.4.1": {
+   "doc": "ISO27005",
+   "provision": "7.4.1",
+   "title": "Comparing the results of risk analysis with the risk criteria"
+  },
+  "ISO27005-7.4.2": {
+   "doc": "ISO27005",
+   "provision": "7.4.2",
+   "title": "Prioritizing the analysed risks for risk treatment"
+  },
+  "ISO27005-8.2": {
+   "doc": "ISO27005",
+   "provision": "8.2",
+   "title": "Selecting appropriate information security risk treatment options"
+  },
+  "ISO27005-8.4": {
+   "doc": "ISO27005",
+   "provision": "8.4",
+   "title": "Comparing the controls determined with those in ISO/IEC 27001:2022, Annex A"
+  },
+  "ISO27005-8.6.1": {
+   "doc": "ISO27005",
+   "provision": "8.6.1",
+   "title": "Formulation of the risk treatment plan"
+  },
+  "ISO27005-8.6.2": {
+   "doc": "ISO27005",
+   "provision": "8.6.2",
+   "title": "Approval by risk owners"
+  },
+  "ISO27005-8.6.3": {
+   "doc": "ISO27005",
+   "provision": "8.6.3",
+   "title": "Acceptance of the residual information security risks"
+  },
+  "ISO27001-6.1.2a1": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 a) 1)",
+   "title": "Establish the risk acceptance criteria"
+  },
+  "ISO27001-6.1.2c1": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 c) 1)",
+   "title": "Identify the risks associated with the loss of confidentiality, integrity and availability"
+  },
+  "ISO27001-6.1.2c2": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 c) 2)",
+   "title": "Identify the risk owners"
+  },
+  "ISO27001-6.1.2d1": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 d) 1)",
+   "title": "Assess the potential consequences if the identified risks were to materialize"
+  },
+  "ISO27001-6.1.2d2": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 d) 2)",
+   "title": "Assess the realistic likelihood of the occurrence of the identified risks"
+  },
+  "ISO27001-6.1.2d3": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 d) 3)",
+   "title": "Determine the levels of risk"
+  },
+  "ISO27001-6.1.2e1": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 e) 1)",
+   "title": "Compare the results of risk analysis with the risk criteria"
+  },
+  "ISO27001-6.1.2e2": {
+   "doc": "ISO27001",
+   "provision": "6.1.2 e) 2)",
+   "title": "Prioritize the analysed risks for risk treatment"
+  },
+  "ISO27001-6.1.3a": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 a)",
+   "title": "Select appropriate risk treatment options"
+  },
+  "ISO27001-6.1.3b": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 b)",
+   "title": "Determine all controls necessary to implement the risk treatment options"
+  },
+  "ISO27001-6.1.3e": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 e)",
+   "title": "Formulate a risk treatment plan"
+  },
+  "ISO27001-6.1.3f": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 f)",
+   "title": "Obtain risk owners' approval of the plan and acceptance of the residual risks"
+  },
+  "ISO27001-8.2": {
+   "doc": "ISO27001",
+   "provision": "8.2",
+   "title": "Information security risk assessment at planned intervals"
+  },
+  "ISO27001-9.1": {
+   "doc": "ISO27001",
+   "provision": "9.1",
+   "title": "Monitoring, measurement, analysis and evaluation"
+  },
+  "ISO27001-A.7.8": {
+   "doc": "ISO27001",
+   "provision": "A.7.8",
+   "title": "Equipment siting and protection"
+  },
+  "ISO27001-A.7.9": {
+   "doc": "ISO27001",
+   "provision": "A.7.9",
+   "title": "Security of assets off-premises"
+  },
+  "ISO27001-A.7.11": {
+   "doc": "ISO27001",
+   "provision": "A.7.11",
+   "title": "Supporting utilities"
+  },
+  "SP80030-T2-2": {
+   "doc": "SP80030",
+   "provision": "Task 2-2",
+   "title": "Identify threat events"
+  },
+  "SP80030-T2-3": {
+   "doc": "SP80030",
+   "provision": "Task 2-3",
+   "title": "Identify vulnerabilities and predisposing conditions"
+  },
+  "SP80030-T2-4": {
+   "doc": "SP80030",
+   "provision": "Task 2-4",
+   "title": "Determine likelihood"
+  },
+  "SP80030-T2-5": {
+   "doc": "SP80030",
+   "provision": "Task 2-5",
+   "title": "Determine impact"
+  },
+  "SP80030-T2-6": {
+   "doc": "SP80030",
+   "provision": "Task 2-6",
+   "title": "Determine risk"
+  },
+  "SP80030-T4-1": {
+   "doc": "SP80030",
+   "provision": "Task 4-1",
+   "title": "Monitor risk factors"
+  },
+  "CSF-GV.RM-02": {
+   "doc": "CSF",
+   "provision": "GV.RM-02",
+   "title": "Risk appetite and risk tolerance statements are established, communicated, and maintained"
+  },
+  "ISO22301-8.2.2": {
+   "doc": "ISO22301",
+   "provision": "8.2.2",
+   "title": "Business impact analysis"
+  },
+  "ISO22301-8.2.3": {
+   "doc": "ISO22301",
+   "provision": "8.2.3",
+   "title": "Risk assessment"
+  },
+  "ISO22301-8.3": {
+   "doc": "ISO22301",
+   "provision": "8.3",
+   "title": "Business continuity strategies and solutions"
+  },
+  "ISO22301-8.4": {
+   "doc": "ISO22301",
+   "provision": "8.4",
+   "title": "Business continuity plans and procedures"
+  },
+  "ISO22301-8.5": {
+   "doc": "ISO22301",
+   "provision": "8.5",
+   "title": "Exercise programme"
+  },
+  "ISO22300-3": {
+   "doc": "ISO22300",
+   "provision": "clause 3",
+   "title": "Terms: maximum tolerable period of disruption, minimum business continuity objective, recovery time and recovery point objectives"
+  },
+  "ISO22317-BIA": {
+   "doc": "ISO22317",
+   "provision": "BIA process",
+   "title": "Guidelines for planning and conducting a business impact analysis"
+  },
+  "SP80034-3.2": {
+   "doc": "SP80034",
+   "provision": "3.2",
+   "title": "Conduct the business impact analysis (MTD, RTO, RPO)"
+  },
+  "ISO27001-A.5.29": {
+   "doc": "ISO27001",
+   "provision": "A.5.29",
+   "title": "Information security during disruption"
+  },
+  "ISO27001-A.5.30": {
+   "doc": "ISO27001",
+   "provision": "A.5.30",
+   "title": "ICT readiness for business continuity"
+  },
+  "ISO27001-6.1.3c": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 c)",
+   "title": "Compare the controls determined with those in Annex A (no necessary control omitted)"
+  },
+  "ISO27001-6.1.3d": {
+   "doc": "ISO27001",
+   "provision": "6.1.3 d)",
+   "title": "Produce a Statement of Applicability"
+  },
+  "ISO27005-8.5": {
+   "doc": "ISO27005",
+   "provision": "8.5",
+   "title": "Producing a Statement of Applicability"
+  },
+  "ISO27005-10.5.2": {
+   "doc": "ISO27005",
+   "provision": "10.5.2",
+   "title": "Monitoring and reviewing factors influencing risks"
+  },
+  "CSF-ID.AM-05": {
+   "doc": "CSF",
+   "provision": "ID.AM-05",
+   "title": "Assets are prioritized based on classification, criticality, resources, and impact on the mission"
+  },
+  "CSF-RC.RP-01": {
+   "doc": "CSF",
+   "provision": "RC.RP-01",
+   "title": "The recovery portion of the incident response plan is executed once initiated from the incident response process"
   }
  }
 }

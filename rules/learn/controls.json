@@ -1,5 +1,5 @@
 {
- "_comment": "Control self-assessment for a home Linux computer (educational; not an audit, insurance or certification opinion). 'check' names the engine's test (or 'declared': answered by the user in cybershield --risk-profile); 'weight' (1-3) is the risk reduction used for priorities; 'insurer' names the related control that cyber insurers commonly ask about; 'refs' resolve in references.json. Scenarios carry the parts of a risk statement (asset, vulnerability, cause, event, consequence), why the impact is what it is, the early warnings, the physical side and what each treatment (mitigate, transfer, accept, avoid) means for them; controls carry their type (preventive, detective, corrective, recovery) and how often they should be tested again. These feed the questions of the risk centre.",
+ "_comment": "Control self-assessment for a home Linux computer (educational; not an audit, insurance or certification opinion). 'check' names the engine's test (or 'declared': answered by the user in cybershield --risk-profile); 'weight' (1-3) is the risk reduction used for priorities; 'insurer' names the related control that cyber insurers commonly ask about; 'refs' resolve in references.json. Scenarios carry the parts of a risk statement (asset, vulnerability, cause, event, consequence), why the impact is what it is, the early warnings, the physical side and what each treatment (mitigate, transfer, accept, avoid) means for them; controls carry their type (preventive, detective, corrective, recovery) and how often they should be tested again. These feed the questions of the risk centre. 'assets' are what a business impact analysis protects (ISO 22301:2019 8.2.2): each with suggested targets you can change (recovery time objective rto_h, recovery point objective rpo_h for data, maximum tolerable period of disruption mtpd_h, minimum business continuity objective mbco), the scenarios that threaten it and the controls that recover it.",
  "controls": [
   {
    "id": "CTL-UPDATES",
@@ -416,6 +416,32 @@
    ],
    "type": "corrective",
    "test_every_days": 365
+  },
+  {
+   "id": "CTL-SUDOMFA",
+   "title": "Administrator actions need a second factor (sudo with a security key)",
+   "check": "sudomfa",
+   "weight": 1,
+   "insurer": "multi-factor authentication for privileged access",
+   "why": "Malware running as you can watch you type your password and reuse it with sudo. A security key (FIDO2/U2F, pam_u2f) asks for a physical touch that malware cannot fake from software. A time-based code (TOTP) is better than nothing but can be read from the screen. Optional on a home computer: set it up only with a second key and a way back in.",
+   "evidence": "grep -E 'pam_u2f|pam_google_authenticator|pam_oath' /etc/pam.d/sudo /etc/pam.d/common-auth /etc/pam.d/polkit-1",
+   "fix": [
+    {
+     "title": "Install the PAM module and register your security key (touch it when it blinks); register a second key the same way with -n and >>",
+     "cmd": "sudo apt install libpam-u2f && mkdir -p ~/.config/Yubico && pamu2fcfg > ~/.config/Yubico/u2f_keys"
+    },
+    {
+     "title": "Keep a root terminal open while you test (sudo -i in another window), then require the key for sudo after the password line",
+     "cmd": "sudo sed -i '/^@include common-auth/a auth required pam_u2f.so cue' /etc/pam.d/sudo && sudo -k && sudo true"
+    }
+   ],
+   "refs": [
+    "CIS-6.5",
+    "ISO27001-A.8.5",
+    "CSF-PR.AA-03"
+   ],
+   "type": "preventive",
+   "test_every_days": 180
   }
  ],
  "scenarios": [
@@ -620,6 +646,11 @@
      "id": "CTL-IRCONTACTS",
      "on": "impact",
      "by": 0.5
+    },
+    {
+     "id": "CTL-SUDOMFA",
+     "on": "impact",
+     "by": 0.5
     }
    ],
    "asset": "Control of this computer and everything it can reach on your network.",
@@ -680,6 +711,11 @@
      "id": "CTL-IRCONTACTS",
      "on": "impact",
      "by": 0.5
+    },
+    {
+     "id": "CTL-SUDOMFA",
+     "on": "likelihood",
+     "by": 0.5
     }
    ],
    "asset": "The integrity of the system: whether what runs is what you installed.",
@@ -737,6 +773,95 @@
     "accept": "Acceptable only for data you can download or recreate.",
     "avoid": "Keep important documents also in a second place (a family member's house, an encrypted cloud copy)."
    }
+  }
+ ],
+ "assets": [
+  {
+   "id": "AST-FILES",
+   "title": "Personal files and photos",
+   "what": "Documents, photos, records you could not download again.",
+   "scenarios": [
+    "RSK-RANSOMWARE",
+    "RSK-DATALOSS",
+    "RSK-THEFT"
+   ],
+   "has_rpo": true,
+   "rto_h": 72,
+   "rpo_h": 24,
+   "mtpd_h": 168,
+   "mbco": "The documents needed this week (identity, contracts, current paperwork) readable again.",
+   "controls": [
+    "CTL-BACKUP",
+    "CTL-OFFLINE",
+    "CTL-RESTORE",
+    "CTL-PRIVATEDATA"
+   ],
+   "measure_rto": "restore a sample of files from the backup and time it (CTL-RESTORE); write the steps down",
+   "measure_rpo": "the age of your newest backup copy is what you would lose: back up automatically, with one copy offline (CTL-BACKUP, CTL-OFFLINE)"
+  },
+  {
+   "id": "AST-STUDY",
+   "title": "Course and work files",
+   "what": "What you are working on now: assignments, reports, code, notes.",
+   "scenarios": [
+    "RSK-RANSOMWARE",
+    "RSK-DATALOSS",
+    "RSK-THEFT"
+   ],
+   "has_rpo": true,
+   "rto_h": 24,
+   "rpo_h": 4,
+   "mtpd_h": 72,
+   "mbco": "The files of the current assignment or task, on any working computer.",
+   "controls": [
+    "CTL-BACKUP",
+    "CTL-OFFLINE",
+    "CTL-RESTORE"
+   ],
+   "measure_rto": "time how long it takes to open the current work on another computer from the backup or the cloud",
+   "measure_rpo": "back up the working folder more often (automatic, hourly or daily) or keep it in a synced folder with version history"
+  },
+  {
+   "id": "AST-ACCOUNTS",
+   "title": "E-mail and online accounts",
+   "what": "Access to e-mail, bank and cloud accounts; e-mail resets all the others.",
+   "scenarios": [
+    "RSK-ACCOUNT"
+   ],
+   "has_rpo": false,
+   "rto_h": 4,
+   "rpo_h": null,
+   "mtpd_h": 24,
+   "mbco": "Signed in to e-mail again with a new password and two-factor sign-in, and the bank told.",
+   "controls": [
+    "CTL-MFA",
+    "CTL-IRCONTACTS"
+   ],
+   "measure_rto": "time a sign-in from another device with your backup codes, and note how long the provider's account recovery takes"
+  },
+  {
+   "id": "AST-COMPUTER",
+   "title": "This computer working",
+   "what": "A working computer with the operating system, browser and the tools you use.",
+   "scenarios": [
+    "RSK-RANSOMWARE",
+    "RSK-INTRUSION",
+    "RSK-PERSISTENCE",
+    "RSK-THEFT",
+    "RSK-DATALOSS"
+   ],
+   "has_rpo": false,
+   "rto_h": 48,
+   "rpo_h": null,
+   "mtpd_h": 168,
+   "mbco": "A working computer (rebuilt, repaired or borrowed) with a browser, e-mail and access to the backup.",
+   "controls": [
+    "CTL-BACKUP",
+    "CTL-RESTORE",
+    "CTL-UPDATES",
+    "CTL-EOL"
+   ],
+   "measure_rto": "time a reinstall from the Linux Mint USB plus restoring your backup (a practice run in a virtual machine counts)"
   }
  ]
 }

@@ -601,7 +601,7 @@
       "tactic": "credential-access",
       "score": 2,
       "color": "#f9a825",
-      "comment": "Unsecured Credentials: Credentials In Files | rules: cs-lin-024 | Linux: samples | labelled samples: 1",
+      "comment": "Unsecured Credentials: Credentials In Files | rules: cs-lin-024 | Linux: samples | labelled samples: 2",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -612,6 +612,25 @@
         {
           "name": "rules",
           "value": "cs-lin-024"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1562.001",
+      "tactic": "defense-impairment",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Disable or Modify Tools | rules: cs-lin-040 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-040"
         }
       ]
     },
@@ -872,6 +891,12 @@
     {
       "techniqueID": "T1552",
       "tactic": "credential-access",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1562",
+      "tactic": "defense-impairment",
       "enabled": true,
       "showSubtechniques": true
     },

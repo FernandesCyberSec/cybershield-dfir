@@ -30,7 +30,7 @@ def test_explanations_are_valid_narrow_and_shipped():
     assert len(EXP["explanations"]) >= 4
     for e in EXP["explanations"]:
         assert "<" not in e["check"]                             # commands as they run, no placeholders
-        assert e["window"] != "always" or e.get("line_all")
+        assert e["window"] != "always" or e.get("line_all") or all(x.startswith('exe="/') for x in e["line_any"])
     assert "explanations.json" in cs.CONTENT_NAMES
     repo = os.path.join(os.path.dirname(__file__), "..")
     for f in ("tools/content_pack.py", "tools/build_linux_installer.sh", "linux/install-linux.sh"):
@@ -283,8 +283,16 @@ def test_decoys_status_and_text(tmp_path):
         f.write(json.dumps({"id": "cs-lin-024", "timestamp": "2026-12-09T10:00:00Z", "entry_digest": "e",
                             "evidence": f'type=PATH name="{good}"'}) + "\n")
     rows = cs.decoys_status(cfg, str(lst), runner=lambda cmd: f"-w {good} -p r -k cs_honeytoken\n")
+    by = {r["path"]: r for r in rows}                         # default: nothing opened, size and date only
+    assert by[str(good)]["state"].startswith("unchanged since planted") and by[str(good)]["watched"] and by[str(good)]["reads"] == 1
+    later = os.stat(lst).st_mtime + 3600
+    os.utime(changed, (later, later))
+    assert {r["path"]: r for r in cs.decoys_status(cfg, str(lst), runner=lambda c: "")}[str(changed)]["state"] == "changed"
+    chk = tmp_path / "check.json"
+    rows = cs.decoys_status(cfg, str(lst), runner=lambda cmd: f"-w {good} -p r -k cs_honeytoken\n", deep=True,
+                            selfcheck_path=str(chk))
     by = {r["path"]: r for r in rows}
-    assert by[str(good)]["state"] == "intact" and by[str(good)]["watched"] and by[str(good)]["reads"] == 1
+    assert by[str(good)]["state"] == "intact" and not chk.exists()           # the self-check window is closed afterwards
     assert by[str(changed)]["state"] == "changed" and by[str(changed)]["kind"] == "SSH private key"
     assert by[str(tmp_path / "gone")]["state"] == "missing" and not by[str(tmp_path / "gone")]["watched"]
     text = cs.decoys_text(rows)
@@ -458,3 +466,34 @@ def test_installer_shows_the_engine_version():
     out = os.popen("bash -c 'ENGINE_SRC=linux/cybershield_linux.py; " + re.search(r"^CS_VERSION=.*$", src, re.M).group(0)
                    .replace("'", "'\\''") + "; echo $CS_VERSION'").read().strip()
     assert out == cs.__version__
+
+
+
+def test_decoy_reads_by_scanners_and_self_check_are_explained(tmp_path):
+    line = ('type=SYSCALL msg=audit(1796730525.248:26): arch=c000003e syscall=257 success=yes exit=3 ppid=1 pid={pid} auid=4294967295 '
+            'uid=0 comm="{comm}" exe="{exe}" key="cs_honeytoken"')
+    a = {"id": "cs-lin-024"}
+    for exe, eid in (("/usr/bin/aide", "EXP-DECOY-SCANNER"), ("/var/ossec/bin/wazuh-syscheckd", "EXP-DECOY-SCANNER"),
+                     ("/usr/sbin/auditctl", "EXP-DECOY-RULELOAD")):
+        e, _ = cs.explain_detection({}, a, line.format(pid=7, comm="x", exe=exe), package=0, maintenance=False)
+        assert e["id"] == eid, exe
+    cat = line.format(pid=7, comm="cat", exe="/usr/bin/cat")
+    assert cs.explain_detection({}, a, cat, package=300, maintenance=False) == (None, None)
+    sha = line.format(pid=7, comm="sha256sum", exe="/usr/bin/sha256sum")
+    assert cs.explain_detection({}, a, sha, package=60, maintenance=False)[0]["id"] == "EXP-DECOY-INSTALLER"
+    assert cs.explain_detection({}, a, sha, package=0, maintenance=False) == (None, None)
+    chk = tmp_path / "c.json"
+    chk.write_text(json.dumps({"pid": 4242, "until": time.time() + 60, "by": "mint"}))
+    mine = line.format(pid=4242, comm="python3", exe="/usr/bin/python3.12")
+    other = line.format(pid=4243, comm="python3", exe="/usr/bin/python3.12")
+    orig = cs.SELFCHECK_FILE
+    try:
+        cs.SELFCHECK_FILE = str(chk)
+        assert cs.explain_detection({}, a, mine, package=0, maintenance=False)[0]["id"] == "EXP-DECOY-SELF"
+        assert cs.explain_detection({}, a, other, package=0, maintenance=False) == (None, None)
+        chk.write_text(json.dumps({"pid": 4242, "until": time.time() - 1}))
+        assert cs.explain_detection({}, a, mine, package=0, maintenance=False) == (None, None)
+    finally:
+        cs.SELFCHECK_FILE = orig
+    aide, wazuh = cs.decoy_scanner_config(["/root/.ssh/id_ed25519_backup"])
+    assert aide == "!/root/\\.ssh/id_ed25519_backup$" and "<ignore>/root/.ssh/id_ed25519_backup</ignore>" in wazuh

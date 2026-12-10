@@ -802,5 +802,26 @@
   ],
   "lab": null,
   "refs": []
+ },
+ "cs-lin-040": {
+  "what": "The daily check found a security layer that should be running and is not (a firewall, Suricata, OpenSnitch, AppArmor, auditd, AIDE or the Wazuh agent), or a CyberShield check that failed.",
+  "why": "A layer that stops silently leaves a gap nobody sees until it is needed; updates and configuration mistakes do it often, and intruders do it on purpose before acting.",
+  "attacker": "T1685.005 Disable or Modify Tools: stopping the defences first, so the next steps leave no trace.",
+  "steps": [
+   {
+    "title": "See every check and which layer failed",
+    "cmd": "sudo cybershield --doctor"
+   },
+   {
+    "title": "Why the service stopped",
+    "cmd": "sudo journalctl -b --no-pager -n 60 -u suricata -u opensnitch -u apparmor -u auditd -u wazuh-agent -u ufw"
+   },
+   {
+    "title": "Was anything installed or updated just before",
+    "cmd": "tail -20 /var/log/dpkg.log"
+   }
+  ],
+  "lab": null,
+  "refs": []
  }
 }

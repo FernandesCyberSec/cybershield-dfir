@@ -5,4 +5,10 @@
     <log_format>json</log_format>
     <label key="@source">cybershield</label>
   </localfile>
+  <!-- v5.2: the daily vault seals, kept on the manager (off this computer): a chain rebuilt here no longer matches them -->
+  <localfile>
+    <location>/var/lib/cybershield-vault/cybershield-seals.jsonl</location>
+    <log_format>json</log_format>
+    <label key="@source">cybershield-seal</label>
+  </localfile>
 </ossec_config>

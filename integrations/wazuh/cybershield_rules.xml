@@ -32,6 +32,14 @@
     <group>heartbeat,</group>
   </rule>
 
+  <rule id="100204" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="last_digest" type="pcre2">^[0-9a-f]{64}$</field>
+    <field name="fingerprint" type="pcre2">^[0-9a-f]{16}$</field>
+    <description>CyberShield DFIR vault seal from $(host): $(count) entries, last $(last_entry_time), fingerprint $(fingerprint)</description>
+    <group>evidence,</group>
+  </rule>
+
   <rule id="100210" level="8">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-lin-001$</field>
@@ -406,6 +414,16 @@
       <id>T1098</id>
     </mitre>
     <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100254" level="9">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-040$</field>
+    <description>CyberShield cs-lin-040: Security Layer Not Working (Daily Check) on $(host) (score 6.5)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
   </rule>
 
   <rule id="100218" level="12">

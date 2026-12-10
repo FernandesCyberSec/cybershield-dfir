@@ -5,9 +5,13 @@
   {
    "id": "EXP-AUDIT-RELOAD",
    "title": "Audit rules reloaded by an installation",
-   "rules": ["cs-lin-021"],
+   "rules": [
+    "cs-lin-021"
+   ],
    "window": "package",
-   "line_any": ["op=remove_rule"],
+   "line_any": [
+    "op=remove_rule"
+   ],
    "why": "augenrules --load, run by the CyberShield installer or by the auditd package when it is updated, deletes every audit rule (auditctl -D) and loads the set again; the kernel records each deletion as CONFIG_CHANGE op=remove_rule. Turning auditing off (audit_enabled=0) is never explained this way.",
    "check": "sudo auditctl -l | wc -l (the rules are back) and tail -3 /var/log/cybershield/installer.log or grep -h ' auditd' /var/log/dpkg.log | tail -3 (an installation at the same minute)",
    "lesson": "Attackers delete audit rules to work unseen (ATT&CK T1562.012). The difference is context: an installation at the same minute, and the rules loaded again a second later. Without both, treat it as tampering."
@@ -15,9 +19,13 @@
   {
    "id": "EXP-INSTALLER-EXTRACT",
    "title": "The CyberShield installer running from its temporary folder",
-   "rules": ["cs-lin-037"],
+   "rules": [
+    "cs-lin-037"
+   ],
    "window": "package",
-   "line_all": ["path=\"/tmp/cybershield-install."],
+   "line_all": [
+    "path=\"/tmp/cybershield-install."
+   ],
    "why": "The single-file installer (.run) unpacks itself into a private folder /tmp/cybershield-install.XXXXXX (mode 0700, root only) and runs its install script from there, which is exactly what this rule watches for.",
    "check": "sha256sum the .run you ran and compare it with the SHA-256 published with the release; tail -3 /var/log/cybershield/installer.log",
    "lesson": "Programs run from /tmp or Downloads are a classic first step of malware (ATT&CK T1204.002). The installer is the same behaviour with a known origin: a verified hash and an installer log line at the same minute."
@@ -25,7 +33,9 @@
   {
    "id": "EXP-MAINT-LOGS",
    "title": "Logs moved or cleaned during a declared maintenance window",
-   "rules": ["cs-lin-019"],
+   "rules": [
+    "cs-lin-019"
+   ],
    "window": "maintenance",
    "why": "An administrator declared, with a reason recorded in the audit vault, that he would move, archive or clean logs; deleting or truncating logs in that window is the planned work.",
    "check": "sudo cybershield --verify (the vault holds the MAINTENANCE entry with who, when and why) and compare the deleted files with the archive you made",
@@ -34,11 +44,74 @@
   {
    "id": "EXP-MAINT-SERVICE",
    "title": "A service created or changed during a declared maintenance window",
-   "rules": ["cs-lin-015"],
+   "rules": [
+    "cs-lin-015"
+   ],
    "window": "maintenance",
    "why": "An administrator declared a maintenance window to install or change a service; a systemd unit created or modified in that window is the planned change.",
    "check": "run systemctl cat with the unit named in the alert and confirm it is the one you meant to create; sudo cybershield --verify for the MAINTENANCE entry",
    "lesson": "A new systemd service is a favourite way to stay on a machine after a reboot (ATT&CK T1543.002). Change windows exist so that every new service has an owner and a reason; one created outside a window still goes to the queue."
+  },
+  {
+   "id": "EXP-DECOY-SCANNER",
+   "title": "A decoy read by a file scanner or backup tool",
+   "rules": [
+    "cs-lin-024"
+   ],
+   "window": "always",
+   "line_any": [
+    "exe=\"/usr/bin/aide\"",
+    "exe=\"/usr/sbin/aide\"",
+    "exe=\"/var/ossec/bin/wazuh-syscheckd\"",
+    "exe=\"/var/ossec/bin/wazuh-modulesd\"",
+    "exe=\"/usr/bin/restic\"",
+    "exe=\"/usr/bin/borg\"",
+    "exe=\"/usr/bin/timeshift\"",
+    "exe=\"/usr/bin/duplicity\""
+   ],
+   "why": "File integrity checkers (AIDE, the Wazuh agent's syscheck) and backup tools read every file in the folders they cover, decoys included. The program is identified by its exact path (exe=), which only root can replace.",
+   "check": "sudo ausearch -k cs_honeytoken -i | grep -o 'exe=[^ ]*' | sort | uniq -c; then keep the scanner away from the decoys: sudo cybershield --decoys prints the AIDE and Wazuh lines",
+   "lesson": "A decoy is valuable because nothing legitimate reads it. A scanner that does is noise you remove at the source (exclude the decoy from its configuration) instead of hiding the alert: an intruder could also run a scanner-like tool, so the exact program path matters."
+  },
+  {
+   "id": "EXP-DECOY-SELF",
+   "title": "CyberShield's own decoy integrity check",
+   "rules": [
+    "cs-lin-024"
+   ],
+   "window": "selfcheck",
+   "why": "sudo cybershield --decoys --deep opens each decoy to compare its hash with the one recorded when it was planted; for at most 2 minutes it records its own process id, and only reads by that process are explained.",
+   "check": "sudo ausearch -k cs_honeytoken -i | tail -20 (the reads at the time you ran --decoys --deep, by python3 with that pid)",
+   "lesson": "Even your own security tools must not trigger your own alarms unnoticed, nor hide in them: the explanation is tied to one process for a short time, and the read is still kept as evidence."
+  },
+  {
+   "id": "EXP-DECOY-INSTALLER",
+   "title": "The CyberShield installer checking its own decoys",
+   "rules": [
+    "cs-lin-024"
+   ],
+   "window": "package",
+   "line_all": [
+    "exe=\"/usr/bin/sha256sum\""
+   ],
+   "why": "Each installation hashes the decoys it planted before (sha256sum) to know whether they are still the same files; it runs inside the 3 minutes after the installer writes its log.",
+   "check": "tail -3 /var/log/cybershield/installer.log (an installation at the same minute)",
+   "lesson": "Your own tools touch your decoys too; what makes it benign is the context (an installation at that minute, by the installer's program), not the fact that it was 'probably you'."
+  },
+  {
+   "id": "EXP-DECOY-RULELOAD",
+   "title": "The decoy watch being loaded into auditd",
+   "rules": [
+    "cs-lin-024"
+   ],
+   "window": "always",
+   "line_any": [
+    "exe=\"/usr/sbin/auditctl\"",
+    "exe=\"/sbin/auditctl\""
+   ],
+   "why": "When auditd loads its rules (at boot, or when CyberShield is installed), auditctl writes the watch on each decoy; the kernel records that with the decoy's key. auditctl does not read the file.",
+   "check": "sudo ausearch -k cs_honeytoken -i | grep auditctl | tail -3 (CONFIG_CHANGE op=add_rule at boot or install time)",
+   "lesson": "Read the record, not just the key: an audit key says which rule matched, the syscall and the program say what actually happened."
   }
  ]
 }

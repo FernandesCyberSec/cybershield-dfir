@@ -146,3 +146,30 @@ def test_report_refused_on_an_unmounted_evidence_volume(tmp_path, monkeypatch):
     res = [(c, "FAIL", "x") for c in data["controls"]]
     ok, msg = cs.export_risk_report({"evidence_dir": "/media/veracrypt9/x"}, None, res, cs.risk_register(res, {}, data))
     assert not ok and "not mounted" in msg
+
+
+# ---------------------------------------------------------------- standards behind the risk questions (v5.1.2)
+
+def test_every_risk_question_names_its_clauses_and_they_resolve():
+    table = cs.load_references()
+    for ids in list(cs.RISK_QUESTION_REFS.values()) + [ids for _, ids, _ in cs.RISK_PROCESS]:
+        assert ids and all(r in table["refs"] for r in ids), ids
+    data = cs.load_controls()
+    res = [(c, "PASS", "x") for c in data["controls"]]
+    rows = cs.risk_register(res, {}, data)
+    for sc, r in rows:
+        for q, a in cs.scenario_qa(sc, r, res, {}, [], data):
+            assert "Standards:" in a, q
+    qa = dict(cs.scenario_qa(rows[0][0], rows[0][1], res, {}, [], data))
+    assert "ISO/IEC 27001:2022 6.1.2 d) 2) — Assess the realistic likelihood" in qa["Why this likelihood?"]
+    assert "ISO/IEC 27005:2022 8.6.3 — Acceptance of the residual information security risks" in qa["Who owns it, and when is it reviewed?"]
+    cqa = dict(cs.control_qa(data["controls"][0], "PASS", "x", data, {}))
+    assert "ISO/IEC 27001:2022 9.1" in cqa["Does it actually work?"]
+
+
+def test_risk_standards_text_covers_the_whole_process():
+    t = cs.risk_standards_text()
+    for part in ("CONTEXT AND RISK CRITERIA", "RISK IDENTIFICATION", "RISK ANALYSIS", "RISK EVALUATION", "RISK TREATMENT",
+                 "APPROVAL AND ACCEPTANCE", "MONITORING AND REVIEW", "RECORDING AND REPORTING", "ISO 31000:2018 6.5.2",
+                 "ISO/IEC 27001:2022 6.1.3 f)", "NIST SP 800-30r1 Task 2-4", "NIST CSF 2.0 GV.RM-02", "not compliance", "SOURCES"):
+        assert part in t, part

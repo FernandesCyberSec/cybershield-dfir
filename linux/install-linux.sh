@@ -478,7 +478,33 @@ ReadWritePaths=$RW_PATHS
 WantedBy=multi-user.target
 EOF_SVC
 
+# Daily check of every security layer (v5.2): runs the same checks as 'cybershield --doctor'; each failure becomes alert
+# cs-lin-040. Persistent=true runs a missed check after the computer was off at the planned time.
+cat > /etc/systemd/system/cybershield-doctor.service <<'EOF_DOC'
+[Unit]
+Description=CyberShield DFIR daily check of the security layers (educational)
+After=cybershield-dfir.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cybershield --doctor-daily
+Nice=10
+EOF_DOC
+cat > /etc/systemd/system/cybershield-doctor.timer <<'EOF_DOT'
+[Unit]
+Description=CyberShield DFIR daily check of the security layers
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF_DOT
+chmod 0644 /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
 systemctl daemon-reload
+systemctl enable --now cybershield-doctor.timer >/dev/null 2>&1 && echo "[OK] Daily check of the security layers scheduled (cybershield-doctor.timer)."
 # Changes made by this installer (its own unit file, rules) are a package-style change, not an intrusion: the integrity
 # monitor treats changes within 3 minutes of this line as context=package-manager, like dpkg/apt.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) installed CyberShield DFIR by ${SUDO_USER:-root}" >> /var/log/cybershield/installer.log
