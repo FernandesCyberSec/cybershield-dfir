@@ -86,7 +86,7 @@ def test_console_learn_tab_answers_the_questions_with_copyable_steps(capture, tm
              "timestamp": "2026-12-09 11:19:45", "cvss": 4.0, "severity": "MEDIUM", "entry_digest": "ab" * 32}
     cs.launch_triage_gui(alert, _cfg(tmp_path))
     tabs = seen["result"]
-    assert len(tabs) == 6 and all(t[0] for t in tabs)
+    assert len(tabs) == 7 and all(t[0] for t in tabs[:6])
     learn, icons = "\n".join(tabs[3][0]), tabs[3][1]
     for q in ("1. WHAT HAPPENED?", "2. WHAT IS IT?", "3. WHY DID IT HAPPEN?", "4. WHY DOES IT MATTER?", "5. WHAT TO DO?",
               "6. THEN RESPOND, AND WHY"):
@@ -262,3 +262,28 @@ def test_think_first_hides_answers_until_asked(capture, tmp_path):
     assert n >= 5 and "Think about your answer first" in before
     assert "WHAT NOT TO DO?" in before and "Do not keep typing passwords" not in before
     assert after.count("Think about your answer first") == before.count("Think about your answer first") - 1
+
+
+def test_console_risk_tab_next_to_response(capture, tmp_path, monkeypatch):
+    data = cs.load_controls()
+    monkeypatch.setattr(cs, "assess_controls", lambda *a, **k: [(c, "FAIL", "test") for c in data["controls"]])
+    monkeypatch.setattr(cs, "risk_profile_path", lambda user=None: str(tmp_path / "p.json"))
+
+    def look(root):
+        import time
+        nb = find(root, "TNotebook")
+        names = [nb.tab(t, "text") for t in nb.tabs()]
+        tab = console_tabs(root)[6]
+        for _ in range(100):
+            root.update()
+            if "Assessing" not in "\n".join(texts(tab)):
+                break
+            time.sleep(0.05)
+        return names, "\n".join(texts(tab))
+    seen = capture(look)
+    cs.launch_triage_gui({"id": "cs-lin-037", "title": "Program Run From Downloads", "details": "x", "evidence": "x",
+                          "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path))
+    names, text = seen["result"]
+    assert names[5:] == ["6. Response", "7. Risk"]
+    assert "RSK-RANSOMWARE" in text and "What this alert does to it" in text and "Why this likelihood?" in text
+    assert "Open RSK-RANSOMWARE in the risk centre" in text and "Export risk report (PDF)" in text

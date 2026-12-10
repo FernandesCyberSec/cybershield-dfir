@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.1.1] - 2026-12-10 (content 2026.12.10.2)
+### Added
+- **Triage console: tab 7. Risk**, next to 6. Response: the risk scenarios the alert feeds, their residual and inherent risk, what the alert does to them until it is closed, why the likelihood is what it is, appetite, owner and decision, the treatment options and the early warnings; buttons to open the scenario in the risk centre and to export the risk report (PDF). Computed in the background, like the risk centre.
+
 ## [5.1.0] - 2026-12-10 (content 2026.12.10.2)
 ### Added
 - **The questions an analyst asks**, in the triage console's Learn tab and in `cybershield --lesson`, in the order of the work and answered from the alert's own data: where it sits in the attack chain (the tactics before and after, and the rules here that watch them); what else could explain it (the rule's known false positives, the benign explanations that apply, a reminder about confirmation bias); whether it happened here before (queue and verdicts); how confident you can be and why (fields present, process tree, the rule's history, explanations; stated as low/medium/high as in ICD 203); the scope (pivot commands built from the alert's account, address, program and file); what would change your mind; what the log source cannot see; what NOT to do (new `dont` list in every playbook); what evidence first (order of volatility, RFC 3227); when to escalate and to whom (CERT.PT and the Polícia Judiciária for jurisdiction PT); which obligations apply (GDPR household exemption, art. 33/34); the cost of being wrong; how to prevent it (the controls of the scenarios it touches); how to detect it earlier (rules on earlier steps of the same scenario); an After Action Review; the same alert explained in three plain sentences; what a court would ask; and a case note template filled in with the alert.

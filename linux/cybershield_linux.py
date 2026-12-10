@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.1.0"
+__version__ = "5.1.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3679,7 +3679,8 @@ UI = {
     "EN": {
         "title": f"CyberShield DFIR v{__version__} — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
-        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports", "6. Response"],
+        "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports", "6. Response",
+                 "7. Risk"],
         "l_what": "WHAT IT IS", "l_why": "WHY IT MATTERS", "l_attacker": "THE ATTACKER'S SIDE",
         "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
         "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
@@ -9559,6 +9560,76 @@ def launch_triage_gui(alert_data, cfg=None):
     pb_box.pack(fill="both", expand=True)
     pb_box.insert("1.0", playbook_text(alert_data, cfg))
     pb_box.configure(state="disabled")
+
+    # 7. Risk: what this alert means for the risk register (computed in the background: the assessment takes seconds)
+    rk_bar = tk.Frame(tabs[6], bg=BG_MAIN)
+    rk_bar.pack(side="bottom", fill="x", pady=(6, 0))
+    rk_box = tk.Text(tabs[6], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Sans", 9), padx=10, pady=8,
+                     insertbackground=FG_TEXT)
+    rk_box.tag_configure("q", font=("Sans", 9, "bold"), foreground="#79c0ff", spacing1=6)
+    rk_box.tag_configure("h", font=("Sans", 10, "bold"))
+    rk_scroll = tk.Scrollbar(tabs[6], command=rk_box.yview)
+    rk_box.configure(yscrollcommand=rk_scroll.set)
+    rk_scroll.pack(side="right", fill="y")
+    rk_box.pack(fill="both", expand=True)
+    rk_box.insert("1.0", "Assessing the controls and the risk register (a few seconds)…")
+    rk_box.configure(state="disabled")
+    rk_risks = alert_risks(alert_data.get("id", ""))
+    rk_done = []
+    if rk_risks:
+        tk.Button(rk_bar, text=f"Open {rk_risks[0]['id']} in the risk centre", bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=4,
+                  font=("Sans", 9, "bold"), command=lambda: subprocess.Popen(
+                      [sys.executable, os.path.abspath(__file__), "--risk-centre-gui", rk_risks[0]["id"]])).pack(side="left")
+
+    def rk_export():
+        if rk_done:
+            ok, msg = export_risk_report(cfg, None, rk_done[0][0], rk_done[0][1])
+            (messagebox.showinfo if ok else messagebox.showwarning)("Risk report", msg)
+    tk.Button(rk_bar, text="Export risk report (PDF)", bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=12, pady=4,
+              command=rk_export).pack(side="left", padx=(8, 0))
+
+    def rk_work():                                          # no Tk calls here: Tkinter is not thread-safe
+        try:
+            res = assess_controls()
+            rows = risk_register(res, detections_by_rule(cfg))
+            rk_done.append((res, rows, load_risk_profile()))
+        except Exception as e:  # noqa: BLE001 - shown in the tab instead of a traceback
+            rk_done.append((None, None, str(e)))
+
+    def rk_poll():
+        if not rk_box.winfo_exists():
+            return
+        if not rk_done:
+            rk_box.after(150, rk_poll)
+            return
+        res, rows, prof = rk_done[0]
+        rk_box.configure(state="normal")
+        rk_box.delete("1.0", "end")
+        if res is None:
+            rk_box.insert("end", f"The risk register could not be computed here: {prof}")
+        else:
+            mine = [(sc, r) for sc, r in rows if sc["id"] in {x["id"] for x in rk_risks}]
+            if not mine:
+                rk_box.insert("end", "This rule feeds no risk scenario\n", "h")
+                rk_box.insert("end", "It watches the computer's health or a step no scenario covers yet; it does not change the risk "
+                                     "register. The register and its decisions: Dashboard > Risk > Risk centre.\n")
+            for sc, r in mine:
+                rk_box.insert("end", f"{sc['id']} {sc['title']}: residual {r['residual']} ({risk_level(r['residual'])}), "
+                                     f"inherent {r['inherent']} ({risk_level(r['inherent'])})\n", "h")
+                rk_box.insert("end", "What this alert does to it\n", "q")
+                rk_box.insert("end", "Until it is closed as false positive or benign, this alert counts as evidence: a queued alert raises "
+                                     "the scenario's likelihood by 1, and by 2 once one is confirmed as a true positive. Close it with the "
+                                     "right verdict and a note so the register stays honest.\n")
+                for q, a in scenario_qa(sc, r, res, prof, None):
+                    if q in ("Why this likelihood?", "Is it within appetite?", "Who owns it, and when is it reviewed?",
+                             "Which treatment, and why not the others?", "What early warning would I see?"):
+                        rk_box.insert("end", q + "\n", "q")
+                        rk_box.insert("end", str(a) + "\n")
+                rk_box.insert("end", "\n")
+            rk_box.insert("end", "Educational self-assessment: not an audit, insurance or certification opinion.")
+        rk_box.configure(state="disabled")
+    threading.Thread(target=rk_work, daemon=True).start()
+    rk_box.after(150, rk_poll)
 
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")

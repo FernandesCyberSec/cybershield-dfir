@@ -90,12 +90,12 @@ Optional: `sudo apt install python3-tk python3-reportlab` for the console and PD
 
 **Linux, single file** (no git needed): download `cybershield-dfir-linux-<version>.run` from the [Releases](https://github.com/FernandesCyberSec/cybershield-dfir/releases) page (from v4.12.0 it comes with its SBOM, `.cdx.json`, and signed attestations), then:
 ```bash
-gh attestation verify cybershield-dfir-linux-5.1.0.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
-bash cybershield-dfir-linux-5.1.0.run --check              # its embedded files are intact (lists them)
-sudo bash cybershield-dfir-linux-5.1.0.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
-sudo bash cybershield-dfir-linux-5.1.0.run --uninstall     # remove (asks before deleting the vault)
+gh attestation verify cybershield-dfir-linux-5.1.1.run -R FernandesCyberSec/cybershield-dfir   # built by this repository's release workflow, from the tagged commit
+bash cybershield-dfir-linux-5.1.1.run --check              # its embedded files are intact (lists them)
+sudo bash cybershield-dfir-linux-5.1.1.run                 # install; same options as install-linux.sh (--yes --profile 7 ...)
+sudo bash cybershield-dfir-linux-5.1.1.run --uninstall     # remove (asks before deleting the vault)
 ```
-The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-5.1.0.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
+The `.run` file is a short bash script followed by the engine, installer, rules and ATT&CK layer as a compressed archive. It verifies the archive's SHA-256 before running anything, then runs the normal installer. To read the code first: `bash cybershield-dfir-linux-5.1.1.run --extract ./cs`. It is built with `bash tools/build_linux_installer.sh` (reproducible: the same commit always gives the same file, byte for byte), by CI on every push, and by the release workflow on every version tag.
 
 **Signed releases (supply chain).** On a version tag, `.github/workflows/release.yml` runs the tests, rebuilds the installer, writes its **CycloneDX 1.6 SBOM** (`tools/sbom.py`: every bundled file with its SHA-256, and the system packages it needs) and publishes both with **SLSA build provenance and an SBOM attestation signed through Sigstore** (`actions/attest`). `gh attestation verify` proves the file was built by that workflow from this repository; without the GitHub CLI, `SHA256SUMS-release.txt` in the release gives the hashes. Older releases (up to v4.11.0) were built and uploaded by hand and have no attestation; v4.12.1 has no release (its tests failed in CI, fixed in v4.12.2).
 
@@ -361,7 +361,7 @@ sudo cybershield --seal            # seal the vault now (also daily); --verify t
 * **What changed, explained** (baseline drift, every 6 hours): accounts, privileged groups, sudo rules, SUID/SGID programs, autostart entries, ports open to the network, packages and persistence files, each change tied to the package that ships it (dpkg.log), the CyberShield installer or a maintenance window. Unexplained changes to accounts, privileges, SUID, autostart or exposed ports raise **cs-lin-039**.
 * **Decoys**: a second kind, an unused SSH key (no `.pub`, so desktop keyrings never read it), next to the cloud credentials decoy.
 * **Vault seals**: the count and last digest, daily, copied to the evidence and mirror folders; `--verify` names the two entries around a break and catches a chain rebuilt by someone holding the key.
-* The triage console's Learn tab says **which risk the alert touches**, with a button that opens it in the risk centre.
+* The triage console's Learn tab says **which risk the alert touches**, with a button that opens it in the risk centre; tab **7. Risk** (v5.1.1), next to Response, shows what the alert does to those scenarios.
 
 ### Learning like an analyst, and the risk report (v5.1)
 
