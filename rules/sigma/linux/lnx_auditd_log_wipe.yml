@@ -35,8 +35,10 @@ detection:
         - 'tty=(none) ses=4294967295 comm="start" exe="/usr/bin/python3.12"'
         - 'tty=(none) ses=4294967295 comm="stop" exe="/usr/bin/python3.12"'
         - 'tty=(none) ses=4294967295 comm="adjust-grub-tit" exe="/usr/bin/python3.12"'
-        # Linux Mint's Update Manager engine (aptkit) recreating APT's own logs (eipp.log.xz) during an update
-        - 'tty=(none) ses=4294967295 comm="aptk" exe="/usr/bin/python3.12"'
+        # Linux Mint's Update Manager engine (aptkit) recreating or deleting APT's own logs (eipp.log.xz) during an update.
+        # Outside a login session, with or without a terminal: aptkit runs dpkg under a pseudo-terminal (tty=ptsN), seen
+        # on 2026-12-10. A program named aptk in a user's shell has a session (ses=N) and still alerts.
+        - 'ses=4294967295 comm="aptk" exe="/usr/bin/python3.12"'
     condition: selection_type and selection_key and not filter_rotation and not filter_boot_writers
 falsepositives:
     - Administrators cleaning old logs by hand

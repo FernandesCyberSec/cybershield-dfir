@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [content 2026.12.10.4] - 2026-12-10
+### Fixed
+- cs-lin-019 (system log deleted): the Update Manager's engine (aptkit) deleting APT's own `eipp.log.xz` alerted when it ran dpkg under a pseudo-terminal (`tty=pts0`, no login session). The filter now needs only no login session, that program name and that binary; a program named aptk in a user's shell still alerts.
+
 ## [5.2.0] - 2026-12-10 (content 2026.12.10.3)
 Content packs for 5.2 need engine 5.2.0 (new explanation window, assets, a new control check).
 

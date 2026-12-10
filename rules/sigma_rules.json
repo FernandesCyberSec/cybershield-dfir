@@ -806,7 +806,7 @@
       "tty=(none) ses=4294967295 comm=\"start\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"stop\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"adjust-grub-tit\" exe=\"/usr/bin/python3.12\"",
-      "tty=(none) ses=4294967295 comm=\"aptk\" exe=\"/usr/bin/python3.12\""
+      "ses=4294967295 comm=\"aptk\" exe=\"/usr/bin/python3.12\""
     ],
     "cvss": 8.6,
     "severity": "HIGH",
