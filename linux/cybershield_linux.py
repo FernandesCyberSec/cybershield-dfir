@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.0.1"
+__version__ = "5.1.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -4750,7 +4750,7 @@ def _real_commands(cmd, sample, real):
     return cmd
 
 
-def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
+def lesson_text(rid, juris="EU", data=None, card=None, alert=None, level=None, cfg=None):
     """A full lesson for a rule; for rules without one yet, the teaching card and the rule's logic. With an alert,
     the lesson is applied to that alert's own log line: its real values, and the commands adapted to it."""
     data = data or load_academy()
@@ -4797,6 +4797,20 @@ def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
         out += ["", "  (A full lesson, with example output and indicators, is planned for this rule.)", ""]
     if card.get("lab"):
         out += ["PRACTICE", f"  cybershield --lab {rid}   (runs a harmless trigger, waits for the detection, undoes it)", ""]
+    level = level if level in LEARN_LEVELS else learn_level(cfg)
+    ans = analyst_answers(alert or {"id": rid}, rule, card, lesson, juris, cfg)
+    shown = [(t, ans[k]) for k, _, t, need in ANALYST_QUESTIONS if _level_ok(need, level) and k in ans]
+    hidden = [t for k, _, t, need in ANALYST_QUESTIONS if not _level_ok(need, level)]
+    out.append(f"QUESTIONS AN ANALYST ASKS (level {level}; answered from {'this alert' if alert else 'the rule'})")
+    for title, (text, cmd) in shown:
+        out.append(f"  {title}")
+        out += [f"    {line}" for line in str(text).splitlines()]
+        if cmd:
+            out += [f"    $ {line}" for line in cmd.splitlines()]
+        out.append("")
+    if hidden:
+        out += [f"  Go deeper ({len(hidden)} more): " + "; ".join(t.title() for t in hidden),
+                f"    $ cybershield --lesson {str((alert or {}).get('entry_digest') or '')[:12] or rid} --level expert", ""]
     out += ["RESPOND", f"  cybershield --playbook {rid}", ""]
     refs = rule.get("refs") or []
     if refs or card.get("refs"):
@@ -4808,7 +4822,297 @@ def lesson_text(rid, juris="EU", data=None, card=None, alert=None):
     return "\n".join(out)
 
 
-def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
+# --------------------------------------------------------------------------- analyst questions and levels (v5.1)
+# The questions a SOC analyst works through, in the order of the work (understand, analyse, act, learn), each answered
+# from this alert's own data. Levels follow how people learn (worked examples for beginners, then fading: the help is
+# withdrawn as you close cases; the expertise-reversal effect is why experts get less). Nothing is graded: no quiz.
+
+LEARN_LEVELS = ("beginner", "practitioner", "expert")
+TACTIC_ORDER = ("TA0043", "TA0042", "TA0001", "TA0002", "TA0003", "TA0004", "TA0005", "TA0112", "TA0006", "TA0007",
+                "TA0008", "TA0009", "TA0011", "TA0010", "TA0040")
+# question key -> (section, title, lowest level that shows it)
+ANALYST_QUESTIONS = (
+    ("chain", "understand", "WHERE IS THIS IN THE ATTACK CHAIN?", "practitioner"),
+    ("else", "analyse", "WHAT ELSE COULD EXPLAIN IT?", "beginner"),
+    ("before", "analyse", "HAS THIS HAPPENED BEFORE HERE?", "practitioner"),
+    ("confidence", "analyse", "HOW CONFIDENT AM I, AND WHY?", "practitioner"),
+    ("scope", "analyse", "WHAT IS THE SCOPE?", "practitioner"),
+    ("mind", "analyse", "WHAT WOULD CHANGE MY MIND?", "expert"),
+    ("blind", "analyse", "WHAT CAN'T I SEE?", "expert"),
+    ("dont", "act", "WHAT NOT TO DO?", "beginner"),
+    ("first", "act", "WHAT EVIDENCE FIRST?", "practitioner"),
+    ("escalate", "act", "WHEN TO ESCALATE, AND TO WHOM?", "beginner"),
+    ("obligations", "act", "WHICH OBLIGATIONS APPLY?", "expert"),
+    ("wrong", "act", "WHAT IS THE COST OF BEING WRONG?", "expert"),
+    ("prevent", "learn", "HOW DO I PREVENT IT?", "beginner"),
+    ("earlier", "learn", "HOW WOULD I DETECT IT EARLIER?", "expert"),
+    ("aar", "learn", "AFTER ACTION REVIEW", "beginner"),
+    ("simple", "learn", "EXPLAIN IT SIMPLY", "beginner"),
+    ("court", "learn", "WHAT WOULD A COURT ASK?", "expert"),
+    ("note", "learn", "WRITE THE CASE NOTE", "beginner"),
+)
+BLIND_SPOTS = {
+    "audit.log": "auditd records only what its rules watch (cybershield --doctor lists them); a process started before the rules "
+                 "loaded, or root removing the rules (cs-lin-021), leaves gaps. It records the call, not the intention.",
+    "auth.log": "auth.log records logins, sudo and account tools, not what the person did afterwards; an SSH key login with a "
+                "forwarded agent or a session already open shows nothing new.",
+    "fim.log": "The file integrity monitor sees what changed, not who changed it, and only every 60 seconds: a file created and "
+               "removed in between is never seen (auditd's cs_persist key covers part of that).",
+    "fast.log": "Suricata sees only traffic on the interface it listens to, and nothing inside encrypted connections (HTTPS, SSH): "
+                "a signature on a TLS name or certificate is all it has there.",
+    "behaviour.log": "The behaviour monitor sees programs started in login sessions (from auditd); system services and programs "
+                     "started before boot finished are outside it, and so is a change made and undone between two snapshots.",
+    "health.log": "Health checks run every few minutes: a short spike between two checks is not seen.",
+    "syslog": "syslog keeps what programs choose to log; a program that logs nothing leaves nothing.",
+}
+VOLATILITY = {
+    "network": ("ss -tunap", "who -a", "ps auxww --forest", "sudo journalctl --since '-1h' --no-pager | tail -200"),
+    "process": ("ps auxww --forest", "ss -tunap", "who -a", "sudo ausearch -ts recent -i | tail -100"),
+    "file": ("ps auxww --forest", "ss -tunap", "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
+}
+
+
+def learn_level(cfg=None, prog=None, triage=None):
+    """The learner's level: a choice saved in the progress file, or 'auto' from the cases closed with a note."""
+    prog = prog if prog is not None else load_progress()
+    chosen = prog.get("level")
+    if chosen in LEARN_LEVELS:
+        return chosen
+    try:
+        events = triage if triage is not None else (read_triage(cfg) if cfg else [])
+    except OSError:
+        events = []
+    closed = sum(1 for e in events if e.get("action") == "close" and len(str(e.get("note") or "")) >= 10)
+    return "beginner" if closed < 5 else "practitioner" if closed < 20 else "expert"
+
+
+def set_learn_setting(key, value, path=None):
+    """--learn-level LEVEL|auto and --think-first on|off, saved in the learner's own progress file."""
+    path = path or progress_path()
+    data = load_progress(path)
+    if key == "level":
+        if value not in LEARN_LEVELS + ("auto",):
+            return False, f"Level must be one of {', '.join(LEARN_LEVELS)} or auto."
+        data.pop("level", None) if value == "auto" else data.update(level=value)
+        msg = f"[OK] Learn level: {value}" + (" (from the cases you close with a note: 5 for practitioner, 20 for expert)" if value == "auto" else "")
+    else:
+        if value not in ("on", "off"):
+            return False, "Use on or off."
+        data["think_first"] = value == "on"
+        msg = ("[OK] Think first is on: in the triage console each answer stays hidden until you press Show answer. "
+               "Trying to answer first is one of the best-supported ways to remember (retrieval practice). Nothing is scored.")\
+            if value == "on" else "[OK] Think first is off."
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+    return True, msg
+
+
+def _level_ok(need, level):
+    return LEARN_LEVELS.index(level) >= LEARN_LEVELS.index(need)
+
+
+def _tactic_rules(tactic_id):
+    return [r for r in load_sigma_rules("linux") if str(r.get("tactic", "")).startswith(tactic_id)]
+
+
+def _source_kind(rule):
+    src = str(rule.get("logsource") or "")
+    return next((k for k in BLIND_SPOTS if src.endswith(k)), "syslog")
+
+
+def analyst_answers(alert, rule, card, lesson, juris="EU", cfg=None, books=None, now=None):
+    """{question key: (answer text, command or None)} for one alert, from its own data."""
+    rid = rule.get("id") or alert.get("id")
+    real = str(alert.get("evidence") or alert.get("details") or "")
+    vals = alert_values({"id": rid, "details": real})
+    risks = alert_risks(rid)
+    out = {}
+    # where in the chain
+    tid = str(rule.get("tactic", "-")).split(" ")[0]
+    if tid in TACTIC_ORDER:
+        i = TACTIC_ORDER.index(tid)
+        prev = [t for t in TACTIC_ORDER[:i] if _tactic_rules(t)][-2:]
+        nxt = [t for t in TACTIC_ORDER[i + 1:] if _tactic_rules(t)][:2]
+        name = lambda t: _tactic_rules(t)[0]["tactic"]   # noqa: E731
+        lines = [f"This is {rule.get('tactic')} ({rule.get('mitre', '-')}). Attacks move through tactics roughly in this order."]
+        if prev:
+            lines.append("What usually came before, and the rules that watch it here: "
+                         + "; ".join(f"{name(t)} ({', '.join(r['id'] for r in _tactic_rules(t)[:4])})" for t in prev))
+        if nxt:
+            lines.append("What may come next: " + "; ".join(f"{name(t)} ({', '.join(r['id'] for r in _tactic_rules(t)[:4])})" for t in nxt))
+        lines.append("Look for those alerts in the same hours: one step alone is often noise, a chain is an incident.")
+        out["chain"] = ("\n".join(lines), "cybershield --cases")
+    else:
+        out["chain"] = ("This rule watches the computer's health, not an attacker's step (no ATT&CK tactic). It matters because "
+                        "while it lasts other detections may be lost.", None)
+    # what else
+    exps = [e for e in load_explanations().get("explanations", []) if rid in e.get("rules", [])]
+    lines = ["Known benign causes (from the rule): " + "; ".join(rule.get("falsepositives") or ["none listed"])]
+    lines += [f"Explained automatically when it matches ({e['id']}): {e['title']}. Check: {e['check']}" for e in exps]
+    if " [explained: " in str(alert.get("title", "")):
+        lines.append("This one WAS explained: " + str(alert["title"]).split(" [explained: ", 1)[1].rstrip("]"))
+    lines.append("Write down at least one benign and one malicious explanation before you decide: it protects you from "
+                 "seeing only what you expect (confirmation bias).")
+    out["else"] = ("\n".join(lines), "cybershield --explained")
+    # before here, and confidence
+    hist, fp_rate = [], None
+    if cfg:
+        try:
+            states = alert_states(cfg)
+            hist = [a for a in all_alerts(cfg) if a.get("id") == rid]
+            closed = [states.get(a.get("entry_digest"), {}) for a in hist]
+            verdicts = [c.get("verdict") for c in closed if c.get("state") == "closed"]
+            if verdicts:
+                fp_rate = sum(1 for v in verdicts if v in ("fp", "benign")) / len(verdicts)
+            out["before"] = (f"{len(hist)} alert(s) of {rid} in the queue; closed: {len(verdicts)} "
+                             f"({sum(1 for v in verdicts if v == 'tp')} true positive, {sum(1 for v in verdicts if v == 'fp')} false "
+                             f"positive, {sum(1 for v in verdicts if v == 'benign')} benign). "
+                             + ("Most were benign here: look for what is different this time." if fp_rate and fp_rate >= 0.8 else
+                                "A rule that was real here before deserves full attention." if verdicts and fp_rate is not None and fp_rate < 0.5 else
+                                "Not enough history yet: this case becomes part of the baseline."),
+                             f"cybershield --list 50 | grep {rid}")
+        except OSError:
+            pass
+    out.setdefault("before", ("History not readable here (join the cybershield group).", None))
+    reasons, score = [], 0
+    rows = evidence_explained(lesson, real) if (lesson and real) else []
+    if rows:
+        reasons.append(f"the log line has the {len(rows)} field(s) the lesson explains")
+        score += 1
+    if alert.get("lineage"):
+        reasons.append("the process tree is known")
+        score += 1
+    if fp_rate is not None:
+        reasons.append(f"{round(100 * fp_rate)}% of the closed alerts of this rule here were benign")
+        score += 1 if fp_rate < 0.5 else -1
+    if " [explained: " in str(alert.get("title", "")):
+        reasons.append("an authorised activity explains it")
+        score -= 1
+    level = "high" if score >= 2 else "medium" if score >= 1 else "low"
+    out["confidence"] = (f"{level.capitalize()} that this alert describes what really happened, because "
+                         + ("; ".join(reasons) if reasons else "there is little to go on yet") + ". Say it this way in your note "
+                         "(low / medium / high and why): it is how intelligence analysts state uncertainty (ICD 203), and it "
+                         "tells the next reader how much to trust your conclusion.", None)
+    # scope
+    piv = []
+    if vals.get("user"):
+        piv.append(f"sudo ausearch -ua \"$(id -u {vals['user']} 2>/dev/null || echo {vals['user']})\" -ts today -i | tail -40")
+    if vals.get("ip"):
+        piv.append(f"sudo grep -rh -- '{vals['ip']}' /var/log/auth.log /var/log/suricata/fast.log /var/log/syslog 2>/dev/null | tail -20")
+    if vals.get("exe"):
+        piv.append(f"sudo ausearch -x '{vals['exe']}' -ts today -i | tail -40")
+    if vals.get("path"):
+        piv.append(f"sudo ausearch -f '{vals['path']}' -ts today -i | tail -40")
+    piv.append("cybershield --cases")
+    out["scope"] = ("Pivot from what this alert names to everything else it touched: the same account, address, program or "
+                    "file, in the same hours. The incident is often bigger than its first alert.", "\n".join(piv))
+    out["mind"] = ("What makes the rule NOT fire is listed in why it happened (the 'unless' lines). Evidence that would prove it benign: "
+                   + "; ".join((lesson or {}).get("benign", [])[:3] or rule.get("falsepositives") or ["an authorised change you can name"])
+                   + ". Evidence that would prove it malicious: " + "; ".join((lesson or {}).get("malicious", [])[:3] or ["activity nobody can explain"])
+                   + ". Decide in advance which finding settles it, then look for it.", None)
+    out["blind"] = (BLIND_SPOTS[_source_kind(rule)], "sudo cybershield --doctor")
+    pid, pb = playbook_for(rid, books)
+    out["dont"] = ("\n".join(f"- {d}" for d in pb.get("dont") or load_playbooks()["playbooks"]["generic"].get("dont", [])), None)
+    src = _source_kind(rule)
+    kind = "network" if src in ("fast.log",) or vals.get("ip") else "file" if src in ("fim.log",) or vals.get("path") else "process"
+    first = list(VOLATILITY[kind])
+    if vals.get("path"):
+        first += [f"sudo stat -- '{vals['path']}'", f"sudo sha256sum -- '{vals['path']}'"]
+    out["first"] = ("Order of volatility (RFC 3227): keep what disappears first. Here: network connections and logged-in users, "
+                    "then processes, then files and logs, then the disk. Save each output to a file and hash it at once.",
+                    "\n".join(first))
+    contacts = "CERT.PT (CNCS, cert@cert.pt) and the Polícia Judiciária (cybercrime unit, UNC3T)" if juris == "PT" else \
+        "your national CSIRT and the police cybercrime unit"
+    out["escalate"] = ("Escalate (stop working alone) when: the alert is confirmed malicious; money, accounts or other people's data "
+                       "are involved; the activity is still going on; or you are not sure and the score is 9 or more. Whom: first "
+                       "the list you wrote down for CTL-IRCONTACTS (bank, e-mail provider, whoever helps you), then "
+                       f"{contacts}. Preserve the evidence before you call: they will ask for it.", "cybershield --controls CTL-IRCONTACTS")
+    out["obligations"] = ("On a home computer used for personal purposes, the GDPR's household exemption (art. 2(2)(c)) usually applies. "
+                          "If other people's personal data that you handle for work or an association was exposed, the controller has "
+                          "72 hours to notify the data protection authority (art. 33; CNPD in Portugal) and may have to tell the "
+                          "people affected (art. 34). Crimes (fraud, intrusion) can be reported to the police at any time. "
+                          "Not legal advice: check with the organisation that owns the data.", None)
+    if risks:
+        sc = risks[0]
+        out["wrong"] = (f"Closing it as benign when it is real (a false negative) risks the scenario {sc['id']}: {sc['consequence']} "
+                        "Treating it as real when it is benign costs your time and some noise. That asymmetry is why a professional "
+                        "investigates first and closes with a note.", None)
+    else:
+        out["wrong"] = ("A missed real alert costs more than an hour spent on a benign one: investigate before closing.", None)
+    controls = {c["id"]: c for c in load_controls().get("controls", [])}
+    ctl = []
+    for sc in risks:
+        for c in sc.get("controls", []):
+            if c["id"] not in ctl:
+                ctl.append(c["id"])
+    out["prevent"] = (("Controls that make this less likely or less harmful (scenario " + ", ".join(sc["id"] for sc in risks) + "):\n"
+                       + "\n".join(f"- {cid} {controls[cid]['title']} ({controls[cid].get('type', '')})" for cid in ctl[:6]))
+                      if ctl else "Hardening for this kind of activity is in the playbook's Recover steps.",
+                      "cybershield --controls")
+    earlier = []
+    for sc in risks:
+        for r in sc.get("rules", []):
+            rr = _rule_by_id(r)
+            if r != rid and rr and str(rr.get("tactic", "-")).split(" ")[0] in TACTIC_ORDER and tid in TACTIC_ORDER \
+                    and TACTIC_ORDER.index(str(rr["tactic"]).split(" ")[0]) < TACTIC_ORDER.index(tid) and r not in earlier:
+                earlier.append(r)
+    out["earlier"] = (("Rules that watch earlier steps of the same scenario: " + ", ".join(earlier) + ". If none of them fired before "
+                       "this one, ask why: a missing log source, a filter too wide, or a step done in a way no rule covers. That "
+                       "question is detection engineering.") if earlier else
+                      "No rule here watches an earlier step of this scenario: that is a detection gap worth writing down.",
+                      "cybershield --coverage")
+    when = alert.get("timestamp") or "the time of the alert"
+    out["aar"] = (f"Answer the four After Action Review questions in your note:\n1. What was expected? (normal activity at {when})\n"
+                  f"2. What actually happened? ({rule.get('title', rid)}: the evidence above)\n3. Why was there a difference? "
+                  "(cause, and why controls did or did not stop it)\n4. What do we keep doing, and what do we change? "
+                  "(a control, a rule, a habit)", None)
+    out["simple"] = (f"In three sentences for someone non-technical: {card.get('what') or rule.get('title', '')} "
+                     f"{card.get('why', '')} We are checking whether it was planned or not, and we have kept the evidence.", None)
+    digest = alert.get("entry_digest")
+    where = f"This alert is entry {str(digest)[:16]}… of the audit vault" if digest else "Every alert is an entry of the audit vault"
+    out["court"] = (f"Is it authentic, complete and unchanged? {where}, chained "
+                    "with HMAC and covered by the daily seals; the original log line is in the SIEM export. A court asks who "
+                    "collected it, when, how it was kept, and whether anyone could have changed it: the vault, the seals and your "
+                    "notes answer that.", "sudo cybershield --verify")
+    out["note"] = ("Case note (copy and fill in):\n"
+                   f"Alert: {rid} {rule.get('title', '')} at {when}" + (f" (digest {str(digest)[:16]})" if digest else "") + "\n"
+                   f"Evidence: {real[:160] or '-'}\n"
+                   "What I checked: (commands and what they showed)\nAlternative explanations considered: (benign / malicious)\n"
+                   "Confidence: low / medium / high, because ...\nVerdict: true positive / false positive / benign\n"
+                   "Actions taken and evidence kept: (files and their SHA-256)\nLesson: (what to keep, what to change)",
+                   (f"sudo cybershield --close {str(digest)[:12]} --verdict benign --note 'what you found and why'"
+                    if alert.get("entry_digest") else None))
+    return out
+
+
+def analyst_blocks(alert, rule, card, lesson, juris, level, section, cfg=None, books=None, fade=False):
+    """The questions of one section at this level, as blocks; returns (blocks, hidden titles)."""
+    ans = analyst_answers(alert, rule, card, lesson, juris, cfg, books)
+    blocks, hidden = [], []
+    for key, sec, title, need in ANALYST_QUESTIONS:
+        if sec != section:
+            continue
+        if not _level_ok(need, level):
+            hidden.append(title)
+            continue
+        text, cmd = ans.get(key, ("", None))
+        blocks.append(("card", f"{title}\n{text}"))
+        if cmd and not (fade and key not in ("note", "scope")):
+            blocks.append(("step", "Command:", cmd))
+    return blocks, hidden
+
+
+def closed_cases(rid, cfg=None):
+    try:
+        return sum(1 for e in (read_triage(cfg) if cfg else []) if e.get("rule_id") == rid and e.get("action") == "close")
+    except OSError:
+        return 0
+
+
+def learn_blocks(alert, juris="EU", data=None, card=None, books=None, level=None, cfg=None):
     """The console's Learn tab for one alert, as questions and answers: what happened (the real log line, field by
     field), what it is, why it happened, why it matters, what to do step by step (investigation, then response, each
     command with its reason). Returns [("card", text) | ("step", title, command)]; empty when the rule is unknown."""
@@ -4821,6 +5125,14 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
     lesson = (data or load_academy()).get("lessons", {}).get(rid)
     real = str(alert.get("evidence") or alert.get("details") or "")
     blocks = []
+    level = level if level in LEARN_LEVELS else learn_level(cfg)
+    fade = level == "expert" or (level == "practitioner" and closed_cases(rid, cfg) >= 3)
+    hidden = []
+
+    def section(name):
+        b, h = analyst_blocks(alert, rule, card, lesson, juris, level, name, cfg, books, fade)
+        blocks.extend(b)
+        hidden.extend(h)
 
     txt = ["1. WHAT HAPPENED?",
            f"Rule {rid} ({rule.get('title') or alert.get('title', '')}) matched this log line"
@@ -4851,12 +5163,19 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
     blocks.append(("card", "\n".join(["4. WHY DOES IT MATTER?", card.get("why", ""),
                                       f"ATT&CK: {rule.get('tactic', '-')} | {rule.get('mitre', '-')} | score {rule.get('cvss', '-')}"
                                       f" ({rule.get('severity', '-')})"])))
+    section("understand")
+    section("analyse")
 
     blocks.append(("card", "5. WHAT TO DO? First investigate, step by step. The commands only read; they are adapted to "
                            "this alert where possible. Copy one with the icon at the right of its box."))
+    ref0 = str(alert.get("entry_digest") or "")[:12] or rid
     if lesson:
         for n, w in enumerate(lesson["walkthrough"], 1):
             cmd = _real_commands(w["cmd"], lesson["sample"], real) if real else w["cmd"]
+            if fade:
+                blocks.append(("card", f"Step {n}: {w['title']}\nCommand hidden at your level ({level}): write it yourself first, "
+                                       f"then compare: cybershield --lesson {ref0} --level beginner"))
+                continue
             blocks.append(("step", f"Step {n}: {w['title']}", cmd))
             blocks.append(("card", "What you should see (the lesson's example; yours will differ):\n"
                            + "\n".join("  " + line for line in w["expect"].splitlines())
@@ -4866,6 +5185,7 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
             cmd, note = fill_step(s, alert_values({"id": rid, "details": real}), from_alert=bool(real))
             blocks.append(("step", f"Step {n}: {s['title']}" + (f"\n{note}" if note else ""), cmd))
 
+    section("act")
     pid, pb = playbook_for(rid, books)
     vals = alert_values({"id": rid, "details": real})
     blocks.append(("card", f"6. THEN RESPOND, AND WHY: playbook \"{pb['title']}\" (NIST SP 800-61r3 phases). Steps marked "
@@ -4881,6 +5201,7 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
         blocks.append(("step", f"7. PRACTISE IT SAFELY (expected alert: {lab['expect']}). The guided version waits for the "
                                "detection, always undoes it and records it as an exercise:",
                        f"cybershield --lab {rid}"))
+    section("learn")
     risks = alert_risks(rid)
     if risks:
         blocks.append(("card", "WHICH RISK DOES THIS ALERT TOUCH?\n"
@@ -4894,8 +5215,14 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None):
     refs = [f"  {label} ({title})" for label, title, _, _ in provisions] + [f"  {u}" for u in card.get("refs", [])]
     if refs:
         blocks.append(("card", "TO LEARN MORE\n" + "\n".join(refs)))
-    ref = str(alert.get("entry_digest") or "")[:12] or rid
+    ref = ref0
+    if hidden:
+        blocks.append(("card", f"GO DEEPER (your level: {level}). More questions about this alert: " + "; ".join(t.title() for t in hidden)
+                       + ". They appear by themselves as you close cases with a note; to see them all now:"))
+        blocks.append(("step", "All the questions:", f"cybershield --lesson {ref} --level expert"))
     blocks.append(("card", f"The same lesson in the terminal: cybershield --lesson {ref}   |   Dashboard > Learn > Academy\n"
+                           f"Level: {level} (cybershield --learn-level beginner|practitioner|expert|auto; "
+                           "cybershield --think-first on hides each answer until you ask for it)\n"
                            "Teaching content: not part of the evidence. MIT License | no warranty."))
     return blocks
 
@@ -6553,6 +6880,151 @@ def _keep_tests(results, rows=None):
             record_risk_history(results, rows)
     except OSError as e:
         warn(f"could not keep the test history: {e}")
+
+
+RISK_LEVEL_COLOURS = {"Low": "#d9f2e3", "Medium": "#fdf0c8", "High": "#fbd9c4", "Critical": "#f5c2c2"}
+
+
+def risk_report_pdf(cfg, results, rows, profile, path=None, now=None):
+    """The risk report for whoever decides: executive summary, heat map, register, treatment plan, key risk indicators,
+    controls with their evidence digests, method and limits. Returns the path (a .txt when reportlab is missing)."""
+    now = now or time.time()
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    if not path:
+        problem = evidence_dir_problem(evidence_base(cfg))
+        if problem:
+            raise RuntimeError(problem)
+        path = os.path.join(evidence_base(cfg), REPORTS_DIR, f"RISK-REPORT-{stamp}.pdf")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True)
+    score, assessed, total = posture(results)
+    level = appetite(profile)
+    tre = profile.get("treatments") or {}
+    kris = risk_kris(cfg, results, rows, profile, now)
+    over = [(sc, r) for sc, r in rows if not within_appetite(r["residual"], level)]
+    hist = control_history()[0]
+    titles = {c["id"]: c["title"] for c, _, _ in results}
+    host = sanitize_field(os.uname().nodename, 64)
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now))
+    summary = [f"Posture {score if score is not None else '-'}% of the achievable risk reduction ({assessed} of {total} controls assessed).",
+               (f"{len(over)} risk(s) above the appetite ({level}): " + ", ".join(f"{sc['title']} ({risk_level(r['residual'])})" for sc, r in over) + "."
+                if over else f"Every residual risk is within the appetite ({level})."),
+               f"Highest residual risk: {rows[0][0]['title']} ({rows[0][1]['residual']}, {risk_level(rows[0][1]['residual'])})." if rows else ""]
+    best = sorted({(g[0], g[1]) for _, r in rows for g in r["gaps"]}, key=lambda g: -g[0])[:3]
+    summary.append("Most useful next steps: " + "; ".join(f"{cid} {titles.get(cid, '')}" for _, cid in best) + "." if best else "")
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        txt = path[:-4] + ".txt" if path.endswith(".pdf") else path + ".txt"
+        body = "\n".join(["RISK REPORT — " + host + " — " + when, ""] + [s_ for s_ in summary if s_] + ["",
+                          risk_overview_text(cfg, results, rows, profile, now)])
+        _write_private(txt, body + "\n")
+        return txt
+    W = A4[0] - 72
+    ink, mute, rule_c = colors.HexColor("#0f172a"), colors.HexColor("#475569"), colors.HexColor("#cbd5e1")
+    st_h1 = ParagraphStyle("h1", fontName="Helvetica-Bold", fontSize=16, leading=20, textColor=ink, spaceAfter=4)
+    st_h2 = ParagraphStyle("h2", fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=ink, spaceBefore=10, spaceAfter=4)
+    st_b = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12.5, textColor=ink)
+    st_s = ParagraphStyle("s", fontName="Helvetica", fontSize=7.5, leading=10, textColor=mute)
+    st_c = ParagraphStyle("c", fontName="Helvetica", fontSize=7.5, leading=9.5, textColor=ink)
+
+    def esc(x):
+        return str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    def table(head, data, widths, extra=()):
+        t_ = Table([[Paragraph(f"<b>{esc(h)}</b>", st_c) for h in head]] + [[Paragraph(esc(c), st_c) for c in row] for row in data],
+                   colWidths=widths, repeatRows=1)
+        t_.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.4, rule_c), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
+                                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 3),
+                                ("BOTTOMPADDING", (0, 0), (-1, -1), 3)] + list(extra)))
+        return t_
+    story = [Paragraph("Risk report — this computer", st_h1),
+             Paragraph(esc(f"Host {host} · {when} · CyberShield DFIR {__version__} · appetite {level} · window {RISK_WINDOW_DAYS} days"), st_s),
+             Paragraph("Educational self-assessment of one computer: not an audit, insurance assessment or certification. "
+                       "Every number can be checked with cybershield --risk-centre and --controls.", st_s),
+             Paragraph("Executive summary", st_h2)]
+    story += [Paragraph(esc(x), st_b) for x in summary if x]
+    story.append(Paragraph("Heat map (residual position; inherent in brackets)", st_h2))
+    cells = {}
+    for sc, r in rows:
+        code = sc["id"].replace("RSK-", "")[:2]
+        cells.setdefault((r["l1"], r["i1"]), []).append(code)
+        cells.setdefault((r["l0"], r["i0"]), []).append(f"({code.lower()})")
+    grid = [["Impact"] + [f"L{lk}" for lk in range(1, 6)]]
+    style = [("GRID", (0, 0), (-1, -1), 0.4, rule_c), ("FONT", (0, 0), (-1, -1), "Helvetica", 8), ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+             ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]
+    for row_i, i in enumerate(range(5, 0, -1), 1):
+        grid.append([f"I{i}"] + [" ".join(cells.get((lk, i), [])) for lk in range(1, 6)])
+        for lk in range(1, 6):
+            style.append(("BACKGROUND", (lk, row_i), (lk, row_i), colors.HexColor(RISK_LEVEL_COLOURS[risk_level(i * lk)])))
+    hm = Table(grid, colWidths=[40] + [80] * 5, rowHeights=[16] + [26] * 5)
+    hm.setStyle(TableStyle(style))
+    story += [hm, Paragraph(esc("Codes: " + ", ".join(f"{sc['id'].replace('RSK-', '')[:2]} = {sc['title']}" for sc, _ in rows)
+                                + ". L = likelihood, I = impact (1-5); risk = L x I: Low <= 4, Medium <= 9, High <= 16, Critical above."), st_s)]
+    story.append(Paragraph("Risk register", st_h2))
+    story.append(table(["Scenario", "Inherent", "Residual", "Appetite", "Evidence (queued alerts)"],
+                       [[f"{sc['id']} {sc['title']}", f"{r['inherent']} {risk_level(r['inherent'])}", f"{r['residual']} {risk_level(r['residual'])}",
+                         "within" if within_appetite(r["residual"], level) else "ABOVE",
+                         ", ".join(f"{k} x{v}" for k, v in r.get("by_rule", {}).items()) or "none"] for sc, r in rows],
+                       [W * 0.36, W * 0.12, W * 0.12, W * 0.1, W * 0.3]))
+    story.append(Paragraph("Treatment plan", st_h2))
+    story.append(table(["Scenario", "Decision", "Owner", "Dates", "Reason"],
+                       [[sc["id"], (tre.get(sc["id"]) or {}).get("option", "no decision"), (tre.get(sc["id"]) or {}).get("owner", "-"),
+                         " ".join(x for x in (f"decided {tre[sc['id']]['decided']}" if sc["id"] in tre else "",
+                                              f"due {tre[sc['id']].get('due')}" if tre.get(sc["id"], {}).get("due") else "",
+                                              f"review {tre[sc['id']].get('review_by')}" if tre.get(sc["id"], {}).get("review_by") else "") if x) or "-",
+                         (tre.get(sc["id"]) or {}).get("reason", "")] for sc, _ in rows],
+                       [W * 0.18, W * 0.12, W * 0.12, W * 0.2, W * 0.38]))
+    story.append(Paragraph("Key risk indicators", st_h2))
+    story.append(table(["Indicator", "Value", "Status", "Why it matters"], [[n, v, s_, why] for n, v, s_, why in kris],
+                       [W * 0.26, W * 0.22, W * 0.08, W * 0.44]))
+    story.append(Paragraph("Controls and their evidence", st_h2))
+    rows_c = []
+    for c, st_, ev in results:
+        last, due, overdue = control_next_test(c, hist, now)
+        rows_c.append([f"{c['id']} {c['title']}", c.get("type", ""), st_, f"{last or 'never'} / {due}" + (" (due)" if overdue else ""),
+                       f"{str(ev)[:150]} [sha256 {hashlib.sha256(str(ev).encode()).hexdigest()[:12]}]"])
+    story.append(table(["Control", "Type", "Status", "Tested / next", "Evidence"], rows_c,
+                       [W * 0.25, W * 0.1, W * 0.12, W * 0.15, W * 0.38]))
+    story += [Paragraph("Method and limits", st_h2),
+              Paragraph("Method: ISO 31000:2018 and ISO/IEC 27005:2022 (risk as likelihood and consequence), NIST SP 800-30 Rev. 1 "
+                        "for the scenario structure. Likelihood starts from CyberShield's estimate for a home computer and rises with "
+                        "queued alerts not closed as benign; controls in place lower likelihood or impact by stated amounts (half for "
+                        "PARTIAL). Declared answers are weaker evidence than checks. The scales and amounts are judgements shown so they "
+                        "can be challenged; a quantitative view (FAIR) is a later step.", st_b),
+              Spacer(1, 6), Paragraph("MIT License · no warranty · CyberShield DFIR", st_s)]
+
+    def footer(canv, doc_):
+        canv.saveState()
+        canv.setFont("Helvetica", 7)
+        canv.setFillColor(mute)
+        canv.drawString(36, 24, f"Risk report · {host} · {stamp}")
+        canv.drawRightString(A4[0] - 36, 24, f"Page {doc_.page}")
+        canv.restoreState()
+    doc = SimpleDocTemplate(path, pagesize=A4, leftMargin=36, rightMargin=36, topMargin=40, bottomMargin=44,
+                            title=f"Risk report {host} {stamp}", author=_acting_user(), creator=f"CyberShield DFIR {__version__}")
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return path
+
+
+def export_risk_report(cfg, path=None, results=None, rows=None):
+    """Assesses (unless given), writes the PDF, its SHA-256 sidecar, and seals it when run as root. Returns (ok, message)."""
+    results = results if results is not None else assess_controls()
+    rows = rows if rows is not None else risk_register(results, detections_by_rule(cfg))
+    try:
+        out = risk_report_pdf(cfg, results, rows, load_risk_profile(), path)
+    except (RuntimeError, OSError) as e:
+        return False, f"Risk report not written: {e}"
+    digest = write_report_digest(out)
+    msg = f"[OK] Risk report: {out}\n     SHA-256 {digest} (sidecar {os.path.basename(out)}.sha256)"
+    if os.geteuid() == 0:
+        ok, m = seal_report(out, cfg)
+        msg += "\n     " + m
+    else:
+        msg += f"\n     Seal it in the audit vault: sudo cybershield --seal-report '{out}'"
+    return True, msg
 
 
 def alert_risks(rule_id, data=None):
@@ -8507,8 +8979,17 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         for key, name in (("over", "Overview"), ("reg", "Register"), ("treat", "Treatment"), ("ctl", "Controls")):
             tabs[key] = tk.Frame(nb, bg=BG)
             nb.add(tabs[key], text=name)
-        button(win, t["close"], win.destroy).pack(side="bottom", anchor="e", padx=12, pady=(0, 10))
+        bottom = tk.Frame(win, bg=BG)
+        bottom.pack(side="bottom", fill="x", padx=12, pady=(0, 10))
+        button(bottom, t["close"], win.destroy).pack(side="right")
         st = {"results": [], "rows": [], "profile": {}, "alerts": []}
+
+        def export_pdf():
+            if not st["rows"]:
+                return
+            ok, msg = export_risk_report(cfg, None, st["results"], st["rows"])
+            (messagebox.showinfo if ok else messagebox.showwarning)("Risk report", msg, parent=win)
+        button(bottom, "Export risk report (PDF)", export_pdf, True).pack(side="right", padx=(0, 8))
 
         def text_box(parent, height=12):
             bar = tk.Scrollbar(parent)
@@ -9008,7 +9489,8 @@ def launch_triage_gui(alert_data, cfg=None):
 
     # 4. Learn: questions and answers about this alert, with each step's command (copy icon) and its reason
     # (teaching, never part of the evidence). Scrollable: the lesson is longer than the window.
-    blocks = learn_blocks(alert_data, jurisdiction(cfg))
+    blocks = learn_blocks(alert_data, jurisdiction(cfg), cfg=cfg)
+    think_first = bool(load_progress().get("think_first"))
     if not blocks:
         card(tabs[3], t["l_none"])
     else:
@@ -9036,6 +9518,25 @@ def launch_triage_gui(alert_data, cfg=None):
                               activebackground="#388bfd", activeforeground="white", padx=12, pady=4, cursor="hand2",
                               font=("Sans", 9, "bold"), command=lambda s_=sid: subprocess.Popen(
                                   [sys.executable, os.path.abspath(__file__), "--risk-centre-gui", s_])).pack(anchor="w", pady=(0, 6))
+            elif think_first and b[1].split("\n", 1)[0].endswith("?") and "\n" in b[1]:
+                q, answer = b[1].split("\n", 1)
+                f = tk.Frame(l_inner, bg=BG_CARD, padx=12, pady=10, highlightbackground=BORDER, highlightthickness=1)
+                f.pack(fill="x", pady=(2, 4))
+                tk.Label(f, text=q, bg=BG_CARD, fg=FG_TEXT, font=("Sans", 8, "bold"), justify="left", anchor="w",
+                         wraplength=850).pack(anchor="w")
+                hint = tk.Label(f, text="Think about your answer first, then:", bg=BG_CARD, fg=FG_MUTED, font=("Sans", 8))
+                hint.pack(anchor="w", pady=(4, 2))
+                ans_lbl = tk.Label(f, text=answer, bg=BG_CARD, fg=FG_TEXT, font=("Monospace" if q.startswith("1. ") else "Sans", 8),
+                                   justify="left", anchor="w", wraplength=850)
+
+                def reveal(btn, lbl=ans_lbl, h=hint):
+                    h.destroy()
+                    btn.destroy()
+                    lbl.pack(anchor="w")
+                show_btn = tk.Button(f, text="Show answer", bg="#262b33", fg="white", relief="flat", padx=10, pady=2,
+                                     cursor="hand2", font=("Sans", 8, "bold"))
+                show_btn.configure(command=lambda b_=show_btn: reveal(b_))
+                show_btn.pack(anchor="w")
             else:
                 card(l_inner, b[1], mono=b[1].startswith("1. WHAT HAPPENED?"), wrap=850)
 
@@ -9283,6 +9784,8 @@ def main(argv=None):
                    "treatment plan (text; the dashboard shows it as tabs)")
     g.add_argument("--risk-centre-gui", nargs="?", const="", metavar="RSK-ID", help="open the dashboard with the risk centre "
                    "(at that scenario)")
+    g.add_argument("--risk-report", nargs="?", const="", metavar="FILE", help="risk report in PDF for whoever decides: summary, "
+                   "heat map, register, treatment plan, indicators, controls with evidence (default: the evidence folder)")
     g.add_argument("--treat", metavar="RSK-ID", help="record a treatment decision: --option mitigate|transfer|accept|avoid "
                    "--owner NAME --reason TEXT [--due YYYY-MM-DD] [--days N: review of an accepted risk]")
     g.add_argument("--appetite", choices=RISK_APPETITES, help="the highest residual risk level you accept (default Medium)")
@@ -9290,6 +9793,10 @@ def main(argv=None):
                    "thumbnails, swap, program history); read-only")
     g.add_argument("--risk-profile", action="store_true", help="answer the questions only you can (offline backup, restore "
                    "tested, two-factor sign-in, incident contacts); stored in your home folder")
+    g.add_argument("--learn-level", choices=LEARN_LEVELS + ("auto",), help="your Learn level: which questions you see and how much "
+                   "of each step is shown (auto: from the cases you close with a note)")
+    g.add_argument("--think-first", choices=("on", "off"), help="hide each answer in the triage console's Learn tab until you "
+                   "ask for it (retrieval practice; nothing is scored)")
     g.add_argument("--maintenance", metavar="MINUTES", type=int, help="root: declare a maintenance window (1-240 min, 0 closes it) "
                    "with --reason; detections it explains are recorded and marked, not queued")
     g.add_argument("--seal", action="store_true", help="root: seal the audit vault now (count and last digest), copied to the "
@@ -9317,6 +9824,7 @@ def main(argv=None):
     ap.add_argument("--days", type=int, default=None, help=f"with --except: days until it expires (1-{EXCEPTION_MAX_DAYS}, default "
                     f"{EXCEPTION_DEFAULT_DAYS}); with --treat --option accept: days until the acceptance is reviewed (default 180)")
     ap.add_argument("--reason", default="", help="why: with --supplement, --except, --unexcept or --maintenance")
+    ap.add_argument("--level", choices=LEARN_LEVELS, help="with --lesson: show the questions and steps of this level")
     ap.add_argument("--option", choices=TREATMENT_OPTIONS, help="with --treat: the treatment")
     ap.add_argument("--owner", default="", help="with --treat: who owns the risk")
     ap.add_argument("--due", default=None, help="with --treat: date the treatment is due (YYYY-MM-DD)")
@@ -9479,6 +9987,10 @@ def main(argv=None):
         _keep_tests(results)
         print(controls_text(results, jurisdiction(cfg), a.controls or None))
         return 0
+    if a.risk_report is not None:
+        ok, msg = export_risk_report(cfg, os.path.abspath(a.risk_report) if a.risk_report else None)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.treat:
         ok, msg = set_treatment(a.treat, a.option, a.owner, a.reason, a.due, a.days or 180)
         print(msg, file=sys.stdout if ok else sys.stderr)
@@ -9499,6 +10011,10 @@ def main(argv=None):
     if a.privacy_scan:
         print(privacy_text(privacy_scan()))
         return 0
+    if a.learn_level or a.think_first:
+        ok, msg = set_learn_setting("level", a.learn_level) if a.learn_level else set_learn_setting("think", a.think_first)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.maintenance is not None:
         ok, msg = end_maintenance(cfg) if a.maintenance == 0 else set_maintenance(cfg, a.maintenance, a.reason)
         print(msg, file=sys.stdout if ok else sys.stderr)
@@ -9551,7 +10067,7 @@ def main(argv=None):
                 print(err, file=sys.stderr)
                 return 1
             rid = alert.get("id", "")
-        text = lesson_text(rid, jurisdiction(cfg), alert=alert)
+        text = lesson_text(rid, jurisdiction(cfg), alert=alert, level=a.level, cfg=cfg)
         print(text)
         if not text.startswith("No rule"):
             mark_progress(rid, "read", utc_stamp())

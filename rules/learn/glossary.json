@@ -8,9 +8,21 @@
    "refs": []
   },
   {
+   "term": "After Action Review (AAR)",
+   "definition": "A short structured review after an event: what was expected, what happened, why there was a difference, what to keep and what to change. Born in the US Army, used in incident response as 'lessons learned'.",
+   "in_cybershield": "the AFTER ACTION REVIEW question in the triage console's Learn tab and in --lesson; write the answers in the closing note.",
+   "refs": []
+  },
+  {
    "term": "Alert",
    "definition": "A detection that reached the queue threshold and waits for triage.",
    "in_cybershield": "cybershield --list; triage console; the vault keeps every detection, queued or not.",
+   "refs": []
+  },
+  {
+   "term": "Analytic confidence",
+   "definition": "How sure an analyst is of a conclusion, stated as low, medium or high with the reasons (the evidence, its quality, what is missing), so the reader knows how much to rely on it.",
+   "in_cybershield": "the HOW CONFIDENT AM I question, computed from the fields present, the process tree, the rule's history here and any explanation.",
    "refs": []
   },
   {
@@ -322,6 +334,12 @@
     "ISO27037-5.3.3",
     "ISO27037-5.3.4"
    ]
+  },
+  {
+   "term": "Retrieval practice and fading",
+   "definition": "Two of the best-supported learning techniques: trying to recall or answer before seeing the answer, and withdrawing worked-out help step by step as skill grows (too much help slows experts down).",
+   "in_cybershield": "cybershield --think-first on (answers hidden until asked, nothing scored) and --learn-level (beginner, practitioner, expert: questions added, commands hidden as you close cases).",
+   "refs": []
   },
   {
    "term": "RFC 3161 timestamp",

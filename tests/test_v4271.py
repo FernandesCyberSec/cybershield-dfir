@@ -30,7 +30,7 @@ def test_questions_in_order_with_the_real_evidence():
     assert all(b[2].strip() for b in steps)
     # every response step is followed by its reason
     for i, b in enumerate(blocks):
-        if b[0] == "step" and not b[1].startswith(("Step ", "7. PRACTISE")):
+        if b[0] == "step" and not b[1].startswith(("Step ", "7. PRACTISE", "Command:", "All the questions:", "Open the scenario")):
             assert blocks[i + 1][0] == "card" and blocks[i + 1][1].startswith("Why: ")
 
 

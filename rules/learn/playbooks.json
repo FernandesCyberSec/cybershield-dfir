@@ -60,6 +60,11 @@
      "why": "Lists every user's crontab in one place.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not delete the cron file before copying it and its hash: it is the evidence of what was meant to run",
+    "Do not run the command it schedules to 'see what it does'",
+    "Do not assume root wrote it because the file belongs to root: check auditd for the writer"
    ]
   },
   "persistence-systemd": {
@@ -115,6 +120,11 @@
      "why": "Compare with what you expect on this machine.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not just disable the unit: copy it, its ExecStart program and their hashes first",
+    "Do not start the service to see what it does",
+    "Do not reboot before the evidence is kept: the program may delete itself at shutdown"
    ]
   },
   "persistence-ssh-key": {
@@ -161,6 +171,11 @@
      "why": "An attacker may have added keys for other accounts too.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not remove the key before saving authorized_keys and its hash: the key's fingerprint identifies the intruder's machine",
+    "Do not log in over SSH to the same account to investigate: you add noise to the same log",
+    "Do not keep the same password: a planted key usually means the account was already used"
    ]
   },
   "persistence-preload": {
@@ -197,6 +212,11 @@
      "why": "A hooked system cannot be trusted to report on itself: after the reboot run sudo rkhunter --check and sudo cybershield --scan full. Consider rebuilding.",
      "changes_system": true
     }
+   ],
+   "dont": [
+    "Do not delete /etc/ld.so.preload while programs are running from it without saving the library first",
+    "Do not trust ls, ps or netstat on this machine: a preload library can hide from them; use a live USB to check",
+    "Do not reboot and hope: the library loads again at every program start"
    ]
   },
   "apt-trust": {
@@ -245,6 +265,11 @@
      "why": "The doctor also flags unreadable files and keys no source uses.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not run apt update or install anything until the new source or key is explained",
+    "Do not delete the key or source before saving it: the URL and the key ID are the evidence",
+    "Do not assume a PPA is safe because a guide on the web suggested it"
    ]
   },
   "account": {
@@ -302,6 +327,11 @@
      "changes_system": false,
      "without": "awk -F: '$3 >= 1000 && $3 < 65534 {print $1, $3, $6, $7}' /etc/passwd; sudo ausearch -k cs_identity -i --start recent | tail -20"
     }
+   ],
+   "dont": [
+    "Do not delete the new account before saving its home folder, its passwd line and auth.log",
+    "Do not reuse the same password anywhere after an account was created without you",
+    "Do not overlook the groups: a new member of sudo or docker matters more than a new name"
    ]
   },
   "brute-force": {
@@ -341,6 +371,11 @@
      "why": "Prefer keys only (PasswordAuthentication no) and no root login.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not open the attacked service to the internet to 'see more'",
+    "Do not block only one address: check whether the attempts come from many and whether any succeeded",
+    "Do not ignore a single success after many failures: that is the alert that matters"
    ]
   },
   "privilege": {
@@ -382,6 +417,11 @@
      "changes_system": true,
      "without": "sudo ls -la --time-style=full-iso /etc/sudoers.d && sudo grep -rv '^#' /etc/sudoers.d/ && sudo visudo -c"
     }
+   ],
+   "dont": [
+    "Do not run the suspicious command again with sudo to reproduce it",
+    "Do not change the sudoers file before saving it and visudo -c",
+    "Do not assume the user is the attacker: their session may have been taken over"
    ]
   },
   "defence-impairment": {
@@ -431,6 +471,11 @@
      "changes_system": false,
      "without": "sudo lsattr /tmp /var/tmp /dev/shm 2>/dev/null | grep -- '-i-\\|-a-'"
     }
+   ],
+   "dont": [
+    "Do not restart the stopped tool before recording what stopped it (auditd, journal)",
+    "Do not clean logs or caches while investigating: you destroy what is left",
+    "Do not trust the machine's own tools fully: something that stops your monitoring may also hide"
    ]
   },
   "honeytoken": {
@@ -469,6 +514,11 @@
      "why": "If something searched for credentials, assume real ones it could reach are exposed: rotate them at the provider.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not open the decoy yourself to check it: you will raise the same alert and spoil the evidence",
+    "Do not delete the decoy: it is still watched and it is the trap",
+    "Do not kill the process before noting its exe, parent and network connections"
    ]
   },
   "network": {
@@ -512,6 +562,11 @@
      "changes_system": true,
      "without": "sudo tail -30 /var/log/suricata/fast.log"
     }
+   ],
+   "dont": [
+    "Do not visit the address or domain the IDS flagged from this machine",
+    "Do not disconnect before saving the connections (ss -tunap) and the processes behind them, unless damage is ongoing",
+    "Do not block one IP and consider it done: find the process that made the connection"
    ]
   },
   "ai-agent": {
@@ -567,6 +622,11 @@
      "why": "Rotate any key the agent or file could read, at the provider.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not run the agent or script again to see what it does",
+    "Do not paste the found key into any service to test it: revoke it at the provider",
+    "Do not delete the file before keeping a copy and its hash"
    ]
   },
   "clock": {
@@ -597,6 +657,11 @@
      "why": "Times recorded while the clock was wrong must be read with that error in mind (section B).",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not correct the clock by hand before noting the offset: the offset is the evidence",
+    "Do not compare event times across sources until the clock is fixed",
+    "Do not ignore a clock jump around other alerts: it can hide an intruder's activity"
    ]
   },
   "apparmor": {
@@ -619,6 +684,11 @@
      "why": "A program in a profile trying something new after an update is usually benign; a shell or download is not.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not disable or put the profile in complain mode to make the message go away",
+    "Do not assume the denial is a bug: check what the program tried to reach",
+    "Do not run the denied program unconfined to see what happens"
    ]
   },
   "generic": {
@@ -647,6 +717,11 @@
      "changes_system": true,
      "without": "cybershield --list"
     }
+   ],
+   "dont": [
+    "Do not delete or change anything before you have copied the evidence and its hash",
+    "Do not reboot or shut down before you have kept the volatile data (connections, processes)",
+    "Do not investigate from the account or machine you think is compromised when you can avoid it"
    ]
   },
   "local-auth-failure": {
@@ -695,6 +770,11 @@
      "changes_system": true,
      "without": "sudo grep -oE ' user=[a-z_][a-z0-9_-]*' /var/log/auth.log | sort | uniq -c | sort -rn | head"
     }
+   ],
+   "dont": [
+    "Do not keep typing passwords into a prompt you did not start",
+    "Do not ignore failures on a terminal you were not using: someone else may be at the keyboard",
+    "Do not reuse the same password after an unexplained failure on root or sudo"
    ]
   },
   "disk-full": {
@@ -731,6 +811,11 @@
      "why": "The vault must still verify; detections made while the disk was full may be missing, so note the period in any report.",
      "changes_system": false
     }
+   ],
+   "dont": [
+    "Do not delete logs or the vault to free space: move personal files instead",
+    "Do not run rm -rf on folders you have not looked into",
+    "Do not ignore detections made while the disk was full: note the period in any report"
    ]
   },
   "drift": {
@@ -774,6 +859,11 @@
      "why": "A maintenance window records who, when and why in the audit vault, so the change is explained instead of alerted. This is the change-management habit every SOC relies on.",
      "changes_system": true
     }
+   ],
+   "dont": [
+    "Do not undo the change before saving the --changes output and the files involved",
+    "Do not assume a change was a package because it looks like one: the report says whether dpkg explains it",
+    "Do not make changes by hand without a maintenance window: you turn your own work into alerts"
    ]
   }
  }

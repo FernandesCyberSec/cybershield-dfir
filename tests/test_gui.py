@@ -232,3 +232,33 @@ def test_console_learn_tab_has_the_risk_bridge(capture, tmp_path):
                           "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path))
     text = seen["result"]
     assert "WHICH RISK DOES THIS ALERT TOUCH?" in text and "Open RSK-RANSOMWARE in the risk centre" in text
+
+
+def visible_texts(w):
+    """Texts of the widgets that are placed on screen (an answer not yet revealed is not packed)."""
+    if w.winfo_manager() == "" and w.winfo_class() != "Tk":
+        return []
+    out = [str(w.cget("text"))] if w.winfo_class() in ("Label", "Button") else []
+    for c in w.winfo_children():
+        out += visible_texts(c)
+    return out
+
+
+def test_think_first_hides_answers_until_asked(capture, tmp_path):
+    os.makedirs(tmp_path / ".local" / "share" / "cybershield", exist_ok=True)
+    cs.set_learn_setting("think", "on", str(tmp_path / ".local" / "share" / "cybershield" / "academy-progress.json"))
+
+    def look(root):
+        tab = console_tabs(root)[3]
+        before = "\n".join(visible_texts(tab))
+        buttons = [w for w in _walk(tab) if w.winfo_class() == "Button" and w.cget("text") == "Show answer"]
+        buttons[0].invoke()
+        root.update()
+        return before, len(buttons), "\n".join(visible_texts(tab))
+    seen = capture(look)
+    cs.launch_triage_gui({"id": "cs-lin-011", "title": "Local Password Authentication Failure", "details": SU, "evidence": SU,
+                          "cvss": 4.0, "severity": "MEDIUM", "entry_digest": "ab" * 32}, _cfg(tmp_path))
+    before, n, after = seen["result"]
+    assert n >= 5 and "Think about your answer first" in before
+    assert "WHAT NOT TO DO?" in before and "Do not keep typing passwords" not in before
+    assert after.count("Think about your answer first") == before.count("Think about your answer first") - 1
