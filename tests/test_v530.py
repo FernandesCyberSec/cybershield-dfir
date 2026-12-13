@@ -159,3 +159,68 @@ def test_process_accounting_rotation_is_judged_on_the_disk(monkeypatch):
 def test_password_failure_lab_types_a_wrong_password():
     lab = cs.lab_cards()["cs-lin-011"][1]
     assert "sudo -k -S" in lab["cmd"] and "wrong-password" in lab["cmd"]
+
+
+# ---------------------------------------------------------------- 5.3.2
+
+def test_ephemeral_udp_sockets_are_one_item_per_program(tmp_path):
+    from tests.test_v500 import _host
+    root = _host(tmp_path)
+
+    def run(ports):
+        def r(cmd):
+            if cmd[0] == "ss":
+                return "".join(f"{pr} UNCONN 0 0 {a}:{p} 0.0.0.0:* " + (f'users:(("{n}",pid=1,fd=3))' if n else "") + "\n"
+                               for pr, a, p, n in ports)
+            return ""
+        return r
+    old = cs.drift_snapshot(root, run([("udp", "0.0.0.0", "34381", "firefox-bin"), ("udp", "0.0.0.0", "54707", None),
+                                       ("udp", "0.0.0.0", "5353", "avahi-daemon")]), suid_dirs=())
+    new = cs.drift_snapshot(root, run([("udp", "0.0.0.0", "46657", "firefox-bin"), ("udp", "0.0.0.0", "51774", None),
+                                       ("udp", "0.0.0.0", "47614", "firefox-bin"), ("udp", "0.0.0.0", "5353", "avahi-daemon")]),
+                            suid_dirs=())
+    assert [c for c in cs.drift_diff(old, new) if c[1] == "port"] == []            # Firefox picked other random ports
+    evil = cs.drift_snapshot(root, run([("udp", "0.0.0.0", "46657", "firefox-bin"), ("udp", "0.0.0.0", "40000", "backdoor"),
+                                        ("udp", "0.0.0.0", "5353", "avahi-daemon"), ("udp", "0.0.0.0", "53", "dnsmasq")]),
+                             suid_dirs=())
+    keys = {c[0]: c[2] for c in cs.drift_diff(new, evil) if c[1] == "port"}
+    assert keys == {"port:udp:0.0.0.0:ephemeral:backdoor": "added", "port:udp:0.0.0.0:53": "added"}
+
+
+def test_late_lab_detections_are_explained_only_with_a_recent_lab(tmp_path):
+    siem = tmp_path / "siem.jsonl"
+    cfg = {"vault_log": str(tmp_path / "audit.log")}
+    siem_path = cs.vault_paths(cfg)["siem"]
+    os.makedirs(os.path.dirname(siem_path), exist_ok=True)
+    now = cs._utc_epoch("2026-12-13T10:12:00Z")
+    with open(siem_path, "w") as f:
+        f.write(json.dumps({"timestamp": "2026-12-13T10:07:00Z", "severity": "LAB", "rule_id": None,
+                            "title": "Lab exercise LAB-20261213-100500 (started 2026-12-13T10:05:00Z) cs-lin-031 "
+                                     "result=detected after 116 s cleanup=OK by mint"}) + "\n")
+    assert cs.recent_lab(cfg, now) == "LAB-20261213-100500" and cs.recent_lab(cfg, now + 900) is None
+    late = "cybershield-fim: ATTR_REMOVED category=attr path=/tmp/cs-lab flags=i now=- owner=mint context=interactive"
+    e, seen = cs.explain_detection(cfg, {"id": "cs-lin-031"}, late, now=now)
+    assert e["id"] == "EXP-LAB-LATE" and "LAB-20261213-100500" in seen
+    assert cs.explain_detection(cfg, {"id": "cs-lin-031"}, late, now=now + 900) == (None, None)
+    other = late.replace("/tmp/cs-lab", "/usr/local/bin/x")
+    assert cs.explain_detection(cfg, {"id": "cs-lin-031"}, other, now=now) == (None, None)
+    del siem
+
+
+def test_prove_it_wording_for_one_exercise(monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    lines = []
+    cs.prove_it({}, ["cs-lin-011"], assume_yes=True, out=lines.append, run_one=lambda r: 0)
+    out = "\n".join(lines)
+    assert "1 harmless exercise." in out and "Left out" not in out and "about 1 minute (up to 2" in out
+
+
+def test_lab_waits_for_the_package_window_only_for_file_monitor_rules(monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    for rule, waits in (("cs-lin-011", False), ("cs-lin-014", True)):
+        lines, slept = [], []
+        calls = iter([30, 0, 0, 0])
+        cs.run_lab(rule, {}, assume_yes=True, timeout=0, out=lines.append, sleep=slept.append,
+                   window_left=lambda: next(calls), run=lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})(),
+                   detections=lambda: [])
+        assert any("installation ran" in l for l in lines) is waits

@@ -112,6 +112,39 @@
    "why": "When auditd loads its rules (at boot, or when CyberShield is installed), auditctl writes the watch on each decoy; the kernel records that with the decoy's key. auditctl does not read the file.",
    "check": "sudo ausearch -k cs_honeytoken -i | grep auditctl | tail -3 (CONFIG_CHANGE op=add_rule at boot or install time)",
    "lesson": "Read the record, not just the key: an audit key says which rule matched, the syscall and the program say what actually happened."
+  },
+  {
+   "id": "EXP-LAB-LATE",
+   "title": "A lab exercise's own files seen after it ended",
+   "rules": [
+    "cs-lin-001",
+    "cs-lin-005",
+    "cs-lin-011",
+    "cs-lin-013",
+    "cs-lin-014",
+    "cs-lin-015",
+    "cs-lin-017",
+    "cs-lin-018",
+    "cs-lin-019",
+    "cs-lin-024",
+    "cs-lin-025",
+    "cs-lin-026",
+    "cs-lin-027",
+    "cs-lin-031",
+    "cs-lin-032",
+    "cs-lin-033",
+    "cs-lin-034",
+    "cs-lin-035",
+    "cs-lin-037",
+    "cs-lin-039"
+   ],
+   "window": "lab",
+   "line_any": [
+    "cs-lab"
+   ],
+   "why": "Every lab exercise names what it creates cs-lab (/tmp/cs-lab, /etc/cron.d/cs-lab, cs-lab-user...). The file monitor scans once a minute, so it can see the exercise's file, or its cleanup, after the exercise was recorded and its alerts closed. Within 10 minutes of a recorded exercise, such a detection is recorded and explained instead of queued.",
+   "check": "cybershield --proofs (an exercise at that time) and ls -l the path in the detection (gone, or created by the exercise)",
+   "lesson": "An exercise must leave nothing behind, and its traces must never hide a real event: the explanation needs both a vault record of the exercise in the last 10 minutes and the exercise's own name in the detection. Anything else stays in the queue."
   }
  ]
 }

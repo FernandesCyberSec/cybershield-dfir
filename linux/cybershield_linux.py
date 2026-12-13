@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.1"
+__version__ = "5.3.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -966,7 +966,7 @@ def package_window_left(now=None, logs=PACKAGE_LOGS):
 EXPLANATIONS_PATHS = ["/etc/cybershield/explanations.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "explanations.json")]
 MAINTENANCE_FILE = "/etc/cybershield/maintenance.json"
 MAINTENANCE_MAX_MIN = 240
-EXPLANATION_WINDOWS = ("package", "maintenance", "always", "selfcheck")
+EXPLANATION_WINDOWS = ("package", "maintenance", "always", "selfcheck", "lab")
 SELFCHECK_FILE = "/run/cybershield/decoy-check.json"      # CyberShield's own decoy check: its pid, for 2 minutes at most
 
 
@@ -1087,6 +1087,32 @@ def active_selfcheck(now=None, path=None):
     return chk if isinstance(chk, dict) and (now or time.time()) <= float(chk.get("until", 0)) and chk.get("pid") else None
 
 
+LAB_LATE_SEC = 600          # a lab's own files can still be seen this long after its record (the FIM scans every minute)
+
+
+def recent_lab(cfg, now=None, path=None):
+    """The id of a lab exercise recorded in the vault in the last LAB_LATE_SEC, or None (reads the SIEM export's tail)."""
+    now = now or time.time()
+    try:
+        with open(path or vault_paths(cfg)["siem"], "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 65536))
+            tail = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(tail):
+        if '"LAB"' not in line:
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        m = re.search(r"Lab exercise (LAB-\d{8}-\d{6})", str(r.get("title", "")))
+        if r.get("severity") == "LAB" and m and 0 <= now - _utc_epoch(r.get("timestamp")) <= LAB_LATE_SEC:
+            return m.group(1)
+    return None
+
+
 def explain_detection(cfg, alert, line, now=None, data=None, package=None, maintenance=None):
     """The first explanation that holds for this detection: (explanation, what was seen) or (None, None)."""
     data = data or load_explanations()
@@ -1108,6 +1134,11 @@ def explain_detection(cfg, alert, line, now=None, data=None, package=None, maint
             if not chk or f" pid={chk['pid']} " not in f" {text} ":
                 continue
             seen = f"CyberShield's own decoy integrity check (pid {chk['pid']}, started by {chk.get('by', '?')})"
+        elif e["window"] == "lab":
+            lab = recent_lab(cfg, now)
+            if not lab:
+                continue
+            seen = f"lab exercise {lab} recorded in the vault less than {LAB_LATE_SEC // 60} min before"
         elif e["window"] == "maintenance":
             w = active_maintenance(cfg, now) if maintenance is None else maintenance
             if not w:
@@ -1133,6 +1164,16 @@ PRIV_GROUPS = ("root", "sudo", "wheel", "adm", "admin", "docker", "lxd", "libvir
 SUID_DIRS = ("/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/usr/lib", "/usr/libexec", "/opt")
 AUTOSTART_GLOBS = ("/etc/xdg/autostart/*.desktop", "/home/*/.config/autostart/*.desktop", "/root/.config/autostart/*.desktop")
 DRIFT_FILE_CATS = ("ssh_keys", "cron", "systemd", "preload", "apt")          # from FIM_TARGETS
+def _ephemeral_ports(root="/"):
+    """The kernel's range for ports chosen at random by programs (net.ipv4.ip_local_port_range)."""
+    try:
+        with open(_rooted(root, "/proc/sys/net/ipv4/ip_local_port_range"), "r", encoding="utf-8") as f:
+            lo, hi = (int(x) for x in f.read().split()[:2])
+            return lo, hi
+    except (OSError, ValueError):
+        return 32768, 60999
+
+
 DRIFT_ALERT_CATS = ("account", "group", "sudoers", "suid", "autostart", "port")   # the FIM already alerts on the others
 DRIFT_ATTACK = {"account": "T1136.001 Create Account: Local Account", "group": "T1098 Account Manipulation",
                 "sudoers": "T1548.003 Sudo and Sudo Caching", "suid": "T1548.001 Setuid and Setgid",
@@ -1217,6 +1258,7 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
                 if stat.S_ISREG(st.st_mode) and st.st_mode & (stat.S_ISUID | stat.S_ISGID):
                     path = "/" + os.path.relpath(real, root) if root not in ("/", "") else real
                     add(f"suid:{path}", "suid", f"mode={stat.S_IMODE(st.st_mode):o} owner={st.st_uid} sha256={_sha_or_none(real)}", path)
+    eph = _ephemeral_ports(root)
     for line in runner(["ss", "-H", "-ltnup"]).splitlines():
         f = line.split()
         if len(f) < 5:
@@ -1226,7 +1268,14 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
         proc = re.search(r'users:\(\("([^"]+)"', line)
         bare = addr.strip("[]").split("%", 1)[0]
         exposed = not (bare.startswith("127.") or bare.startswith("::ffff:127.") or bare in ("::1", "localhost"))
-        add(f"port:{proto}:{addr}:{port}", "port", proc.group(1) if proc else "?", None, exposed)
+        prog = proc.group(1) if proc else "?"
+        if proto == "udp" and port.isdigit() and eph[0] <= int(port) <= eph[1]:
+            # Browsers (WebRTC, QUIC), DNS and mDNS clients open UDP sockets on random ports in the ephemeral range all
+            # the time: one item per program and address, so only a new program receiving there is a change.
+            if prog != "?":
+                add(f"port:udp:{addr}:ephemeral:{prog}", "port", prog, None, exposed)
+            continue
+        add(f"port:{proto}:{addr}:{port}", "port", prog, None, exposed)
     for line in runner(["dpkg-query", "-W", "-f", "${Package}\t${Version}\n"]).splitlines():
         if "\t" in line:
             name, ver = line.split("\t", 1)
@@ -4191,7 +4240,8 @@ def run_lab(rule, cfg, assume_yes=False, timeout=LAB_TIMEOUT_SEC, cards=None, ru
     if not assume_yes and _ask_safely(ask, "Type RUN to start (anything else cancels): ").strip().upper() != "RUN":
         out("Cancelled; nothing was run.")
         return 2
-    left = window_left()
+    sensor = next((r.get("sensor", "") for r in load_sigma_rules("linux") if r["id"] == expect), "")
+    left = window_left() if str(sensor).startswith("CyberShield") else 0      # only the file monitor uses that window
     if left:
         out(f"\nA package or CyberShield installation ran in the last {PACKAGE_WINDOW_SEC // 60} minutes. Until {left} s from now, "
             "file changes are attributed to it (context=package-manager) and rules such as this one ignore them, so the "
@@ -4271,7 +4321,8 @@ def lab_record(cfg, spec, settle=5, sleep=time.sleep):
     closed = 0
     states = alert_states(cfg)
     for a in all_alerts(cfg):
-        ours = a.get("id") == rule or any("--lab-record" in str(v) for v in a.values())   # also the sudo of this record
+        # its rule, the sudo of this record, and any rule that saw the exercise's own files (named cs-lab)
+        ours = a.get("id") == rule or any("--lab-record" in str(v) or "cs-lab" in str(v) for v in a.values())
         if (ours and _utc_epoch(a.get("timestamp")) >= t0 - 1
                 and states.get(a.get("entry_digest"), {"state": "new"})["state"] != "closed"):
             ok, _ = triage_alert(cfg, a["entry_digest"], "close", "benign", f"lab exercise {lab_id}")
@@ -4370,8 +4421,9 @@ def prove_it(cfg, rules=None, network=False, assume_yes=False, cards=None, run_o
         chosen = list(dict.fromkeys(rules))
     else:
         chosen = [r for r in labs if network or not labs[r][1].get("network")]
-    skipped = [r for r in labs if r not in chosen and labs[r][1].get("network")]
-    out(f"PROVE IT: {len(chosen)} harmless exercises, one after the other. Each runs a command the rule is built to catch, "
+    skipped = [] if rules else [r for r in labs if r not in chosen and labs[r][1].get("network")]
+    n = len(chosen)
+    out(f"PROVE IT: {n} harmless exercise{'s, one after the other' if n != 1 else ''}. Each runs a command the rule is built to catch, "
         "waits for the detection (up to 2 min), undoes what it created and records the result in the audit vault; "
         "its alerts are closed as benign with the exercise id.\n")
     for rid in chosen:
@@ -4379,7 +4431,8 @@ def prove_it(cfg, rules=None, network=False, assume_yes=False, cards=None, run_o
         out(f"  {rid}  {title}\n           {lab['cmd']}" + (f"\n           undo: {lab['cleanup']}" if lab.get("cleanup") else ""))
     if skipped:
         out(f"\nLeft out (they contact the internet; add --network): {', '.join(skipped)}")
-    out("\nIt takes about 10 to 20 minutes; sudo asks for your password when it no longer remembers it. Only the alerts "
+    mins = max(1, round(n * 0.8))
+    out(f"\nIt takes about {mins} minute{'s' if mins != 1 else ''} (up to {2 * n} if detections are slow); sudo asks for your password when it no longer remembers it. Only the alerts "
         "of the rule being exercised, raised during its exercise, are closed: anything else raised meanwhile stays open.")
     if not assume_yes and _ask_safely(ask, "Type RUN to start (anything else cancels): ").strip().upper() != "RUN":
         out("Cancelled; nothing was run.")

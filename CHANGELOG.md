@@ -4,6 +4,14 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.2] - 2026-12-13 (content 2026.12.13.3)
+Content 2026.12.13.3 needs engine 5.3.2 (a new explanation window).
+
+### Fixed
+- What changed (cs-lin-039) reported every random UDP port of Firefox (WebRTC, QUIC) and of short-lived clients as an exposed port added or removed. UDP sockets in the kernel's ephemeral range are now one item per program and address: only a new program receiving there is a change; fixed ports are compared as before.
+- A lab exercise's own files could raise alerts of another rule (the cs-lin-032 exercise's cleanup removing the immutable attribute raised cs-lin-031) or be seen by the file monitor after the exercise was recorded. The exercise's record now also closes alerts of any rule that name its files (cs-lab), and EXP-LAB-LATE explains such detections for 10 minutes after a recorded exercise; both need the exercise's own name in the detection.
+- `--prove-it` with one rule: singular wording, no "left out" line, a time estimate for the number of exercises. A lab waits for the end of a package installation's window only when its rule reads the file monitor.
+
 ## [5.3.1] - 2026-12-13 (content 2026.12.13.2)
 Content 2026.12.13.2 needs engine 5.3.1 (a new rule field).
 
