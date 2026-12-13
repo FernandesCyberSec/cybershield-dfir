@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.2"
+__version__ = "5.3.3"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1283,9 +1283,24 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
     return {"taken": now or time.time(), "items": items}
 
 
-def drift_diff(old, new):
+def _ports_by_program(items, eph):
+    """Snapshots from before 5.3.2 kept every UDP port in the ephemeral range: compared in today's form (one item per
+    program and address), so a change of format is never reported as a change of the computer."""
+    out = {}
+    for k, it in items.items():
+        m = re.match(r"^port:udp:(.+):(\d+)$", k)
+        if it.get("cat") == "port" and m and eph[0] <= int(m.group(2)) <= eph[1]:
+            if it.get("v", "?") != "?":
+                out.setdefault(f"port:udp:{m.group(1)}:ephemeral:{it['v']}", it)
+            continue
+        out[k] = it
+    return out
+
+
+def drift_diff(old, new, eph=None):
     """[(key, cat, change, before, after)] with change in added, removed, changed."""
-    a, b = old.get("items", {}), new.get("items", {})
+    eph = eph or _ephemeral_ports()
+    a, b = _ports_by_program(old.get("items", {}), eph), _ports_by_program(new.get("items", {}), eph)
     out = []
     for k in sorted(set(a) | set(b)):
         if k not in a:

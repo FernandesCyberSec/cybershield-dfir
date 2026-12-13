@@ -224,3 +224,15 @@ def test_lab_waits_for_the_package_window_only_for_file_monitor_rules(monkeypatc
                    window_left=lambda: next(calls), run=lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})(),
                    detections=lambda: [])
         assert any("installation ran" in l for l in lines) is waits
+
+
+def test_a_snapshot_from_before_5_3_2_compares_in_todays_form():
+    """Real case (2026-12-13): the first comparison after installing 5.3.2 must not report Firefox's ports again."""
+    it = lambda v: {"cat": "port", "v": v, "exposed": True}          # noqa: E731
+    old = {"items": {"port:udp:0.0.0.0:33760": it("firefox-bin"), "port:udp:0.0.0.0:34476": it("firefox-bin"),
+                     "port:udp:0.0.0.0:51774": it("?"), "port:udp:0.0.0.0:5353": it("avahi-daemon")}}
+    new = {"items": {"port:udp:0.0.0.0:ephemeral:firefox-bin": it("firefox-bin"), "port:udp:0.0.0.0:5353": it("avahi-daemon")}}
+    assert cs.drift_diff(old, new, eph=(32768, 60999)) == []
+    gone = {"items": {"port:udp:0.0.0.0:5353": it("avahi-daemon")}}
+    assert [(c[0], c[2]) for c in cs.drift_diff(old, gone, eph=(32768, 60999))] == [
+        ("port:udp:0.0.0.0:ephemeral:firefox-bin", "removed")]

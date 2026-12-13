@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.3] - 2026-12-13 (content 2026.12.13.3)
+### Fixed
+- The first comparison after installing 5.3.2 would have reported every Firefox UDP port of the previous snapshot as removed and each program as added: snapshots taken before 5.3.2 are now compared in the new form (one item per program for ephemeral UDP ports), so a change of format is never a change of the computer.
+
 ## [5.3.2] - 2026-12-13 (content 2026.12.13.3)
 Content 2026.12.13.3 needs engine 5.3.2 (a new explanation window).
 
