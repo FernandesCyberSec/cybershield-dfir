@@ -1,6 +1,6 @@
 {
  "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance.",
- "verified": "2026-12-10",
+ "verified": "2026-12-13",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
@@ -1139,6 +1139,76 @@
    "doc": "CSF",
    "provision": "RC.RP-01",
    "title": "The recovery portion of the incident response plan is executed once initiated from the incident response process"
+  },
+  "ISO27001-A.7.13": {
+   "doc": "ISO27001",
+   "provision": "A.7.13",
+   "title": "Equipment maintenance"
+  },
+  "ISO27001-A.7.5": {
+   "doc": "ISO27001",
+   "provision": "A.7.5",
+   "title": "Protecting against physical and environmental threats"
+  },
+  "ISO27001-A.5.9": {
+   "doc": "ISO27001",
+   "provision": "A.5.9",
+   "title": "Inventory of information and other associated assets"
+  },
+  "ISO27001-A.5.19": {
+   "doc": "ISO27001",
+   "provision": "A.5.19",
+   "title": "Information security in supplier relationships"
+  },
+  "ISO27001-A.5.22": {
+   "doc": "ISO27001",
+   "provision": "A.5.22",
+   "title": "Monitoring, review and change management of supplier services"
+  },
+  "ISO27001-A.5.23": {
+   "doc": "ISO27001",
+   "provision": "A.5.23",
+   "title": "Information security for use of cloud services"
+  },
+  "CSF-GV.SC-04": {
+   "doc": "CSF",
+   "provision": "GV.SC-04",
+   "title": "Suppliers are known and prioritized by criticality"
+  },
+  "CSF-GV.SC-07": {
+   "doc": "CSF",
+   "provision": "GV.SC-07",
+   "title": "The risks posed by a supplier, their products and services, and other third parties are understood, recorded, prioritized, assessed, responded to, and monitored over the course of the relationship"
+  },
+  "FAIR-LEF": {
+   "doc": "FAIR",
+   "provision": "Loss Event Frequency",
+   "title": "How often, within a given time frame, a loss is expected to occur (threat event frequency times vulnerability)"
+  },
+  "FAIR-LM": {
+   "doc": "FAIR",
+   "provision": "Loss Magnitude",
+   "title": "The probable size of the loss from one event: primary (direct) and secondary (reactions of others)"
+  },
+  "FAIR-RANGES": {
+   "doc": "FAIR",
+   "provision": "Calibrated estimates",
+   "title": "Estimates given as ranges (minimum, most likely, maximum) and combined by Monte Carlo simulation into a distribution of annual loss"
+  },
+  "CSF-PR.PS-03": {
+   "doc": "CSF",
+   "provision": "PR.PS-03",
+   "title": "Hardware is maintained, replaced, and removed commensurate with risk"
+  },
+  "CSF-PR.IR-02": {
+   "doc": "CSF",
+   "provision": "PR.IR-02",
+   "title": "The organization's technology assets are protected from environmental threats"
+  },
+  "CSF-ID.AM-01": {
+   "doc": "CSF",
+   "provision": "ID.AM-01",
+   "title": "Inventories of hardware managed by the organization are maintained"
   }
  }
 }

@@ -183,9 +183,9 @@ def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeyp
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     labels, radios, text = seen["result"]
-    assert len(labels) == 6 and radios == 15                # five questions, yes / partly / no each
+    assert len(labels) == 6 and radios == 27                # nine questions, yes / partly / no each
     assert labels[0].startswith("Risk centre")
-    assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 5
+    assert set(cs.load_risk_profile(path)["answers"].values()) == {"yes"} and len(cs.load_risk_profile(path)["answers"]) == 9
     assert "CONTROL SELF-ASSESSMENT" in text and "CTL-MFA" in text
 
 
@@ -204,7 +204,7 @@ def test_risk_centre_tabs_heat_map_questions_and_a_decision(capture, tmp_path, m
         root.nametowidget(mb.cget("menu")).invoke(0)
         root.update()
         win = next(w for w in root.winfo_children() if w.winfo_class() == "Toplevel")
-        for _ in range(100):
+        for _ in range(400):
             root.update()
             if getattr(win, "risk_state", {}).get("rows"):
                 break
@@ -230,12 +230,14 @@ def test_risk_centre_tabs_heat_map_questions_and_a_decision(capture, tmp_path, m
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     tabs, rows, text, items = seen["result"]
-    assert tabs == ["Overview", "Register", "Treatment", "Controls", "Continuity (BIA)", "Gap analysis", "Standards"]
-    assert len(rows) == 6 and items > 25                                # 25 cells plus the scenario markers
+    assert tabs == ["Overview", "Register", "Treatment", "Controls", "Continuity (BIA)", "Gap analysis", "Euros (FAIR)",
+                    "Insurance & third parties", "Standards"]
+    assert len(rows) == 8 and items > 25                                # 25 cells plus the scenario markers
     for part in ("Key risk indicators", "Why this likelihood?", "Which treatment, and why not the others?",
                  "Does it actually work?", "Is it preventive, detective, corrective or recovery?", "Treatment plan",
                  "ISO/IEC 27001:2022 6.1.2 d) 2)", "Approval and acceptance of residual risk", "Business impact analysis",
-                 "AST-FILES", "GAP ANALYSIS", "CIS CONTROLS V8.1 SAFEGUARDS", "CONTINUITY GAPS"):
+                 "AST-FILES", "GAP ANALYSIS", "CIS CONTROLS V8.1 SAFEGUARDS", "CONTINUITY GAPS", "RISK IN EUROS",
+                 "INSURANCE READINESS", "THIRD PARTIES", "What could it cost in a year?", "Expected €"):
         assert part in text, part
     rec = cs.load_risk_profile(path)["treatments"]["RSK-ACCOUNT"]
     assert rec["option"] == "mitigate" and rec["reason"].startswith("turn on two-factor")

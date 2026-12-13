@@ -17,6 +17,8 @@ import argparse
 import errno
 import gc
 import getpass
+import random
+import math
 import gzip
 import hashlib
 import hmac
@@ -43,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.7"
+__version__ = "5.4.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -6524,6 +6526,29 @@ def _ctl_sudomfa(probe, ctl):
     return "FAIL", "sudo asks only for your password (no pam_u2f, TOTP or OATH module in /etc/pam.d/sudo or common-auth)"
 
 
+def _ctl_smart(probe, ctl):
+    """Disk health from SMART: every disk PASSED = PASS, a disk FAILED = FAIL; smartmontools missing = FAIL (nobody reads
+    the warnings); without root the answer is UNKNOWN (smartctl needs it)."""
+    if not (probe.exists("/usr/sbin/smartctl") or probe.exists("/usr/bin/smartctl")):
+        return "FAIL", "smartmontools is not installed: nothing reads the disks' own warnings"
+    if probe.euid != 0:
+        return "UNKNOWN", "smartctl needs root: sudo cybershield --controls"
+    devs = [l.split()[0] for l in probe.run(["smartctl", "--scan"]).splitlines() if l.startswith("/dev/")]
+    if not devs:
+        return "UNKNOWN", "smartctl --scan found no disk it can read"
+    res = {}
+    for d in devs:
+        out = probe.run(["smartctl", "-H", d])
+        res[d] = "PASSED" if re.search(r"PASSED|: OK\b", out) else "FAILED" if re.search(r"FAILED", out) else "?"
+    detail = ", ".join(f"{d} {v}" for d, v in res.items())
+    if any(v == "FAILED" for v in res.values()):
+        return "FAIL", f"a disk reports failure: {detail} (copy your data now)"
+    smartd = probe.run(["systemctl", "is-active", "smartd.service"]).strip() == "active"
+    if all(v == "PASSED" for v in res.values()):
+        return ("PASS" if smartd else "PARTIAL"), detail + ("; smartd watches them" if smartd else "; smartd is not running, so nobody is warned between checks")
+    return "PARTIAL", detail + " (some disks give no health status)"
+
+
 def _ctl_monitoring(probe, ctl):
     parts = {"CyberShield": probe.run(["systemctl", "is-active", "cybershield-dfir.service"]).strip() == "active",
              "auditd": probe.run(["systemctl", "is-active", "auditd.service"]).strip() == "active",
@@ -6747,7 +6772,8 @@ def _ctl_privatedata(probe, ctl):
 CONTROL_CHECKS = {"updates": _ctl_updates, "autoupdate": _ctl_autoupdate, "eol": _ctl_eol, "encryption": _ctl_encryption,
                   "firewall": _ctl_firewall, "remote": _ctl_remote, "backup": _ctl_backup, "screenlock": _ctl_screenlock,
                   "admin": _ctl_admin, "monitoring": _ctl_monitoring, "apparmor": _ctl_apparmor,
-                  "privatedata": _ctl_privatedata, "sudomfa": _ctl_sudomfa}
+                  "privatedata": _ctl_privatedata, "sudomfa": _ctl_sudomfa,
+                  "smart": _ctl_smart}
 
 
 CONTROL_TYPES = ("preventive", "detective", "corrective", "recovery")
@@ -7285,6 +7311,7 @@ RISK_QUESTION_REFS = {
     "Is it preventive, detective, corrective or recovery?": ["ISO27001-6.1.3b"],
     "What happens if it fails silently?": ["ISO31000-6.6", "ISO27001-9.1"],
     "How long can I live without it?": ["ISO22301-8.2.2", "ISO22300-3", "SP80034-3.2", "ISO27001-A.5.30"],
+    "What could it cost in a year?": ["FAIR-2.1", "FAIR-LEF", "FAIR-LM", "FAIR-RANGES", "ISO27005-7.3.2"],
 }
 RISK_PROCESS = (   # (step, references, where in CyberShield)
     ("Context and risk criteria (appetite, scales)", ["ISO31000-6.3.4", "ISO27001-6.1.2a1", "ISO27005-6.4.3.4", "CSF-GV.RM-01",
@@ -7310,9 +7337,319 @@ RISK_PROCESS = (   # (step, references, where in CyberShield)
                                                           "CSF-ID.AM-05"], "--bia and --bia-set; Risk centre > Continuity"),
     ("Gap analysis and Statement of Applicability", ["ISO27001-6.1.3c", "ISO27001-6.1.3d", "ISO27005-8.4", "ISO27005-8.5"],
      "--gap-analysis CIS|ISO27001|CSF; Risk centre > Gap analysis"),
+    ("Quantitative analysis in euros (FAIR)", ["FAIR-2.1", "FAIR-LEF", "FAIR-LM", "FAIR-RANGES", "ISO27005-7.3.2", "ISO31000-6.4.3"],
+     "--fair and --fair-set; Risk centre > Euros (FAIR)"),
+    ("Physical and environmental risks", ["ISO27001-A.7.5", "ISO27001-A.7.8", "ISO27001-A.7.9", "ISO27001-A.7.11", "ISO27001-A.7.13"],
+     "RSK-THEFT, RSK-FIREWATER, RSK-POWERHW; CTL-DISKHEALTH, CTL-UPS, CTL-FIRESAFE"),
+    ("Risk transfer and insurance readiness", ["ISO31000-6.5.2", "ISO27005-8.2", "ISO27001-A.5.9"],
+     "--insurance; CTL-INVENTORY, CTL-HOMEINS"),
+    ("Third parties and suppliers", ["ISO27001-A.5.19", "ISO27001-A.5.21", "ISO27001-A.5.22", "ISO27001-A.5.23", "CSF-GV.SC-04",
+                                     "CSF-GV.SC-07"], "--third-parties and --third-party-set"),
     ("Continuity strategies, plans and exercises", ["ISO22301-8.3", "ISO22301-8.4", "ISO22301-8.5", "ISO27001-A.5.29", "CSF-RC.RP-01"],
      "backups kept offline, restore tests, the incident contacts and the playbooks"),
 )
+
+
+# --------------------------------------------------------------------------- risk in euros (FAIR), property, insurance, third parties (v5.4)
+# The 5 x 5 register says which risk is worse; a decision about money needs money. FAIR (Factor Analysis of Information
+# Risk, Open FAIR) states a risk as how often a loss happens (loss event frequency, per year) and how big one loss is
+# (loss magnitude), each as a range (minimum, most likely, maximum), and combines them by Monte Carlo simulation into a
+# distribution of annual loss: the expected loss (mean) and a bad year (90th percentile). Estimates are CyberShield's
+# starting values for a home computer, editable per scenario; the arithmetic is shown so you can disagree with it.
+
+FAIR_YEARS = 10000                      # simulated years per scenario
+FAIR_GUI_YEARS = 2000                   # fewer for the live sliders
+FAIR_CONTROL_FACTOR = 0.7               # a passing control with weight "by" multiplies its factor by 0.7 ** by
+FAIR_SEEN_FACTOR = 1.5                  # queued alerts not closed as benign raise the frequency, like +1 on the 5 x 5 scale
+THIRD_PARTY_QUESTIONS = (
+    ("mfa", "Is the account protected by a second factor (a security key or an app, not SMS only)?"),
+    ("recovery", "Are its recovery codes or recovery contact kept somewhere other than this computer and that account?"),
+    ("copy", "Do you have your own copy of what it holds (export, backup) that you could restore elsewhere?"),
+    ("fallback", "If it were unavailable for a week, do you have another way (a second provider, an offline method)?"),
+)
+THIRD_PARTY_ANSWERS = ("yes", "partly", "no", "n/a")
+
+
+def _pert(rng, lo, ml, hi, lamb=4.0):
+    """One draw from a beta-PERT distribution (the usual choice for expert ranges: most weight near the most likely)."""
+    if hi <= lo:
+        return float(lo)
+    ml = min(max(ml, lo), hi)
+    a = 1 + lamb * (ml - lo) / (hi - lo)
+    b = 1 + lamb * (hi - ml) / (hi - lo)
+    return lo + rng.betavariate(a, b) * (hi - lo)
+
+
+def _poisson(rng, lam):
+    if lam <= 0:
+        return 0
+    if lam > 30:                                        # normal approximation for large rates
+        return max(0, int(round(rng.gauss(lam, math.sqrt(lam)))))
+    limit, k, p = math.exp(-lam), 0, rng.random()
+    while p > limit:
+        k += 1
+        p *= rng.random()
+    return k
+
+
+def fair_simulate(lef, loss, years=FAIR_YEARS, seed="cybershield"):
+    """Annual losses of `years` simulated years. lef and loss are (min, most likely, max). Reproducible: same seed, same
+    numbers, so a report can be checked."""
+    rng = random.Random(seed)
+    out = []
+    for _ in range(years):
+        n = _poisson(rng, _pert(rng, *lef))
+        out.append(sum(_pert(rng, *loss) for _ in range(n)))
+    return out
+
+
+def fair_stats(annual):
+    s = sorted(annual)
+    n = len(s)
+    q = lambda p: s[min(n - 1, int(p * n))]          # noqa: E731
+    return {"ale": sum(s) / n, "p50": q(0.5), "p90": q(0.9), "p95": q(0.95), "p_any": sum(1 for v in s if v > 0) / n}
+
+
+def fair_inputs(sc, profile=None):
+    """(lef, loss, source) for a scenario: your estimate (cybershield --fair-set) or CyberShield's starting values."""
+    mine = ((profile or {}).get("fair") or {}).get(sc["id"]) or {}
+    base = sc.get("fair") or {}
+    lef = mine.get("lef") or base.get("lef")
+    loss = mine.get("loss") or base.get("loss")
+    if not lef or not loss:
+        return None, None, None
+    return [float(x) for x in lef], [float(x) for x in loss], ("your estimate" if mine else "CyberShield's starting values")
+
+
+def _factors(sc, status, override=None):
+    """Multipliers on frequency and on loss from the controls as they are (or as `override` says, for what-ifs)."""
+    f = {"likelihood": 1.0, "impact": 1.0}
+    for c in sc.get("controls", []):
+        st = (override or {}).get(c["id"], status.get(c["id"], "UNKNOWN"))
+        credit = CONTROL_CREDIT.get(st, 0.0)
+        f[c["on"]] *= 1 - credit * (1 - FAIR_CONTROL_FACTOR ** float(c["by"]))
+    return f["likelihood"], f["impact"]
+
+
+def fair_scenario(sc, status, profile=None, seen=0, years=FAIR_YEARS, override=None):
+    """{'inherent': stats, 'residual': stats, 'lef', 'loss', 'source', 'factors'} or None without estimates."""
+    lef, loss, source = fair_inputs(sc, profile)
+    if not lef:
+        return None
+    raise_ = FAIR_SEEN_FACTOR if seen else 1.0
+    lef0 = [x * raise_ for x in lef]
+    fl, fm = _factors(sc, status, override)
+    seed = sc["id"]
+    inh = fair_stats(fair_simulate(lef0, loss, years, seed))
+    res = fair_stats(fair_simulate([x * fl for x in lef0], [x * fm for x in loss], years, seed))
+    return {"inherent": inh, "residual": res, "lef": lef0, "loss": loss, "source": source, "factors": (fl, fm), "seen": bool(seen)}
+
+
+def fair_control_value(sc, status, profile=None, seen=0, years=FAIR_GUI_YEARS):
+    """[(control id, status, euros a year it saves now, euros a year more it would save at PASS)]."""
+    now = fair_scenario(sc, status, profile, seen, years)
+    if not now:
+        return []
+    out = []
+    for c in sc.get("controls", []):
+        st = status.get(c["id"], "UNKNOWN")
+        off = fair_scenario(sc, status, profile, seen, years, {c["id"]: "FAIL"})["residual"]["ale"]
+        on = fair_scenario(sc, status, profile, seen, years, {c["id"]: "PASS"})["residual"]["ale"]
+        out.append((c["id"], st, off - now["residual"]["ale"], now["residual"]["ale"] - on))
+    out.sort(key=lambda x: -(x[2] + x[3]))
+    return out
+
+
+def fair_register(results, rows, profile=None, years=FAIR_YEARS):
+    """[(scenario, fair result)] for every scenario with estimates, in register order, and the portfolio total."""
+    status = {c["id"]: s for c, s, _ in results}
+    out, inh_years, res_years = [], [0.0] * years, [0.0] * years
+    for sc, r in rows:
+        f = fair_scenario(sc, status, profile, r.get("seen", 0), years)
+        if not f:
+            continue
+        out.append((sc, f))
+        fl, fm = f["factors"]
+        for i, v in enumerate(fair_simulate(f["lef"], f["loss"], years, sc["id"])):
+            inh_years[i] += v
+        for i, v in enumerate(fair_simulate([x * fl for x in f["lef"]], [x * fm for x in f["loss"]], years, sc["id"])):
+            res_years[i] += v
+    total = {"inherent": fair_stats(inh_years), "residual": fair_stats(res_years)} if out else None
+    return out, total
+
+
+def _eur(v):
+    return f"€{v:,.0f}".replace(",", " ")
+
+
+def set_fair(sid, lef=None, loss=None, reset=False, data=None, path=None):
+    """Stores your own estimate for a scenario: lef and loss as 'min,most likely,max'."""
+    data = data or load_controls()
+    if sid not in {s["id"] for s in data.get("scenarios", [])}:
+        return False, f"No scenario {sid}: cybershield --fair lists them."
+    prof = load_risk_profile(path)
+    fair = dict(prof.get("fair") or {})
+    if reset:
+        fair.pop(sid, None)
+        save_risk_profile(None, path, extra={"fair": fair})
+        return True, f"[OK] {sid}: back to CyberShield's starting values."
+    rec = dict(fair.get(sid) or {})
+    for key, val, lo_hi in (("lef", lef, (0, 365)), ("loss", loss, (0, 10_000_000))):
+        if val is None:
+            continue
+        try:
+            nums = [float(x) for x in str(val).replace(";", ",").split(",")]
+        except ValueError:
+            return False, f"--{key} takes three numbers: minimum,most likely,maximum (e.g. 0.05,0.2,1)."
+        if len(nums) != 3 or not (lo_hi[0] <= nums[0] <= nums[1] <= nums[2] <= lo_hi[1]):
+            return False, (f"--{key} takes minimum <= most likely <= maximum, between {lo_hi[0]} and {lo_hi[1]:g}"
+                           + (" events a year." if key == "lef" else " euros per event."))
+        rec[key] = nums
+    if not rec:
+        return False, "Give --lef and/or --loss (or --reset)."
+    fair[sid] = rec
+    save_risk_profile(None, path, extra={"fair": fair})
+    return True, f"[OK] {sid}: your estimate saved ({', '.join(f'{k} {v}' for k, v in rec.items())})."
+
+
+def fair_text(results, rows, profile=None, sid=None):
+    status = {c["id"]: s for c, s, _ in results}
+    reg, total = fair_register(results, rows, profile)
+    out = ["RISK IN EUROS — FAIR (Factor Analysis of Information Risk), Monte Carlo over "
+           f"{FAIR_YEARS} simulated years per scenario", "",
+           "How often a loss happens (events a year) x how big one loss is (euros), each a range (min, most likely, max).",
+           "Expected = the average year. Bad year = 1 year in 10 is worse than this (90th percentile).", ""]
+    if not reg:
+        return "\n".join(out + ["No scenario has estimates."])
+    if sid:
+        hit = [(sc, f) for sc, f in reg if sc["id"] == sid]
+        if not hit:
+            return f"No estimates for {sid}."
+        sc, f = hit[0]
+        seen = next((r.get("seen", 0) for s, r in rows if s["id"] == sid), 0)
+        out += [f"{sc['id']}  {sc['title']}  ({f['source']})",
+                f"  Frequency: {f['lef'][0]:g} / {f['lef'][1]:g} / {f['lef'][2]:g} events a year"
+                + (f" (raised x{FAIR_SEEN_FACTOR:g} by queued alerts)" if f["seen"] else ""),
+                f"  One loss: {_eur(f['loss'][0])} / {_eur(f['loss'][1])} / {_eur(f['loss'][2])}. {sc['fair'].get('loss_why', '')}",
+                f"  Your controls multiply the frequency by {f['factors'][0]:.2f} and the loss by {f['factors'][1]:.2f}", "",
+                f"  {'':<10}{'Expected/yr':>14}{'Bad year (P90)':>16}{'P95':>12}{'Chance of any loss':>22}"]
+        for k in ("inherent", "residual"):
+            s = f[k]
+            out.append(f"  {k.capitalize():<10}{_eur(s['ale']):>14}{_eur(s['p90']):>16}{_eur(s['p95']):>12}{s['p_any'] * 100:>21.0f}%")
+        out += ["", "  What each control is worth (euros a year):"]
+        for cid, st, saves, more in fair_control_value(sc, status, profile, seen):
+            out.append(f"    {cid:<16} {st:<8} saves {_eur(saves):>9} now" + (f", {_eur(more)} more at PASS" if more >= 1 else ""))
+        out += ["", f"  Your own estimate: cybershield --fair-set {sid} --lef 0.05,0.2,1 --loss 200,1000,5000 (--reset to undo)"]
+    else:
+        out.append(f"{'Scenario':<44}{'Expected/yr':>13}{'Bad year':>12}   {'Inherent exp.':>14}")
+        for sc, f in sorted(reg, key=lambda x: -x[1]["residual"]["ale"]):
+            out.append(f"{sc['title'][:44]:<44}{_eur(f['residual']['ale']):>13}{_eur(f['residual']['p90']):>12}   "
+                       f"{_eur(f['inherent']['ale']):>14}" + ("  *" if f["source"] == "your estimate" else ""))
+        out += [f"{'TOTAL (all scenarios in the same simulated years)':<44}{_eur(total['residual']['ale']):>13}"
+                f"{_eur(total['residual']['p90']):>12}   {_eur(total['inherent']['ale']):>14}",
+                "* your own estimate. A bad year of €0 means fewer than 1 year in 10 has any loss: rare but costly risks show",
+                "  in P95 and in the chance of a loss (cybershield --fair RSK-ID).", "",
+                f"Your controls lower the expected yearly loss from {_eur(total['inherent']['ale'])} to {_eur(total['residual']['ale'])}.",
+                "Details and what each control is worth: cybershield --fair RSK-ID"]
+    out += ["", refs_block(["FAIR-2.1", "FAIR-LEF", "FAIR-LM", "FAIR-RANGES", "ISO27005-7.3.2", "ISO31000-6.4.3"]),
+            "Estimates, not prices: use them to compare risks and controls, not as a valuation. MIT License | no warranty."]
+    return "\n".join(out)
+
+
+# ---- insurance readiness
+def insurance_readiness(results, data=None):
+    """{'cyber': [(control, status, what insurers ask)], 'property': [...], 'score': {...}}. Controls with an 'insurer'
+    text are what cyber insurers commonly ask; property ones (domain property) are what a home contents claim needs."""
+    data = data or load_controls()
+    out = {"cyber": [], "property": []}
+    for c, st, ev in results:
+        if c.get("domain") == "property":
+            out["property"].append((c, st, ev))
+        elif c.get("insurer"):
+            out["cyber"].append((c, st, ev))
+    score = {}
+    for k, items in out.items():
+        assessed = [s for _, s, _ in items if s in CONTROL_CREDIT]
+        score[k] = round(100 * sum(CONTROL_CREDIT[s] for s in assessed) / len(assessed)) if assessed else None
+    out["score"] = score
+    return out
+
+
+def insurance_text(results, data=None):
+    ins = insurance_readiness(results, data)
+    out = ["INSURANCE READINESS — what insurers commonly ask, answered from this computer (not an underwriting opinion)", ""]
+    for key, head in (("cyber", "CYBER INSURANCE (questions on a typical proposal form)"),
+                      ("property", "HOME CONTENTS / PROPERTY (what a claim for the hardware needs)")):
+        sc = ins["score"][key]
+        out.append(f"{head}: {sc if sc is not None else '-'}% ready")
+        for c, st, ev in sorted(ins[key], key=lambda x: (x[1] == "PASS", x[0]["id"])):
+            ask = c.get("insurer") or c["title"]
+            out.append(f"  [{st:<7}] {c['id']:<16} {ask}")
+            if st != "PASS":
+                out.append(f"            {ev}" + (f"\n            Fix: {c['fix'][0]['title']}: $ {c['fix'][0]['cmd']}" if c.get("fix") else ""))
+        out.append("")
+    out += ["Also ready for a claim: the audit vault (sealed timeline of what happened), the risk report PDF, the incident",
+            "contacts (CTL-IRCONTACTS) and the inventory (CTL-INVENTORY). Insurance transfers money, not your data: it never",
+            "replaces backup and encryption (ISO 31000 6.5.2: sharing a risk leaves the rest with you).",
+            refs_block(["ISO31000-6.5.2", "ISO27005-8.2", "ISO27001-A.5.9"])]
+    return "\n".join(out)
+
+
+# ---- third parties
+def third_party_rows(data=None, profile=None):
+    """[(party, answers, status, gaps)] with status OK / GAPS / NOT ANSWERED / NOT USED."""
+    data = data or load_controls()
+    answers = ((profile if profile is not None else load_risk_profile()).get("third_parties") or {})
+    out = []
+    for tp in data.get("third_parties", []):
+        a = answers.get(tp["id"], {})
+        if a.get("used") == "no":
+            out.append((tp, a, "NOT USED", []))
+            continue
+        given = {k: a.get(k) for k, _ in THIRD_PARTY_QUESTIONS}
+        if not any(given.values()):
+            out.append((tp, a, "NOT ANSWERED", [k for k, _ in THIRD_PARTY_QUESTIONS]))
+            continue
+        gaps = [k for k, v in given.items() if v in (None, "no", "partly")]
+        out.append((tp, a, "GAPS" if gaps else "OK", gaps))
+    return out
+
+
+def set_third_party(tid, answers, data=None, path=None):
+    data = data or load_controls()
+    if tid not in {t["id"] for t in data.get("third_parties", [])}:
+        return False, f"No third party {tid}: cybershield --third-parties lists them."
+    bad = {k: v for k, v in answers.items() if v is not None and (k not in dict(THIRD_PARTY_QUESTIONS) and k != "used"
+                                                                 or v not in THIRD_PARTY_ANSWERS)}
+    if bad:
+        return False, f"Answers are {'/'.join(THIRD_PARTY_ANSWERS)} for --used --mfa --recovery --copy --fallback ({bad})."
+    prof = load_risk_profile(path)
+    tps = dict(prof.get("third_parties") or {})
+    rec = dict(tps.get(tid) or {})
+    rec.update({k: v for k, v in answers.items() if v is not None})
+    rec["answered"] = utc_stamp()[:10]
+    tps[tid] = rec
+    save_risk_profile(None, path, extra={"third_parties": tps})
+    return True, f"[OK] {tid}: answers saved."
+
+
+def third_parties_text(data=None, profile=None):
+    data = data or load_controls()
+    titles = {s["id"]: s["title"] for s in data.get("scenarios", [])}
+    qs = dict(THIRD_PARTY_QUESTIONS)
+    out = ["THIRD PARTIES — the services your computer's data and accounts depend on", ""]
+    for tp, a, st, gaps in third_party_rows(data, profile):
+        out += [f"{tp['id']}  {tp['name']} ({tp['examples']}) — {st}",
+                f"  Holds: {tp['holds']}", f"  If it is down: {tp['if_down']}", f"  If it is compromised: {tp['if_compromised']}",
+                f"  Feeds: {', '.join(f'{s} {titles.get(s, s)}' for s in tp.get('scenarios', []))}"]
+        if st == "NOT ANSWERED":
+            out.append(f"  Answer: cybershield --third-party-set {tp['id']} --mfa yes --recovery yes --copy partly --fallback no")
+        for g in gaps if st == "GAPS" else []:
+            out.append(f"  Gap ({a.get(g) or 'not answered'}): {qs[g]}")
+        out.append("")
+    out += [refs_block(["ISO27001-A.5.19", "ISO27001-A.5.21", "ISO27001-A.5.22", "ISO27001-A.5.23", "CSF-GV.SC-04", "CSF-GV.SC-07"]),
+            "Answers stay in your risk profile (your home folder); nothing is sent anywhere."]
+    return "\n".join(out)
 
 
 def refs_block(ids, table=None):
@@ -7392,6 +7729,12 @@ def scenario_qa(sc, r, results, profile, alerts=None, data=None):
         qa.append(("How long can I live without it?", "\n".join(
             f"{a['title']}: MTPD {_hours(v['mtpd_h'])}, RTO {_hours(v['rto_h'])}" + (f", RPO {_hours(v['rpo_h'])}" if v["rpo_h"] is not None else "")
             + f" — {st}. MBCO: {v['mbco']}" for a, v, st in bia) + "\nDetails and gaps: cybershield --bia"))
+    f = fair_scenario(sc, status, profile, r.get("seen", 0), FAIR_GUI_YEARS)
+    if f:
+        qa.append(("What could it cost in a year?",
+                   f"Expected {_eur(f['residual']['ale'])} a year with your controls ({_eur(f['inherent']['ale'])} without them); "
+                   f"a bad year (1 in 10) {_eur(f['residual']['p90'])}. From {f['source']}: {f['lef'][1]:g} events a year most likely, "
+                   f"{_eur(f['loss'][1])} per event most likely. {sc['fair'].get('loss_why', '')}\nDetails: cybershield --fair {sc['id']}"))
     if alerts is not None:
         mine = [a for a in alerts if a.get("id") in sc.get("rules", [])]
         qa.append(("Which alerts touched it?", "\n".join(f"{a.get('timestamp')}  {a.get('id')}  {a.get('title', '')[:70]}  "
@@ -7606,6 +7949,32 @@ def risk_report_pdf(cfg, results, rows, profile, path=None, now=None):
     story.append(table(["Framework", "Items", "Met", "Gaps (partly or not met)"], grows, [W * 0.24, W * 0.18, W * 0.08, W * 0.5]))
     story.append(Paragraph("Covers the items CyberShield's controls map to, not every item of each framework; not a statement of "
                            "compliance.", st_s))
+    story.append(Paragraph("Risk in euros (FAIR, Monte Carlo)", st_h2))
+    freg, ftot = fair_register(results, rows, profile)
+    if freg:
+        story.append(table(["Scenario", "Events a year (min / likely / max)", "One loss (min / likely / max)", "Expected a year",
+                            "Bad year (P90)", "Without controls"],
+                           [[f"{sc['id']} {sc['title']}" + (" *" if f["source"] == "your estimate" else ""),
+                             " / ".join(f"{x:g}" for x in f["lef"]), " / ".join(_eur(x) for x in f["loss"]),
+                             _eur(f["residual"]["ale"]), _eur(f["residual"]["p90"]), _eur(f["inherent"]["ale"])]
+                            for sc, f in sorted(freg, key=lambda x: -x[1]["residual"]["ale"])]
+                           + [["TOTAL (same simulated years)", "", "", _eur(ftot["residual"]["ale"]), _eur(ftot["residual"]["p90"]),
+                               _eur(ftot["inherent"]["ale"])]],
+                           [W * 0.28, W * 0.15, W * 0.19, W * 0.12, W * 0.12, W * 0.14]))
+        story.append(Paragraph(esc(f"{FAIR_YEARS} simulated years per scenario, beta-PERT ranges and Poisson events, reproducible seed. "
+                                   "Expected = mean yearly loss; bad year = 90th percentile (€0 when fewer than 1 year in 10 has a loss: rare, "
+                                   "costly risks show in P95, cybershield --fair RSK-ID). * your own estimate. Estimates to compare "
+                                   "risks and controls, not a valuation (FAIR; ISO/IEC 27005:2022 7.3.2)."), st_s))
+    ins = insurance_readiness(results)
+    story.append(Paragraph("Insurance readiness and third parties", st_h2))
+    story.append(table(["Area", "Ready", "Open items"],
+                       [[label_, f"{ins['score'][k] if ins['score'][k] is not None else '-'}%",
+                         ", ".join(f"{c['id']} [{st_}]" for c, st_, _ in ins[k] if st_ != "PASS") or "none"]
+                        for k, label_ in (("cyber", "Cyber insurance (proposal form)"), ("property", "Home contents (claim)"))]
+                       + [[f"{tp['id']} {tp['name']}", st_, ", ".join(gaps) or "-"] for tp, _, st_, gaps in third_party_rows(profile=profile)],
+                       [W * 0.32, W * 0.14, W * 0.54]))
+    story.append(Paragraph(esc("Insurance transfers money, not your data (ISO 31000:2018 6.5.2). Third parties: ISO/IEC 27001:2022 "
+                               "A.5.19-A.5.23, NIST CSF 2.0 GV.SC-04 and GV.SC-07. Not an underwriting opinion."), st_s))
     story.append(Paragraph("Standards applied (clause and item)", st_h2))
     rt = load_references()
     story.append(table(["Step of the risk process", "Clauses", "In CyberShield"],
@@ -7616,7 +7985,7 @@ def risk_report_pdf(cfg, results, rows, profile, path=None, now=None):
                         "for the scenario structure. Likelihood starts from CyberShield's estimate for a home computer and rises with "
                         "queued alerts not closed as benign; controls in place lower likelihood or impact by stated amounts (half for "
                         "PARTIAL). Declared answers are weaker evidence than checks. The scales and amounts are judgements shown so they "
-                        "can be challenged; a quantitative view (FAIR) is a later step.", st_b),
+                        "can be challenged. The euro figures (FAIR) are ranges simulated over many years, also editable.", st_b),
               Spacer(1, 6), Paragraph("MIT License · no warranty · CyberShield DFIR", st_s)]
 
     def footer(canv, doc_):
@@ -9847,7 +10216,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         nb.pack(fill="both", expand=True, padx=12, pady=(0, 6))
         tabs = {}
         for key, name in (("over", "Overview"), ("reg", "Register"), ("treat", "Treatment"), ("ctl", "Controls"),
-                          ("bia", "Continuity (BIA)"), ("gap", "Gap analysis"), ("std", "Standards")):
+                          ("bia", "Continuity (BIA)"), ("gap", "Gap analysis"), ("eur", "Euros (FAIR)"),
+                          ("ins", "Insurance & third parties"), ("std", "Standards")):
             tabs[key] = tk.Frame(nb, bg=BG)
             nb.add(tabs[key], text=name)
         bottom = tk.Frame(win, bg=BG)
@@ -9982,6 +10352,94 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             gap_box.insert("1.0", gap_text(st["results"], gv.get(), st["rows"], st["profile"], cfg))
             gap_box.configure(state="disabled")
         gcombo.bind("<<ComboboxSelected>>", gap_fill)
+        # Euros (FAIR): one scenario, sliders on its estimate, what-if controls, the live result
+        ebar = tk.Frame(tabs["eur"], bg=CARD, padx=12, pady=8)
+        ebar.pack(fill="x", padx=4, pady=(6, 2))
+        ev = {"sid": tk.StringVar(), "lef": tk.DoubleVar(value=1.0), "loss": tk.DoubleVar(value=1.0)}
+        label(ebar, "Scenario", bg=CARD).grid(row=0, column=0, sticky="w")
+        esid = ttk.Combobox(ebar, textvariable=ev["sid"], width=22, state="readonly")
+        esid.grid(row=0, column=1, sticky="w", padx=6)
+        eout = label(ebar, "", 10, True, bg=CARD)
+        eout.grid(row=0, column=2, columnspan=3, sticky="w", padx=12)
+        label(ebar, "How often (x the estimate)", bg=CARD).grid(row=1, column=0, sticky="w", pady=(6, 0))
+        tk.Scale(ebar, variable=ev["lef"], from_=0.1, to=10, resolution=0.1, orient="horizontal", length=280, bg=CARD, fg=FG,
+                 highlightthickness=0, troughcolor=CODE, command=lambda _v: e_later()).grid(row=1, column=1, sticky="w")
+        label(ebar, "How much one loss costs (x)", bg=CARD).grid(row=2, column=0, sticky="w")
+        tk.Scale(ebar, variable=ev["loss"], from_=0.1, to=10, resolution=0.1, orient="horizontal", length=280, bg=CARD, fg=FG,
+                 highlightthickness=0, troughcolor=CODE, command=lambda _v: e_later()).grid(row=2, column=1, sticky="w")
+        ectl = tk.Frame(ebar, bg=CARD)
+        ectl.grid(row=1, column=2, rowspan=2, columnspan=3, sticky="nw", padx=12)
+        ewhat = {}
+        eest = label(ebar, "", 8, fg=MUTED, bg=CARD)
+        eest.grid(row=3, column=0, columnspan=5, sticky="w", pady=(6, 0))
+        eur_box = text_box(tk.Frame(tabs["eur"], bg=BG))
+        eur_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        epend = []
+
+        def e_sc():
+            return next((sc for sc, _ in st["rows"] if sc["id"] == ev["sid"].get()), None)
+
+        def e_compute():
+            epend.clear()
+            sc = e_sc()
+            if not sc:
+                return
+            status = {c["id"]: s_ for c, s_, _ in st["results"]}
+            lef, loss, src = fair_inputs(sc, st["profile"])
+            if not lef:
+                eout.configure(text="No estimate for this scenario.")
+                return
+            prof = {"fair": {sc["id"]: {"lef": [x * ev["lef"].get() for x in lef], "loss": [x * ev["loss"].get() for x in loss]}}}
+            over = {cid: "PASS" for cid, var in ewhat.items() if var.get()}
+            seen = next((r.get("seen", 0) for s_, r in st["rows"] if s_["id"] == sc["id"]), 0)
+            f = fair_scenario(sc, status, prof, seen, FAIR_GUI_YEARS, over)
+            eout.configure(text=f"Expected {_eur(f['residual']['ale'])} a year   bad year {_eur(f['residual']['p90'])}   "
+                                f"without controls {_eur(f['inherent']['ale'])}" + ("   (what-if)" if over else ""))
+            eest.configure(text=f"{src}: {', '.join(f'{x:g}' for x in prof['fair'][sc['id']]['lef'])} events a year; "
+                                f"{' / '.join(_eur(x) for x in prof['fair'][sc['id']]['loss'])} per event. {sc['fair'].get('loss_why', '')}")
+
+        def e_later():
+            if not epend:
+                epend.append(win.after(250, e_compute))
+                rk_after_gui.append(epend[-1])
+
+        def e_pick(_e=None):
+            for w in ectl.winfo_children():
+                w.destroy()
+            ewhat.clear()
+            sc = e_sc()
+            if not sc:
+                return
+            ev["lef"].set(1.0)
+            ev["loss"].set(1.0)
+            status = {c["id"]: s_ for c, s_, _ in st["results"]}
+            label(ectl, "What if this control passed?", 8, True, bg=CARD).pack(anchor="w")
+            for c in sc.get("controls", []):
+                if status.get(c["id"]) == "PASS":
+                    continue
+                ewhat[c["id"]] = var = tk.BooleanVar(value=False)
+                tk.Checkbutton(ectl, text=f"{c['id']} [{status.get(c['id'], 'UNKNOWN')}]", variable=var, command=e_later, bg=CARD,
+                               fg=FG, selectcolor=CODE, activebackground=CARD, activeforeground=FG,
+                               highlightthickness=0).pack(anchor="w")
+            e_compute()
+
+        def e_save():
+            sc = e_sc()
+            if not sc:
+                return
+            lef, loss, _src = fair_inputs(sc, st["profile"])
+            ok, msg = set_fair(sc["id"], ",".join(f"{x * ev['lef'].get():g}" for x in lef),
+                               ",".join(f"{x * ev['loss'].get():g}" for x in loss))
+            (messagebox.showinfo if ok else messagebox.showwarning)("Euros (FAIR)", msg, parent=win)
+            if ok:
+                st["profile"] = load_risk_profile()
+                e_pick()
+        esid.bind("<<ComboboxSelected>>", e_pick)
+        button(ebar, "Save as my estimate", e_save, True).grid(row=0, column=5, sticky="e")
+        rk_after_gui = []
+        win.bind("<Destroy>", lambda e: [win.after_cancel(x) for x in rk_after_gui if e.widget is win], add="+")
+        ins_box = text_box(tk.Frame(tabs["ins"], bg=BG))
+        ins_box.master.pack(fill="both", expand=True, padx=4, pady=6)
         std_box = text_box(tk.Frame(tabs["std"], bg=BG))
         std_box.master.pack(fill="both", expand=True, padx=4, pady=6)
         fill(std_box, "Standards and frameworks", [(step, "\n".join(f"{ref_label(r)} — {load_references()['refs'][r]['title']}"
@@ -10130,7 +10588,9 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
                 alerts = all_alerts(cfg)
             except OSError:
                 alerts = []
-            done.append((res, rows, load_risk_profile(), alerts))
+            prof = load_risk_profile()
+            extra = {"fair": fair_text(res, rows, prof), "ins": insurance_text(res) + "\n\n" + third_parties_text(profile=prof)}
+            done.append((res, rows, prof, alerts, extra))
 
         def poll():
             if not win.winfo_exists():
@@ -10138,10 +10598,19 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             if not done:
                 win.after(150, poll)
                 return
-            st["results"], st["rows"], st["profile"], st["alerts"] = done[0]
+            st["results"], st["rows"], st["profile"], st["alerts"], extra = done[0]
             draw()
             bia_fill()
             gap_fill()
+            for box, txt in ((eur_box, extra["fair"]), (ins_box, extra["ins"])):
+                box.configure(state="normal")
+                box.delete("1.0", "end")
+                box.insert("1.0", txt)
+                box.configure(state="disabled")
+            esid.configure(values=[sc["id"] for sc, _ in st["rows"] if sc.get("fair")])
+            if esid.cget("values"):
+                ev["sid"].set(esid.cget("values")[0])
+                e_pick()
         gc.collect()
         threading.Thread(target=work, daemon=True).start()
         win.after(150, poll)
@@ -10834,6 +11303,16 @@ def main(argv=None):
                    "--achieved-rpo (hours) --mbco TEXT")
     g.add_argument("--gap-analysis", nargs="?", const="ALL", choices=("ALL",) + tuple(GAP_FRAMEWORKS), help="the controls in place "
                    "against CIS Controls, ISO/IEC 27001 Annex A and NIST CSF 2.0 items, plus continuity and process gaps")
+    g.add_argument("--fair", nargs="?", const="", metavar="RSK-ID", help="risk in euros (FAIR, Monte Carlo): expected yearly loss "
+                   "and a bad year per scenario, and what each control is worth")
+    g.add_argument("--fair-set", metavar="RSK-ID", help="your own estimate for a scenario: --lef MIN,ML,MAX (events a year) "
+                   "--loss MIN,ML,MAX (euros per event), or --reset")
+    g.add_argument("--insurance", action="store_true", help="insurance readiness: what cyber and home contents insurers ask, "
+                   "answered from this computer")
+    g.add_argument("--third-parties", action="store_true", help="the services you depend on (e-mail, cloud, bank, code hosting, "
+                   "ISP, password manager): if they are down or compromised, and your gaps")
+    g.add_argument("--third-party-set", metavar="TP-ID", help="answer for a third party: --used --mfa --recovery --copy --fallback "
+                   "(yes|partly|no|n/a)")
     g.add_argument("--risk-standards", action="store_true", help="each step of the risk process with the clause and item of "
                    "ISO 31000, ISO/IEC 27001, ISO/IEC 27005, NIST SP 800-30 and NIST CSF 2.0 behind it, and where CyberShield does it")
     g.add_argument("--risk-report", nargs="?", const="", metavar="FILE", help="risk report in PDF for whoever decides: summary, "
@@ -10882,6 +11361,11 @@ def main(argv=None):
     ap.add_argument("--mbco", default=None, help="with --bia-set: the minimum that must work first")
     ap.add_argument("--closed", action="store_true", help="with --list: also show closed alerts")
     ap.add_argument("--network", action="store_true", help="with --prove-it: also the exercises that contact the internet")
+    ap.add_argument("--lef", default=None, help="with --fair-set: events a year as MIN,MOST-LIKELY,MAX")
+    ap.add_argument("--loss", default=None, help="with --fair-set: euros per event as MIN,MOST-LIKELY,MAX")
+    ap.add_argument("--reset", action="store_true", help="with --fair-set: back to CyberShield's starting values")
+    for k in ("used", "mfa", "recovery", "copy", "fallback"):
+        ap.add_argument(f"--{k}", default=None, choices=THIRD_PARTY_ANSWERS, help=f"with --third-party-set: {k}")
     ap.add_argument("--before", default=None, help="with --close-rule: only alerts up to this UTC time (2026-12-10T12:00:00Z)")
     ap.add_argument("--deep", action="store_true", help="with --decoys: hash the decoys' content (those reads are recorded as "
                     "explained, EXP-DECOY-SELF)")
@@ -11068,6 +11552,24 @@ def main(argv=None):
     if a.bia_set:
         ok, msg = set_bia(a.bia_set, {"rto_h": a.rto, "rpo_h": a.rpo, "mtpd_h": a.mtpd, "achieved_rto_h": a.achieved_rto,
                                       "achieved_rpo_h": a.achieved_rpo, "mbco": a.mbco})
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.fair is not None:
+        results = assess_controls()
+        print(fair_text(results, risk_register(results, detections_by_rule(cfg)), load_risk_profile(), a.fair or None))
+        return 0
+    if a.fair_set:
+        ok, msg = set_fair(a.fair_set, a.lef, a.loss, a.reset)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.insurance:
+        print(insurance_text(assess_controls()))
+        return 0
+    if a.third_parties:
+        print(third_parties_text())
+        return 0
+    if a.third_party_set:
+        ok, msg = set_third_party(a.third_party_set, {k: getattr(a, k) for k in ("used", "mfa", "recovery", "copy", "fallback")})
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
     if a.gap_analysis:

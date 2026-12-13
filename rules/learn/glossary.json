@@ -569,6 +569,49 @@
    "definition": "Showing that a detection fires on the activity it is built for, on the system where it runs, and doing it again after changes, because sensors stop, rules break and updates change logs. A detection never validated on a system is untested there.",
    "in_cybershield": "Each lab exercise is recorded in the audit vault with its result; cybershield --attack-map colours each technique green (proven here in the last 90 days), amber (sensor in place, not proven) or red (blind).",
    "refs": []
+  },
+  {
+   "term": "FAIR (Factor Analysis of Information Risk)",
+   "definition": "A way to state a risk in money: how often a loss happens (loss event frequency, per year) and how big one loss is (loss magnitude), each as a range, combined into a distribution of yearly loss. Standardised by The Open Group as Open FAIR.",
+   "in_cybershield": "cybershield --fair, and Risk centre > Euros (FAIR): expected yearly loss and a bad year per scenario, and what each control is worth.",
+   "refs": [
+    "FAIR-2.1",
+    "FAIR-LEF",
+    "FAIR-LM"
+   ]
+  },
+  {
+   "term": "Annualised loss expectancy (ALE)",
+   "definition": "The average loss per year: how often times how much, averaged over many possible years. Useful to compare risks and to see what a control is worth a year; it hides bad years, so it is read with a percentile.",
+   "in_cybershield": "The 'Expected a year' column; the 'Bad year (P90)' column is the 90th percentile of the same simulation.",
+   "refs": [
+    "FAIR-2.1"
+   ]
+  },
+  {
+   "term": "Monte Carlo simulation",
+   "definition": "Estimating an uncertain result by drawing many random cases from the input ranges and looking at the spread of outcomes, instead of multiplying single guesses.",
+   "in_cybershield": "10 000 simulated years per scenario (beta-PERT ranges, Poisson events), with a fixed seed so the report can be checked.",
+   "refs": [
+    "FAIR-RANGES"
+   ]
+  },
+  {
+   "term": "Third-party (supplier) risk",
+   "definition": "Risk that comes from services you depend on but do not control: e-mail, cloud, bank, code hosting, ISP. Managed by knowing them, protecting your access to them, keeping your own copy and having a fallback.",
+   "in_cybershield": "cybershield --third-parties and --third-party-set; Risk centre > Insurance & third parties.",
+   "refs": [
+    "ISO27001-A.5.19",
+    "CSF-GV.SC-07"
+   ]
+  },
+  {
+   "term": "Risk transfer (insurance)",
+   "definition": "Sharing the cost of a risk with someone else, usually an insurer. It moves money, not the harm: lost files and misused data stay yours.",
+   "in_cybershield": "cybershield --insurance: what cyber and home contents insurers ask, answered from this computer.",
+   "refs": [
+    "ISO31000-6.5.2"
+   ]
   }
  ]
 }

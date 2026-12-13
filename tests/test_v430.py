@@ -164,7 +164,7 @@ def test_declared_answers_posture_and_priorities(tmp_path):
 
 def test_profile_saved_privately_and_interactive(tmp_path):
     path = str(tmp_path / "cfg" / "risk-profile.json")
-    answers = iter(["", "s", "partly", "", "no"])            # the first question is CTL-BACKUP-MANUAL
+    answers = iter(["", "s", "partly", "", "no", "", "", "", ""])   # the first question is CTL-BACKUP-MANUAL; blank skips
     out = []
     cs.risk_profile_interactive(DATA, ask=lambda prompt: next(answers), out=out.append, path=path)
     saved = cs.load_risk_profile(path)
@@ -179,7 +179,11 @@ def test_shipped_controls_are_valid_and_complete():
     assert cs.control_problems(DATA, refs) == []
     assert len(DATA["controls"]) >= 16 and {c["check"] for c in DATA["controls"]} == set(cs.CONTROL_CHECKS) | {"declared"}
     for c in DATA["controls"]:
-        assert any(r.startswith("CIS-") for r in c["refs"]) and any(r.startswith("CSF-") for r in c["refs"]), c["id"]
+        assert any(r.startswith("CSF-") for r in c["refs"]), c["id"]
+        if c.get("domain") == "property":          # CIS Controls leave physical security out: ISO 27001 Annex A or ISO 31000
+            assert any(r.startswith(("ISO27001-A.7", "ISO27001-A.5", "ISO31000-")) for r in c["refs"]), c["id"]
+        else:
+            assert any(r.startswith("CIS-") for r in c["refs"]), c["id"]
 
 
 def test_invalid_controls_are_refused():

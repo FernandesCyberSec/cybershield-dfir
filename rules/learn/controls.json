@@ -442,6 +442,139 @@
    ],
    "type": "preventive",
    "test_every_days": 180
+  },
+  {
+   "id": "CTL-DISKHEALTH",
+   "title": "Disk health watched (SMART)",
+   "check": "smart",
+   "weight": 2,
+   "insurer": "equipment maintained and monitored",
+   "why": "Disks warn before they die: reallocated sectors and failed self-tests show up in SMART weeks earlier. Without anyone reading them, the first sign is a disk that no longer starts.",
+   "evidence": "smartctl --scan and smartctl -H on each disk (needs sudo)",
+   "fix": [
+    {
+     "title": "Install the SMART tools (smartd then watches the disks and logs warnings), then check every disk",
+     "cmd": "sudo apt install smartmontools && sudo smartctl --scan"
+    }
+   ],
+   "refs": [
+    "ISO27001-A.7.13",
+    "CSF-PR.PS-03"
+   ],
+   "type": "detective",
+   "test_every_days": 30,
+   "domain": "property"
+  },
+  {
+   "id": "CTL-UPS",
+   "title": "Surge protection or a UPS",
+   "check": "declared",
+   "weight": 1,
+   "insurer": "protected power supply",
+   "question": "Is the computer plugged into a surge protector or a UPS (uninterruptible power supply)?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "A surge from a storm or the grid can kill the power supply, the board and the disks at once; a power cut in the middle of a write can corrupt a file system. A surge protector costs little; a UPS also gives minutes to shut down cleanly.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "A surge-protected power strip (or a small UPS) between the wall and the computer; to see power events in the system log",
+     "cmd": "journalctl -k -b -1 --no-pager | tail -20"
+    }
+   ],
+   "refs": [
+    "ISO27001-A.7.11",
+    "CSF-PR.IR-02"
+   ],
+   "type": "preventive",
+   "test_every_days": 365,
+   "domain": "property"
+  },
+  {
+   "id": "CTL-FIRESAFE",
+   "title": "Fire and water precautions where the equipment is",
+   "check": "declared",
+   "weight": 1,
+   "question": "Is there a working smoke detector where the computer and backup disks are, and are they kept off the floor and away from water (pipes, windows, washing machine)?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "Fire and water destroy the computer and the backup disk next to it together. Detection gives time to act; height and distance from water avoid most flood and leak damage.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "Test the smoke detector (its test button), keep the backup disk in another room or off-site; to list the disks attached now",
+     "cmd": "lsblk -o NAME,SIZE,TRAN,MOUNTPOINTS"
+    }
+   ],
+   "refs": [
+    "ISO27001-A.7.8",
+    "ISO27001-A.7.5",
+    "CSF-PR.IR-02"
+   ],
+   "type": "preventive",
+   "test_every_days": 180,
+   "domain": "property"
+  },
+  {
+   "id": "CTL-INVENTORY",
+   "title": "Inventory kept off the computer (serial numbers, invoices, photos)",
+   "check": "declared",
+   "weight": 1,
+   "insurer": "asset inventory with serial numbers and proof of purchase",
+   "question": "Do you keep, somewhere other than this computer, the make, model, serial number, invoice and a photo of the computer and disks?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "After a theft or a fire, the police report and the insurance claim ask for the serial number and proof of purchase. Kept on the stolen computer, they are gone with it.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "Write down the serial numbers and keep them with the invoices (paper, phone or cloud); to read them",
+     "cmd": "sudo dmidecode -s system-serial-number; lsblk -d -o NAME,MODEL,SERIAL"
+    }
+   ],
+   "refs": [
+    "ISO27001-A.5.9",
+    "CSF-ID.AM-01"
+   ],
+   "type": "recovery",
+   "test_every_days": 365,
+   "domain": "property"
+  },
+  {
+   "id": "CTL-HOMEINS",
+   "title": "Home contents insurance covering the computer",
+   "check": "declared",
+   "weight": 1,
+   "question": "Is the computer covered by home contents insurance (for a laptop: also theft away from home), and do you know the excess and how to claim?",
+   "answers": {
+    "yes": "PASS",
+    "partly": "PARTIAL",
+    "no": "FAIL"
+   },
+   "why": "Insurance transfers the cost of the hardware (ISO 31000 6.5.2: sharing the risk); it does not bring back your files or protect your data, which is why backup and encryption still matter.",
+   "evidence": "Your answer in cybershield --risk-profile",
+   "fix": [
+    {
+     "title": "Read the policy for: electronic equipment, theft outside the home, accidental damage, the excess; to note what to declare",
+     "cmd": "lsblk -d -o NAME,MODEL,SERIAL"
+    }
+   ],
+   "refs": [
+    "ISO31000-6.5.2",
+    "CSF-ID.RA-06"
+   ],
+   "type": "corrective",
+   "test_every_days": 365,
+   "domain": "property"
   }
  ],
  "scenarios": [
@@ -514,6 +647,19 @@
     "transfer": "Some home or cyber insurance policies pay for data recovery and expert help; they do not bring files back and usually require backups and updates.",
     "accept": "Only acceptable when an offline backup exists and was restored at least once: then the loss is time, not data.",
     "avoid": "Not realistic for a computer used online; you can avoid parts of it (no pirated software, no macros in documents)."
+   },
+   "fair": {
+    "lef": [
+     0.02,
+     0.1,
+     0.4
+    ],
+    "loss": [
+     200,
+     1500,
+     8000
+    ],
+    "loss_why": "Hours to rebuild the computer and restore (valued at what an hour of your time is worth), files that cannot be rebuilt, and possibly a technician."
    }
   },
   {
@@ -557,6 +703,19 @@
     "transfer": "Banks refund some fraud when you report it quickly; card insurance and some home policies cover identity theft costs.",
     "accept": "Acceptable for accounts that hold nothing of value; never for e-mail or bank.",
     "avoid": "Close accounts you no longer use: an account that does not exist cannot be taken over."
+   },
+   "fair": {
+    "lef": [
+     0.05,
+     0.3,
+     1.0
+    ],
+    "loss": [
+     50,
+     500,
+     5000
+    ],
+    "loss_why": "Hours to recover the account and change passwords, money taken through it (bank, shop, marketplace), and contacts defrauded in your name."
    }
   },
   {
@@ -586,6 +745,16 @@
      "id": "CTL-BACKUP",
      "on": "impact",
      "by": 0.5
+    },
+    {
+     "id": "CTL-INVENTORY",
+     "on": "impact",
+     "by": 0.5
+    },
+    {
+     "id": "CTL-HOMEINS",
+     "on": "impact",
+     "by": 0.5
     }
    ],
    "asset": "The laptop or disk itself and, more important, every file and saved password on it.",
@@ -601,6 +770,19 @@
     "transfer": "Home contents insurance usually covers the hardware (keep the invoice and serial number); it does not cover the misuse of your data.",
     "accept": "Acceptable for a desktop that never leaves the house, if personal data is in an encrypted volume.",
     "avoid": "Do not carry the laptop where you do not need it; keep sensitive files off portable devices."
+   },
+   "fair": {
+    "lef": [
+     0.01,
+     0.05,
+     0.2
+    ],
+    "loss": [
+     600,
+     1500,
+     4000
+    ],
+    "loss_why": "Replacing the hardware, hours to set up a new one, and misuse of what was on the disk."
    }
   },
   {
@@ -666,6 +848,19 @@
     "transfer": "Cyber insurance for individuals covers part of the response cost; it will ask whether remote access was protected.",
     "accept": "Acceptable when nothing listens to the network and the firewall is on: the residual risk is low.",
     "avoid": "Turn off services you do not use; the safest port is a closed one."
+   },
+   "fair": {
+    "lef": [
+     0.01,
+     0.05,
+     0.3
+    ],
+    "loss": [
+     300,
+     2000,
+     10000
+    ],
+    "loss_why": "Hours to investigate and rebuild, accounts and passwords to change, and data that may have been copied."
    }
   },
   {
@@ -731,6 +926,19 @@
     "transfer": "Not really transferable: insurance pays for the clean-up, not for the months of exposure.",
     "accept": "Not acceptable once a persistence alert is confirmed: rebuild from trusted media and restore data from backup.",
     "avoid": "Install software only from the distribution's repositories; each extra source is another way to install something persistent."
+   },
+   "fair": {
+    "lef": [
+     0.01,
+     0.04,
+     0.2
+    ],
+    "loss": [
+     300,
+     1500,
+     8000
+    ],
+    "loss_why": "Hours to find and remove it (usually a rebuild), and what it took while it stayed."
    }
   },
   {
@@ -772,6 +980,135 @@
     "transfer": "Home insurance pays for the hardware, never for the data; this risk can only be reduced, not transferred.",
     "accept": "Acceptable only for data you can download or recreate.",
     "avoid": "Keep important documents also in a second place (a family member's house, an encrypted cloud copy)."
+   },
+   "fair": {
+    "lef": [
+     0.1,
+     0.3,
+     1.0
+    ],
+    "loss": [
+     100,
+     800,
+     5000
+    ],
+    "loss_why": "Hours to redo the work, and files that cannot be redone (photos, a thesis)."
+   }
+  },
+  {
+   "id": "RSK-FIREWATER",
+   "title": "Fire, flood or water damage at home",
+   "threat": "A fire, a flood or a water leak where the computer and its backup disks are.",
+   "likelihood": 1,
+   "impact": 5,
+   "rules": [],
+   "controls": [
+    {
+     "id": "CTL-FIRESAFE",
+     "on": "likelihood",
+     "by": 0.5
+    },
+    {
+     "id": "CTL-OFFLINE",
+     "on": "impact",
+     "by": 2
+    },
+    {
+     "id": "CTL-INVENTORY",
+     "on": "impact",
+     "by": 0.5
+    },
+    {
+     "id": "CTL-HOMEINS",
+     "on": "impact",
+     "by": 1
+    }
+   ],
+   "asset": "The computer, the backup disks kept beside it, and the files that exist only there.",
+   "vulnerability": "Every copy in the same room, equipment on the floor or under a pipe or window, no smoke detector.",
+   "cause": "An electrical fire, a burst pipe, a flood, a leaking washing machine above.",
+   "event": "The computer and the backup disk next to it are destroyed together.",
+   "consequence": "All files lost unless a copy was elsewhere; the hardware to replace; weeks to rebuild.",
+   "impact_why": "Impact 5 because it destroys the original and the local backup at once: only an off-site or cloud copy survives.",
+   "early_warning": "None on the computer: smoke detectors and water sensors are the early warning. CyberShield can only check that a copy exists elsewhere (CTL-OFFLINE).",
+   "physical": "Fully physical: keep one backup in another building (or a cloud with version history), equipment off the floor, a smoke detector tested.",
+   "treatments": {
+    "mitigate": "One backup off-site or in the cloud, a smoke detector, equipment away from water.",
+    "transfer": "Home contents insurance pays for the hardware; nothing pays for lost files.",
+    "accept": "Acceptable only if no file exists solely in this house.",
+    "avoid": "Keep nothing irreplaceable only at home."
+   },
+   "fair": {
+    "lef": [
+     0.002,
+     0.01,
+     0.04
+    ],
+    "loss": [
+     1000,
+     3000,
+     15000
+    ],
+    "loss_why": "Replacing the computer and disks, weeks to rebuild, and files that were only at home."
+   }
+  },
+  {
+   "id": "RSK-POWERHW",
+   "title": "Power surge, power cut or hardware failure",
+   "threat": "A surge or a cut damaging the equipment or corrupting data, or a disk, power supply or board that simply fails.",
+   "likelihood": 3,
+   "impact": 3,
+   "rules": [
+    "cs-lin-040"
+   ],
+   "controls": [
+    {
+     "id": "CTL-UPS",
+     "on": "likelihood",
+     "by": 1
+    },
+    {
+     "id": "CTL-DISKHEALTH",
+     "on": "likelihood",
+     "by": 1
+    },
+    {
+     "id": "CTL-BACKUP",
+     "on": "impact",
+     "by": 1
+    },
+    {
+     "id": "CTL-RESTORE",
+     "on": "impact",
+     "by": 0.5
+    }
+   ],
+   "asset": "The computer working and the data on its disks.",
+   "vulnerability": "No surge protection, disks never checked, the only copy on the disk that fails.",
+   "cause": "A storm, an unstable grid, an old disk, heat, dust.",
+   "event": "The computer does not start, or a disk is unreadable or its file system corrupted.",
+   "consequence": "Days without the computer, a repair or replacement, and files lost since the last backup.",
+   "impact_why": "Impact 3: usually the hardware and the days without it; worse without a recent backup.",
+   "early_warning": "SMART warnings (smartd in the system log), file system errors at boot, the daily check of the security layers (cs-lin-040) when a service stops after a crash.",
+   "physical": "This is the physical risk itself: surge protection, ventilation and dust, and replacing disks that warn.",
+   "treatments": {
+    "mitigate": "Surge protector or UPS, smartmontools watching the disks, a recent backup.",
+    "transfer": "Warranty and home insurance (surge damage is often covered: check the policy).",
+    "accept": "Acceptable with a recent tested backup.",
+    "avoid": "Replace disks older than their warranty that hold the only copy."
+   },
+   "fair": {
+    "lef": [
+     0.1,
+     0.3,
+     1.0
+    ],
+    "loss": [
+     100,
+     400,
+     2000
+    ],
+    "loss_why": "A repair or a new disk or power supply, hours to restore, files since the last backup."
    }
   }
  ],
@@ -783,7 +1120,9 @@
    "scenarios": [
     "RSK-RANSOMWARE",
     "RSK-DATALOSS",
-    "RSK-THEFT"
+    "RSK-THEFT",
+    "RSK-FIREWATER",
+    "RSK-POWERHW"
    ],
    "has_rpo": true,
    "rto_h": 72,
@@ -806,7 +1145,9 @@
    "scenarios": [
     "RSK-RANSOMWARE",
     "RSK-DATALOSS",
-    "RSK-THEFT"
+    "RSK-THEFT",
+    "RSK-FIREWATER",
+    "RSK-POWERHW"
    ],
    "has_rpo": true,
    "rto_h": 24,
@@ -848,7 +1189,9 @@
     "RSK-INTRUSION",
     "RSK-PERSISTENCE",
     "RSK-THEFT",
-    "RSK-DATALOSS"
+    "RSK-DATALOSS",
+    "RSK-FIREWATER",
+    "RSK-POWERHW"
    ],
    "has_rpo": false,
    "rto_h": 48,
@@ -862,6 +1205,97 @@
     "CTL-EOL"
    ],
    "measure_rto": "time a reinstall from the Linux Mint USB plus restoring your backup (a practice run in a virtual machine counts)"
+  }
+ ],
+ "third_parties": [
+  {
+   "id": "TP-EMAIL",
+   "name": "E-mail provider",
+   "examples": "Gmail, Outlook.com, Proton, your ISP's mail",
+   "holds": "Your mail, and the reset link for almost every other account.",
+   "if_down": "No password resets, no confirmations, no contact with people who only write.",
+   "if_compromised": "Whoever holds your e-mail can reset most of your other accounts: it is the key to the others.",
+   "scenarios": [
+    "RSK-ACCOUNT"
+   ],
+   "assets": [
+    "AST-ACCOUNTS"
+   ]
+  },
+  {
+   "id": "TP-CLOUD",
+   "name": "Cloud storage and backup",
+   "examples": "Google Drive, OneDrive, Dropbox, Proton Drive, a backup service",
+   "holds": "Copies of your files, and maybe the only off-site backup.",
+   "if_down": "No access to the files kept only there; the off-site backup not reachable when needed.",
+   "if_compromised": "Files read, deleted or encrypted through sync; shared links exposed.",
+   "scenarios": [
+    "RSK-DATALOSS",
+    "RSK-ACCOUNT",
+    "RSK-FIREWATER"
+   ],
+   "assets": [
+    "AST-FILES",
+    "AST-STUDY"
+   ]
+  },
+  {
+   "id": "TP-BANK",
+   "name": "Bank and payment services",
+   "examples": "Home banking, card wallets, PayPal, MB WAY",
+   "holds": "Your money and the means to move it.",
+   "if_down": "No payments for a while: a nuisance, rarely a loss.",
+   "if_compromised": "Money moved out; fraud in your name.",
+   "scenarios": [
+    "RSK-ACCOUNT"
+   ],
+   "assets": [
+    "AST-ACCOUNTS"
+   ]
+  },
+  {
+   "id": "TP-CODE",
+   "name": "Code hosting and developer accounts",
+   "examples": "GitHub, GitLab, package registries",
+   "holds": "Your projects, their history, signing keys in use, and releases other people install.",
+   "if_down": "No push or release for a while.",
+   "if_compromised": "Your code or releases changed in your name, reaching everyone who installs them (supply chain).",
+   "scenarios": [
+    "RSK-ACCOUNT",
+    "RSK-INTRUSION"
+   ],
+   "assets": [
+    "AST-STUDY",
+    "AST-ACCOUNTS"
+   ]
+  },
+  {
+   "id": "TP-ISP",
+   "name": "Internet provider and home router",
+   "examples": "Your ISP, the router it installed",
+   "holds": "Your connection, the DNS you use unless you changed it, and the router's own access.",
+   "if_down": "No internet: cloud, mail and updates unreachable.",
+   "if_compromised": "Traffic redirected (DNS), devices at home exposed through the router.",
+   "scenarios": [
+    "RSK-INTRUSION"
+   ],
+   "assets": [
+    "AST-COMPUTER"
+   ]
+  },
+  {
+   "id": "TP-PASSWORDS",
+   "name": "Password manager",
+   "examples": "Bitwarden, 1Password, KeePassXC with a synced file, the browser's",
+   "holds": "Every password you have.",
+   "if_down": "No passwords on a new device until it is back, unless you have an export.",
+   "if_compromised": "Every account at once.",
+   "scenarios": [
+    "RSK-ACCOUNT"
+   ],
+   "assets": [
+    "AST-ACCOUNTS"
+   ]
   }
  ]
 }

@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.4.0] - 2026-12-13 (content 2026.12.13.8)
+Content 2026.12.13.8 needs engine 5.4.0 (a new control check and new content fields).
+
+### Added
+- **Risk in euros (FAIR)** (`cybershield --fair [RSK-ID]`, Risk centre > Euros (FAIR), PDF): each scenario as loss event frequency (events a year) and loss magnitude (euros per event), both min / most likely / max; 10 000 simulated years (beta-PERT, Poisson, fixed seed) give the expected yearly loss, a bad year (P90), P95 and the chance of any loss, before and after your controls, and the total. What each control saves now and would save at PASS. Your own estimates: `--fair-set RSK-ID --lef --loss` (`--reset`). Sliders and what-if boxes in the GUI. Queued alerts not closed as benign raise the frequency (x1.5), as they raise likelihood on the 5 x 5 scale.
+- **Physical and property risk**: RSK-FIREWATER (fire, flood, water damage) and RSK-POWERHW (surge, power cut, hardware failure); controls CTL-DISKHEALTH (SMART: smartctl and smartd), CTL-UPS, CTL-FIRESAFE, CTL-INVENTORY, CTL-HOMEINS; RSK-THEFT also counts the inventory and the insurance.
+- **Insurance readiness** (`cybershield --insurance`, Risk centre, PDF): the controls cyber insurers commonly ask for and what a home contents claim needs, with the evidence and the fix for each gap.
+- **Third parties** (`cybershield --third-parties`, `--third-party-set TP-ID --used --mfa --recovery --copy --fallback`): e-mail, cloud, bank, code hosting, ISP and password manager, with what happens if each is down or compromised, the scenarios it feeds and your gaps.
+- Scenarios answer "What could it cost in a year?"; the risk process lists FAIR, physical risks, insurance and third parties with their clauses (FAIR, ISO/IEC 27001:2022 A.5.9, A.5.19, A.5.22, A.5.23, A.7.5, A.7.13, NIST CSF 2.0 GV.SC-04, GV.SC-07, PR.IR-02, PR.PS-03, ID.AM-01). References verified 2026-12-13. Glossary: 82 terms; Academy M10 extended.
+
 ## [5.3.7] - 2026-12-13 (content 2026.12.13.7)
 ### Added
 - A shell history that shrank (cs-lin-020) now says how: `lines_removed=N lines_added=M removed_from=start|middle|end|several-places`, from the line fingerprints (never the commands). The shell's own trim removes from the start; anything else can now be judged from the alert instead of left inconclusive (2026-12-10).
