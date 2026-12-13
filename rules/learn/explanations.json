@@ -159,6 +159,26 @@
    "why": "A common hardening keeps /boot immutable and lets APT unlock it for each installation (DPkg::Pre-Invoke \"chattr -i /boot\", DPkg::Post-Invoke \"chattr +i /boot\" in /etc/apt/apt.conf.d/), so kernel, initramfs and GRUB updates can write there. During a package installation the attribute is removed and set again a moment later (seen on 2026-12-08 with a libc6 upgrade).",
    "check": "grep -rn 'chattr' /etc/apt/apt.conf.d/ (the hook exists), lsattr -d /boot (immutable again) and tail -3 /var/log/dpkg.log (an installation at that minute)",
    "lesson": "An attacker who wants to plant a boot kit removes the immutable attribute too. The difference is the hook, an installation at the same minute and the attribute set again afterwards; outside a package window, or if /boot stays unlocked, it stays in the queue."
+  },
+  {
+   "id": "EXP-PKG-SERVICE-RESTART",
+   "title": "Logging service restarted by a package installation",
+   "rules": [
+    "cs-lin-018"
+   ],
+   "window": "package",
+   "line_all": [
+    "comm=\"systemd\""
+   ],
+   "line_any": [
+    "unit=rsyslog ",
+    "unit=systemd-journald ",
+    "unit=auditd ",
+    "unit=cybershield-dfir "
+   ],
+   "why": "Upgrading a library they use (libc6) or the service itself (rsyslog) makes the package scripts restart it: systemd stops and starts the unit within a second (seen on 2026-12-08 with libc6 and on 2026-12-10 with rsyslog). The CyberShield installer restarts its own service the same way.",
+   "check": "systemctl is-active rsyslog systemd-journald auditd (running again) and grep the same minute in /var/log/dpkg.log",
+   "lesson": "Stopping logging is how attackers work unseen (ATT&CK T1562.006). The difference is an installation at the same minute and the service running again right after; a stop with no installation, or a service that stays stopped, stays in the queue (and the daily check raises cs-lin-040)."
   }
  ]
 }

@@ -827,7 +827,8 @@
     "path_exclude": [
       "^/var/log/dmesg(\\.[0-9]+)?(\\.gz|\\.new)?$",
       "^/var/log/account/pacct\\.[0-9]+\\.gz$",
-      "^/var/log/aide/aide\\.log(\\.[0-9]+)?(\\.gz|\\.new)?$"
+      "^/var/log/aide/aide\\.log(\\.[0-9]+)?(\\.gz|\\.new)?$",
+      "^/var/log/sysstat/sar?[0-9]{2}$"
     ],
     "rotate_logs": [
       "^/var/log/account/pacct(\\.[0-9]+)?$"
@@ -837,6 +838,7 @@
       "Applications rotating their own logs (fix them at the source when possible, e.g. rkhunter APPEND_LOG=1, AIDE with >> instead of >)",
       "dmesg.service rotating /var/log/dmesg at boot with savelog (rm, gzip, mv): excluded only when every file of the event is a dmesg log",
       "The acct package's daily job rotating process accounting (/var/log/account/pacct*): excluded only when nothing was lost (deleted .N.gz archives, a log compressed to .gz, the live log replaced by its .new)",
+      "sysstat deleting performance data past its retention (/var/log/sysstat/saDD, sarDD): excluded by file",
       "AIDE's daily check rotating its own report (/var/log/aide/aide.log*) with savelog: excluded by file",
       "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary",
       "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session",
@@ -1273,6 +1275,9 @@
         "apparmor=\"DENIED\""
       ]
     ],
+    "keywords_exclude": [
+      "comm=\"cupsd\" capability=12 "
+    ],
     "group_by": "profile",
     "suppress_sec": 600,
     "cvss": 3.3,
@@ -1290,6 +1295,7 @@
     ],
     "note": "operation=, name= and requested_mask= say what was refused. See them all with: sudo ausearch -m AVC -i --start today",
     "falsepositives": [
+      "cupsd denied CAP_NET_ADMIN by its own AppArmor profile (Ubuntu 24.04 bug): filtered by program and capability",
       "Profiles that are a little too strict after an application update"
     ],
     "sigma_id": "9a4e7c21-6d3b-4f08-8e15-3b2f0a7c9d46"

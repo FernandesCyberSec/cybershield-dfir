@@ -14,8 +14,13 @@ detection:
         - 'type=AVC'
     selection_denied:
         - 'apparmor="DENIED"'
-    condition: selection_type and selection_denied
+    # Known AppArmor bug on Ubuntu 24.04 / Mint 22: cupsd asks for CAP_NET_ADMIN (capability 12) at start and the
+    # profile denies it; printing works (seen on 2026-12-10). Only that program and capability (one substring: pid= stands between profile and comm).
+    filter_known:
+        - 'comm="cupsd" capability=12 '
+    condition: selection_type and selection_denied and not filter_known
 falsepositives:
+    - "cupsd denied CAP_NET_ADMIN by its own AppArmor profile (Ubuntu 24.04 bug): filtered by program and capability"
     - Profiles that are a little too strict after an application update
 level: low
 cybershield:

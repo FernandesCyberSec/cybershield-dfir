@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [content 2026.12.13.6] - 2026-12-13
+### Fixed
+- cs-lin-029: cupsd denied CAP_NET_ADMIN by its own AppArmor profile (a known Ubuntu 24.04 bug) is filtered by program and capability; any other denial still alerts.
+- cs-lin-019: sysstat deleting performance data past its retention (/var/log/sysstat/saDD, sarDD) is excluded by file.
+### Added
+- EXP-PKG-SERVICE-RESTART: rsyslog, journald, auditd or the CyberShield service stopped by systemd during a package installation (library or service upgrade) is recorded as explained.
+
 ## [content 2026.12.13.5] - 2026-12-13
 ### Added
 - EXP-BOOT-APT-HOOK: the immutable attribute removed from /boot during a package installation is recorded as explained (APT hooks that unlock /boot for kernel and GRUB updates and lock it again); outside a package window it stays in the queue.

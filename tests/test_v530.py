@@ -299,3 +299,19 @@ def test_boot_unlocked_by_an_apt_hook_is_explained_only_during_a_package_run():
     assert cs.explain_detection({}, {"id": "cs-lin-031"}, line, package=0) == (None, None)
     other = line.replace("path=/boot ", "path=/etc/passwd ")
     assert cs.explain_detection({}, {"id": "cs-lin-031"}, other, package=120) == (None, None)
+
+
+def test_logging_restarted_by_a_package_is_explained_only_then():
+    line = ("type=SERVICE_STOP msg=audit(1796760240.1:9): pid=1 uid=0 auid=4294967295 ses=4294967295 subj=unconfined "
+            "msg='unit=rsyslog comm=\"systemd\" exe=\"/usr/lib/systemd/systemd\" hostname=? addr=? terminal=? res=success'")
+    e, _ = cs.explain_detection({}, {"id": "cs-lin-018"}, line, package=100)
+    assert e["id"] == "EXP-PKG-SERVICE-RESTART"
+    assert cs.explain_detection({}, {"id": "cs-lin-018"}, line, package=0) == (None, None)
+
+
+def test_sysstat_retention_is_excluded_by_file():
+    rule = next(r for r in cs.load_sigma_rules("linux") if r["id"] == "cs-lin-019")
+    pats = [cs._compiled(p) for p in rule["path_exclude"]]
+    ok = lambda p: any(x.search(p) for x in pats)          # noqa: E731
+    assert ok("/var/log/sysstat/sa30") and ok("/var/log/sysstat/sar09")
+    assert not ok("/var/log/sysstat/../auth.log") and not ok("/var/log/sysstat/sa1") and not ok("/var/log/syslog")
