@@ -806,7 +806,8 @@
       "tty=(none) ses=4294967295 comm=\"start\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"stop\" exe=\"/usr/bin/python3.12\"",
       "tty=(none) ses=4294967295 comm=\"adjust-grub-tit\" exe=\"/usr/bin/python3.12\"",
-      "ses=4294967295 comm=\"aptk\" exe=\"/usr/bin/python3.12\""
+      "ses=4294967295 comm=\"aptk\" exe=\"/usr/bin/python3.12\"",
+      "ses=4294967295 comm=\"dnscrypt-proxy\" exe=\"/usr/sbin/dnscrypt-proxy\""
     ],
     "cvss": 8.6,
     "severity": "HIGH",
@@ -838,6 +839,7 @@
       "The acct package's daily job rotating process accounting (/var/log/account/pacct*): excluded only when nothing was lost (deleted .N.gz archives, a log compressed to .gz, the live log replaced by its .new)",
       "AIDE's daily check rotating its own report (/var/log/aide/aide.log*) with savelog: excluded by file",
       "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary",
+      "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session",
       "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
     ],
     "sigma_id": "86a01aa6-4d93-4203-aec9-78a3265be8dd",

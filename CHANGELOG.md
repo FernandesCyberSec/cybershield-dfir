@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [content 2026.12.13.4] - 2026-12-13
+### Fixed
+- cs-lin-019 alerted on dnscrypt-proxy rotating its own DNS query log (rename, recreate, compress, delete past retention). Filtered by its binary and only outside a login session; a program with that name run from a session still alerts.
+
 ## [5.3.5] - 2026-12-13 (content 2026.12.13.3)
 ### Fixed
 - 5.3.4 decided whether a snapshot could name programs from whether it named any; the service names root's own sockets, so its snapshots passed and random UDP ports of avahi and Spotify were still reported. A snapshot now records whether it could name every program (CAP_SYS_PTRACE effective, as with sudo); random UDP ports are compared only between two such snapshots. Older snapshots never count as able to.

@@ -39,6 +39,9 @@ detection:
         # Outside a login session, with or without a terminal: aptkit runs dpkg under a pseudo-terminal (tty=ptsN), seen
         # on 2026-12-10. A program named aptk in a user's shell has a session (ses=N) and still alerts.
         - 'ses=4294967295 comm="aptk" exe="/usr/bin/python3.12"'
+        # dnscrypt-proxy rotating its own DNS query log (/var/log/dnscrypt-proxy/query*.log): rename, recreate, compress,
+        # delete the archive past its retention; as a service, outside any login session (seen on 2026-12-11).
+        - 'ses=4294967295 comm="dnscrypt-proxy" exe="/usr/sbin/dnscrypt-proxy"'
     condition: selection_type and selection_key and not filter_rotation and not filter_boot_writers
 falsepositives:
     - Administrators cleaning old logs by hand
@@ -47,6 +50,7 @@ falsepositives:
     - "The acct package's daily job rotating process accounting (/var/log/account/pacct*): excluded only when nothing was lost (deleted .N.gz archives, a log compressed to .gz, the live log replaced by its .new)"
     - "AIDE's daily check rotating its own report (/var/log/aide/aide.log*) with savelog: excluded by file"
     - "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary"
+    - "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session"
     - "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
 level: high
 cybershield:
