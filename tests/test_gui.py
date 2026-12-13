@@ -231,7 +231,7 @@ def test_risk_centre_tabs_heat_map_questions_and_a_decision(capture, tmp_path, m
     cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
     tabs, rows, text, items = seen["result"]
     assert tabs == ["Overview", "Register", "Treatment", "Controls", "Continuity (BIA)", "Gap analysis", "Euros (FAIR)",
-                    "Insurance & third parties", "Standards"]
+                    "Insurance & third parties", "Assistant", "Standards"]
     assert len(rows) == 8 and items > 25                                # 25 cells plus the scenario markers
     for part in ("Key risk indicators", "Why this likelihood?", "Which treatment, and why not the others?",
                  "Does it actually work?", "Is it preventive, detective, corrective or recovery?", "Treatment plan",

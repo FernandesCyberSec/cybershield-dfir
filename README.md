@@ -442,6 +442,15 @@ CyberShield does not replace the firewall, the sandbox or the IDS: it reads what
 
 ---
 
+## 🧠 Local assistant (v5.5, optional)
+A small language model **on this computer** explains alerts, risks, euros, physical risk, insurance and third parties, and quizzes you in tutor mode. It is a teacher, not an analyst: it answers only from CyberShield's own data, cites it ([S1], [S2]…), gives no verdicts, writes no command that CyberShield did not vet, and its answers are drafts kept apart from the evidence.
+
+- Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (MIT), on 127.0.0.1 only. Any OpenAI-compatible local server (for example Ollama) works too.
+- Model: Qwen3.5-4B Q4_K_M GGUF (Apache 2.0, about 3 GB of RAM, CPU only; 8 GB RAM is enough).
+- Set up: `tools/install_assistant.sh` downloads both, checks their SHA-256 and runs `cybershield --assistant-setup`.
+- Use: `cybershield --ask "What does my biggest risk cost me?"`, `--about RSK-DATALOSS`, `--about <alert digest> --tutor`; Risk centre > Assistant.
+- Trust it as far as `cybershield --assistant-eval` shows: it compares the model with the verdicts you already gave.
+
 ## 🩺 Sensor health: self-check, heartbeat and clock (Linux)
 
 A sensor that stopped quietly is worse than none: you believe you are protected. Three things watch the watcher:

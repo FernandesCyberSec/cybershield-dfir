@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.5.0] - 2026-12-13
+### Added
+- **Local assistant** (optional): a small language model on this computer, run by llama.cpp's `llama-server` (or any OpenAI-compatible server, such as Ollama) on 127.0.0.1 only, explains and teaches from CyberShield's own data. Default model: Qwen3.5-4B Q4_K_M (Apache 2.0, about 3 GB, CPU only).
+  - `cybershield --assistant-setup --server PATH --model FILE.gguf [--threads N]` records the model's SHA-256 and writes a user service (`cybershield-llm`) that listens on 127.0.0.1 only and loads only the local file (no download option). `--assistant-status`.
+  - `cybershield --ask "QUESTION" [--about RSK-ID|CTL-ID|TP-ID|alert digest] [--tutor]`: every answer is grounded in numbered sources built for the question: the risk register with the euro figures (FAIR), the controls not passing, insurance readiness and third parties (cyber **and** physical/property risk), plus the scenario, control, third party or alert (with its rule card and the risks the rule watches). Log text is passed as marked data, never as instructions. The model must cite the sources, say when they lack the answer, give no verdicts and write no command that is not in a source; command lines it makes up are removed. Tutor mode compares your hypothesis with the evidence first.
+  - Answers are labelled AI DRAFT and logged apart from the evidence (`~/.local/share/cybershield/assistant.jsonl`, 0600) with the model's, the prompt's and the answer's SHA-256.
+  - `cybershield --assistant-eval [N]`: how often the model agrees with the verdicts you already gave (it never sees them); nothing is changed.
+  - Risk centre > Assistant tab.
+### Fixed
+- CTL-SCREENLOCK under sudo now reads the desktop setting of the person who ran sudo instead of reporting UNKNOWN.
+
 ## [5.4.0] - 2026-12-13 (content 2026.12.13.8)
 Content 2026.12.13.8 needs engine 5.4.0 (a new control check and new content fields).
 
