@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.6"
+__version__ = "5.3.7"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -885,6 +885,25 @@ def history_fingerprint(path, max_bytes=HISTORY_MAX):
         return None
 
 
+def history_change(old_lines, new_lines):
+    """(removed, added, where) between two history fingerprints: how many lines left, how many arrived and where the
+    removed ones were (start, middle, end, several places). None when either side was not fingerprinted."""
+    if old_lines is None or new_lines is None:
+        return None
+    import difflib
+    sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+    removed, added, zones = 0, 0, set()
+    n = len(old_lines)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag in ("delete", "replace"):
+            removed += i2 - i1
+            zones.add("start" if i1 == 0 else "end" if i2 == n else "middle")
+        if tag in ("insert", "replace"):
+            added += j2 - j1
+    where = "none" if not zones else zones.pop() if len(zones) == 1 else "several places"
+    return removed, added, where
+
+
 def history_trimmed(old_lines, new_lines):
     """True if the new history is the old one with lines removed only from the start (bash/zsh keep the last
     HISTFILESIZE/SAVEHIST lines) and possibly new lines appended at the end. Removing lines from the middle or the end,
@@ -1623,8 +1642,13 @@ def fim_diff(old, new, package_context=False, owned=None):
         perm = ""
         if cat == "apt" and b and b.get("mode") is not None:   # APT reads these as a normal user too: must be world-readable
             perm = f" mode={b['mode']:04o} readable={'yes' if b['mode'] & 0o004 else 'no'}"
+        hist = ""
+        if cat == "history" and event in ("TRUNCATED", "TRIMMED") and a and b:
+            ch = history_change(a.get("lines"), b.get("lines"))
+            if ch:                                         # evidence for the analyst: never the commands, only counts
+                hist = f" lines_removed={ch[0]} lines_added={ch[1]} removed_from={ch[2].replace(' ', '-')}"
         lines.append(f"{iso_utc()} {host} cybershield-fim: {event} category={cat} path={sanitize_field(path, 200)} size={sizes} "
-                     f"sha256={hashes} owner={owner}{link}{perm} context={line_ctx}")
+                     f"sha256={hashes} owner={owner}{link}{perm}{hist} context={line_ctx}")
     return lines
 
 
@@ -1981,14 +2005,18 @@ class AuditEventAssembler:
 
 
 def _rotated(path, paths, rots, exists=None):
-    """A rotated log (rotate_logs) that lost nothing: compressed (its .gz exists now) or replaced by its own .new file in
-    the same event (savelog's last step). Deleting or emptying it any other way still alerts."""
+    """A rotated log (rotate_logs) that lost nothing: compressed (its .gz exists now), replaced by its own .new file in
+    the same event (savelog's last step) or renamed to its .1 in the same event (logrotate). Deleting or emptying it any
+    other way still alerts."""
     if path.endswith(".new"):
         live = path[:-4]
         return any(r.search(live) for r in rots) and live in paths
     if not any(r.search(path) for r in rots):
         return False
-    return path + ".new" in paths or (exists or os.path.exists)(path + ".gz")
+    m = re.match(r"^(.*)\.1$", path)
+    if m and m.group(1) in paths:                          # logrotate: the live log renamed to .1 in the same event
+        return True
+    return path + ".new" in paths or path + ".1" in paths or (exists or os.path.exists)(path + ".gz")
 
 
 class LineDeduper:
@@ -5865,7 +5893,11 @@ def content_diff(old_dir, new_dir):
              ("Academy modules", "academy.json", lambda d: {m["id"]: m for m in d.get("modules", [])} if isinstance(d, dict) else {}),
              ("playbooks", "playbooks.json", lambda d: d.get("playbooks", {}) if isinstance(d, dict) else {}),
              ("glossary terms", "glossary.json", lambda d: {t["term"]: t for t in d.get("terms", [])} if isinstance(d, dict) else {}),
-             ("case studies", "cases.json", lambda d: {c["id"]: c for c in d.get("cases", [])} if isinstance(d, dict) else {})]
+             ("case studies", "cases.json", lambda d: {c["id"]: c for c in d.get("cases", [])} if isinstance(d, dict) else {}),
+             ("explanations", "explanations.json",
+              lambda d: {e["id"]: e for e in d.get("explanations", [])} if isinstance(d, dict) else {}),
+             ("risk controls", "controls.json",
+              lambda d: {c["id"]: c for c in d.get("controls", [])} if isinstance(d, dict) else {})]
     out = []
     for label, name, pick in kinds:
         old, new = keyed(name, pick)

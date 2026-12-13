@@ -4,6 +4,14 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.7] - 2026-12-13 (content 2026.12.13.7)
+### Added
+- A shell history that shrank (cs-lin-020) now says how: `lines_removed=N lines_added=M removed_from=start|middle|end|several-places`, from the line fingerprints (never the commands). The shell's own trim removes from the start; anything else can now be judged from the alert instead of left inconclusive (2026-12-10).
+- `--update-content` lists changed explanations and risk controls too.
+
+### Fixed
+- `rotate_logs` also accepts logrotate's way: the live log renamed to its `.1` in the same event (then compressed). Used for the boot-time AIDE check's report (`/var/log/aide/aide-boot.log`), whose compressed archives past retention are excluded by file.
+
 ## [content 2026.12.13.6] - 2026-12-13
 ### Fixed
 - cs-lin-029: cupsd denied CAP_NET_ADMIN by its own AppArmor profile (a known Ubuntu 24.04 bug) is filtered by program and capability; any other denial still alerts.

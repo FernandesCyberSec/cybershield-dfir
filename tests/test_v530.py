@@ -315,3 +315,59 @@ def test_sysstat_retention_is_excluded_by_file():
     ok = lambda p: any(x.search(p) for x in pats)          # noqa: E731
     assert ok("/var/log/sysstat/sa30") and ok("/var/log/sysstat/sar09")
     assert not ok("/var/log/sysstat/../auth.log") and not ok("/var/log/sysstat/sa1") and not ok("/var/log/syslog")
+
+
+# ---------------------------------------------------------------- 5.3.7
+
+def test_history_change_says_how_many_lines_left_and_from_where():
+    old = [f"h{i}" for i in range(10)]
+    assert cs.history_change(old, old[3:] + ["n1", "n2"]) == (3, 2, "start")          # the shell's own trim
+    assert cs.history_change(old, old[:4] + old[6:]) == (2, 0, "middle")              # lines taken out of the middle
+    assert cs.history_change(old, old[:7]) == (3, 0, "end")
+    assert cs.history_change(old, old[1:5] + old[7:]) == (3, 0, "several places")
+    assert cs.history_change(None, old) is None
+
+
+def test_history_shrink_line_carries_the_counts(tmp_path):
+    h = tmp_path / ".bash_history"
+    h.write_text("".join(f"cmd {i}\n" for i in range(20)))
+    a = {str(h): {"category": "history", "sha256": "a" * 64, "size": 200, "owner": 1000, "link": "", "mtime": 1,
+                  "mode": 0o600, "lines": [f"x{i}" for i in range(20)]}}
+    b = {str(h): dict(a[str(h)], sha256="b" * 64, size=150, lines=[f"x{i}" for i in range(20) if i not in (8, 9, 10)])}
+    lines = cs.fim_diff(a, b)
+    assert len(lines) == 1 and "TRUNCATED" in lines[0]
+    assert "lines_removed=3 lines_added=0 removed_from=middle" in lines[0]
+
+
+def test_logrotate_renaming_the_live_log_to_dot_1_is_a_rotation(monkeypatch):
+    from tests.test_v416 import _event, _run
+    rules = cs.load_sigma_rules("linux")
+    monkeypatch.setattr(cs.os.path, "exists", lambda p: p == "/var/log/aide/aide-boot.log.1.gz")
+    hexs = "6C6F67726F74617465"
+    d = "/var/log/aide/"
+    weekly = (_event(701, 264, "logrotate", "/usr/sbin/logrotate", "/", [('"/var/log/aide/aide-boot.log.7.gz"', "DELETE"),
+                                                                       ('"/var/log/aide/aide-boot.log.8.gz"', "CREATE")], hexs, parent=d)
+              + _event(702, 264, "logrotate", "/usr/sbin/logrotate", "/", [('"/var/log/aide/aide-boot.log"', "DELETE"),
+                                                                         ('"/var/log/aide/aide-boot.log.1"', "CREATE")], hexs, parent=d)
+              + _event(703, 263, "gzip", "/usr/bin/gzip", "/", [('"/var/log/aide/aide-boot.log.1"', "DELETE")], hexs, parent=d)
+              + _event(704, 263, "logrotate", "/usr/sbin/logrotate", "/", [('"/var/log/aide/aide-boot.log.9.gz"', "DELETE")],
+                       hexs, parent=d))
+    assert _run(weekly, rules) == []
+    wiped = _event(705, 263, "rm", "/usr/bin/rm", "/", [('"/var/log/aide/aide-boot.log"', "DELETE")], hexs, parent=d)
+    assert [a["id"] for a in _run(wiped, rules)] == ["cs-lin-019"]
+    moved = _event(706, 264, "mv", "/usr/bin/mv", "/", [('"/var/log/aide/aide-boot.log"', "DELETE"),
+                                                       ('"/tmp/x"', "CREATE")], hexs, parent=d)
+    assert [a["id"] for a in _run(moved, rules)] == ["cs-lin-019"]
+
+
+def test_content_summary_lists_explanations_and_controls(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    (old / "explanations.json").write_text(json.dumps({"explanations": [{"id": "EXP-A", "why": "x"}]}))
+    (new / "explanations.json").write_text(json.dumps({"explanations": [{"id": "EXP-A", "why": "y"}, {"id": "EXP-B"}]}))
+    (old / "controls.json").write_text(json.dumps({"controls": [{"id": "CTL-A"}]}))
+    (new / "controls.json").write_text(json.dumps({"controls": [{"id": "CTL-A"}]}))
+    text = "\n".join(cs.content_diff(str(old), str(new))) if isinstance(cs.content_diff(str(old), str(new)), list) \
+        else cs.content_diff(str(old), str(new))
+    assert "explanations" in text and "EXP-B" in text and "EXP-A" in text

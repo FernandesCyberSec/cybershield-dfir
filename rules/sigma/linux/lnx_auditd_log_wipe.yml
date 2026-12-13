@@ -76,9 +76,14 @@ cybershield:
         - '^/var/log/aide/aide\.log(\.[0-9]+)?(\.gz|\.new)?$'
         # sysstat's daily job (sa2) deletes performance data past its retention (HISTORY): saDD and sarDD files only.
         - '^/var/log/sysstat/sar?[0-9]{2}$'
+        # logrotate shifting and expiring compressed archives of logs it rotates (name.N.gz)
+        - '^/var/log/aide/aide-boot\.log\.[0-9]+\.gz$'
     # Logs rotated in place with savelog: excluded only when nothing was lost, judged on the disk, not by the program:
     # the deleted file's .gz exists (compressed) or it was replaced by its own .new in the same event. Process
     # accounting's daily job (acct package) does both (gzip pacct.0, mv pacct.new pacct; seen on 2026-12-13).
     rotate_logs:
         - '^/var/log/account/pacct(\.[0-9]+)?$'
+        # logrotate (weekly, compress) on the boot-time AIDE check's report: renamed to .1 in the same event, then
+        # compressed (seen on 2026-12-08 setup and every week after)
+        - '^/var/log/aide/aide-boot\.log(\.[0-9]+)?$'
     note: "The audit vault and its remote mirror still hold the detections from before the wipe; compare them with what is left in /var/log."

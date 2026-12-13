@@ -828,10 +828,12 @@
       "^/var/log/dmesg(\\.[0-9]+)?(\\.gz|\\.new)?$",
       "^/var/log/account/pacct\\.[0-9]+\\.gz$",
       "^/var/log/aide/aide\\.log(\\.[0-9]+)?(\\.gz|\\.new)?$",
-      "^/var/log/sysstat/sar?[0-9]{2}$"
+      "^/var/log/sysstat/sar?[0-9]{2}$",
+      "^/var/log/aide/aide-boot\\.log\\.[0-9]+\\.gz$"
     ],
     "rotate_logs": [
-      "^/var/log/account/pacct(\\.[0-9]+)?$"
+      "^/var/log/account/pacct(\\.[0-9]+)?$",
+      "^/var/log/aide/aide-boot\\.log(\\.[0-9]+)?$"
     ],
     "falsepositives": [
       "Administrators cleaning old logs by hand",
