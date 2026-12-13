@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.5"
+__version__ = "5.3.6"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -6172,6 +6172,8 @@ CONTENT_APPS = {"firefox", "firefox-bin", "firefox-esr", "chrome", "chromium", "
 BENIGN_APP_SHELL = re.compile(r"/usr/bin/xdg-|/usr/share/|/usr/lib/|/usr/libexec/")
 DOWNLOAD_DIRS = re.compile(r"^(/home/[^/]+/Downloads/|/root/Downloads/|/tmp/|/var/tmp/|/dev/shm/)")
 RECENT_DOWNLOAD_SEC = 3600
+INTERPRETERS = re.compile(r"^(bash|sh|dash|zsh|fish|ksh|python[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|php[0-9.]*|lua[0-9.]*|"
+                          r"tclsh[0-9.]*|wish[0-9.]*|pwsh|java)$")
 
 
 def _parent_info(lineage, ppid, proc="/proc"):
@@ -6199,7 +6201,13 @@ def behaviour_events(lineage, pid, proc="/proc", now=None, host=None):
     if os.path.basename(exe) in SHELLS and pname in CONTENT_APPS and not BENIGN_APP_SHELL.search(title):
         out.append(f"{stamp} {host} cybershield-behaviour: SHELL_FROM_CONTENT_APP app={pname} {common}")
     args = title.split()
-    target = exe if DOWNLOAD_DIRS.match(exe) else next((a for a in args[1:3] if DOWNLOAD_DIRS.match(a)), "")
+    target = exe if DOWNLOAD_DIRS.match(exe) else ""
+    if not target and INTERPRETERS.match(os.path.basename(exe)):
+        # an interpreter running a script from there (bash ~/Downloads/x.sh, python3 /tmp/x.py); a file that is only an
+        # argument of another program (rm, sha256sum, mktemp, tar) is not being run
+        script = next((a for a in args[1:4] if not a.startswith("-")), "")
+        if "-c" not in args[1:3] and DOWNLOAD_DIRS.match(script):
+            target = script
     if target:
         try:
             age = int((now or time.time()) - os.stat(target).st_mtime)

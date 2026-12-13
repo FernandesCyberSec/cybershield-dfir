@@ -271,3 +271,22 @@ def test_a_service_snapshot_naming_root_programs_still_cannot_name_them_all(tmp_
     assert cs._can_name_every_program(str(st))
     st.write_text("Name:\tx\nCapEff:\t0000000000000004\n")              # CAP_DAC_READ_SEARCH only: the service
     assert not cs._can_name_every_program(str(st))
+
+
+def test_a_file_that_is_only_an_argument_is_not_run(tmp_path):
+    """Real cases (2026-12-09/10): rm, sha256sum and mktemp given a path in /tmp or Downloads were reported as programs
+    run from there. Only the program itself, or a script run by an interpreter, counts."""
+    from tests.test_v427 import ex, feed
+    lin = cs.ProcessLineage(proc=str(tmp_path))
+    feed(lin, ex(1796825100, 20, 8000, 7999, "bash", "/usr/bin/bash", "bash"))
+    cases = [(8001, "rm", "/usr/bin/rm", "rm -rf /tmp/cybershield-install.CUp5Yz", False),
+             (8002, "sha256sum", "/usr/bin/sha256sum", "sha256sum /tmp/tmp.eYBsAp8ZAQ/payload.tar.gz", False),
+             (8003, "mktemp", "/usr/bin/mktemp", "mktemp -d /tmp/cybershield-install.XXXXXX", False),
+             (8004, "bash", "/usr/bin/bash", "bash -c echo /tmp/x.sh", False),
+             (8005, "bash", "/usr/bin/bash", "bash /tmp/x.sh", True),
+             (8006, "python3", "/usr/bin/python3.12", "python3 -u /tmp/x.py", True),
+             (8007, "x", "/tmp/.x/x", "/tmp/.x/x", True)]
+    for i, (pid, comm, exe, title, alerts) in enumerate(cases):
+        feed(lin, ex(1796825200 + i, 30 + i, pid, 8000, comm, exe, title))
+        out = cs.behaviour_events(lin, pid, proc=str(tmp_path), host="oem")
+        assert bool(out) is alerts, title
