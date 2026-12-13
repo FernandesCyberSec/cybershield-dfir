@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.0] - 2026-12-13 (content 2026.12.13.1)
+### Added
+- **Prove it** (`cybershield --prove-it [RULE ...]`, as your normal user): runs the harmless lab exercise of every rule that has one, one after the other, with one confirmation; each is detected or not, undone and recorded in the audit vault, and its alerts are closed as benign with the exercise id. Exercises that contact the internet (cs-lin-027) run only with `--network`.
+- **Proofs** (`cybershield --proofs`): per rule, the latest exercise from the vault's LAB records: proven when and in how many seconds, not detected, never tested or stale (older than 90 days).
+- **This computer's ATT&CK map** (`sudo cybershield --attack-map [FILE]`): every Linux rule as green (an exercise detected, or a real event fired it, in the last 90 days), amber (its sensor is in place here but it was not proven) or red (blind: sensor missing here, e.g. Suricata or the rule's audit key, or the last exercise was missed), with the next step for each; also an ATT&CK Navigator layer (v20).
+- Glossary: purple team, detection validation (77 terms).
+
+### Changed
+- `--list` shows open alerts only, keeping their numbers for `--close`/`--ack`; `--closed` shows the closed ones too.
+- cs-lin-040 maps to T1685.005 Disable or Modify Tools (ATT&CK v19 and later).
+
 ## [content 2026.12.10.4] - 2026-12-10
 ### Fixed
 - cs-lin-019 (system log deleted): the Update Manager's engine (aptkit) deleting APT's own `eipp.log.xz` alerted when it ran dpkg under a pseudo-terminal (`tty=pts0`, no login session). The filter now needs only no login session, that program name and that binary; a program named aptk in a user's shell still alerts.

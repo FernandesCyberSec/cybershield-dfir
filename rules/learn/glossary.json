@@ -557,6 +557,18 @@
    "definition": "A record of how many entries a tamper-evident log had and the hash of the last one, kept somewhere else. Later it proves that nothing before it was removed or rewritten, even by someone holding the log's key.",
    "in_cybershield": "sudo cybershield --seal (and daily by the service), copied to the evidence and mirror folders; checked by cybershield --verify.",
    "refs": []
+  },
+  {
+   "term": "Purple team",
+   "definition": "Attackers' techniques (red) and defenders' detections (blue) worked through together: run a harmless version of a technique, check that it was detected, and fix what was missed. The result is evidence that a detection works, not a promise that it would.",
+   "in_cybershield": "cybershield --prove-it runs every lab exercise in turn; cybershield --proofs and the ATT&CK map show what was proven on this computer.",
+   "refs": []
+  },
+  {
+   "term": "Detection validation",
+   "definition": "Showing that a detection fires on the activity it is built for, on the system where it runs, and doing it again after changes, because sensors stop, rules break and updates change logs. A detection never validated on a system is untested there.",
+   "in_cybershield": "Each lab exercise is recorded in the audit vault with its result; cybershield --attack-map colours each technique green (proven here in the last 90 days), amber (sensor in place, not proven) or red (blind).",
+   "refs": []
   }
  ]
 }

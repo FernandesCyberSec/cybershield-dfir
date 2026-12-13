@@ -1,0 +1,130 @@
+"""v5.3: prove it (lab exercises in a row, proofs from the vault), this computer's ATT&CK map, open-only queue."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from linux import cybershield_linux as cs  # noqa: E402
+
+NOW = 1797000000          # 2026-12-13
+
+
+def _siem(tmp_path, titles):
+    p = tmp_path / "siem.jsonl"
+    with open(p, "w") as f:
+        for ts, title in titles:
+            f.write(json.dumps({"timestamp": ts, "rule_id": None, "severity": "LAB", "title": title}) + "\n")
+        f.write(json.dumps({"timestamp": "2026-12-12T10:00:00Z", "rule_id": "cs-lin-001", "severity": "MEDIUM",
+                            "title": "Privileged Sudo Command Execution"}) + "\n")
+    return str(p)
+
+
+def test_proofs_come_from_the_vaults_lab_records(tmp_path):
+    path = _siem(tmp_path, [
+        ("2026-12-12T10:01:00Z", "Lab exercise LAB-20261212-100000 (started 2026-12-12T10:00:00Z) cs-lin-014 "
+                                 "result=detected after 41 s cleanup=OK by mint"),
+        ("2026-12-12T10:05:00Z", "Lab exercise LAB-20261212-100400 (started 2026-12-12T10:04:00Z) cs-lin-019 "
+                                 "result=not detected cleanup=none by mint"),
+        ("2026-12-12T11:05:00Z", "Lab exercise LAB-20261212-110400 (started 2026-12-12T11:04:00Z) cs-lin-019 "
+                                 "result=detected after 3 s cleanup=none by mint"),
+        ("2026-12-12T11:06:00Z", "Triage close abc (cs-lin-014) by mint verdict=benign: lab exercise LAB-x"),
+    ])
+    p = cs.detection_proofs({}, now=NOW, path=path)
+    assert set(p) == {"cs-lin-014", "cs-lin-019"}
+    assert p["cs-lin-014"]["detected"] and p["cs-lin-014"]["seconds"] == 41 and p["cs-lin-014"]["age_days"] == 0
+    assert p["cs-lin-019"]["lab_id"] == "LAB-20261212-110400" and p["cs-lin-019"]["detected"]     # the newest one counts
+    text = cs.proofs_text({}, proofs=p)
+    assert "proven 2026-12-12, 41 s" in text and "never tested" in text and "--prove-it" in text
+
+
+def test_prove_it_runs_every_lab_once_confirmed(monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    labs = cs.lab_cards()
+    assert labs["cs-lin-027"][1].get("network")              # contacts the internet: only with --network
+    ran, lines = [], []
+    code = cs.prove_it({}, ask=lambda _: "no", out=lines.append, run_one=ran.append)
+    assert code == 2 and not ran and "Cancelled" in lines[-1]
+    results = {"cs-lin-019": 1}
+    code = cs.prove_it({}, ask=lambda _: "RUN", out=lines.append,
+                       run_one=lambda r: ran.append(r) or results.get(r, 0))
+    assert ran == [r for r in labs if r != "cs-lin-027"] and code == 1
+    out = "\n".join(lines)
+    assert "Left out (they contact the internet; add --network): cs-lin-027" in out
+    assert f"RESULT: {len(ran) - 1} proven, 1 not detected, 0 not run." in out and "NOT DETECTED cs-lin-019" in out
+    ran.clear()
+    assert cs.prove_it({}, ["cs-lin-014", "cs-lin-027"], assume_yes=True, out=lines.append,
+                       run_one=lambda r: ran.append(r) or 0) == 0 and ran == ["cs-lin-014", "cs-lin-027"]
+    assert cs.prove_it({}, ["cs-lin-999"], assume_yes=True, out=lines.append, run_one=ran.append) == 2
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    assert cs.prove_it({}, assume_yes=True, out=lines.append, run_one=ran.append) == 2
+
+
+def _runner(c):
+    if c[:2] == ["auditctl", "-l"]:
+        return "-w /var/log -p wa -k cs_logwipe\n-a always,exit -F arch=b64 -S execve -k cs_exec\n-k cs_honeytoken\n-k cs_identity"
+    if c[:2] == ["auditctl", "-s"]:
+        return "enabled 1"
+    if c[1] == "is-active":
+        return "active" if c[2] in ("cybershield-dfir", "cybershield-doctor.timer", "opensnitch") else "inactive"
+    return ""
+
+
+def test_attack_map_colours_by_what_was_shown_here(tmp_path):
+    proofs = {"cs-lin-014": {"lab_id": "LAB-1", "detected": True, "seconds": 41, "age_days": 2},
+              "cs-lin-019": {"lab_id": "LAB-2", "detected": False, "seconds": None, "age_days": 0},
+              "cs-lin-015": {"lab_id": "LAB-3", "detected": True, "seconds": 50, "age_days": 200}}
+    rows, layer = cs.attack_map({}, proofs=proofs, runner=_runner, fired={"cs-lin-001": "2026-12-12T10:00:00Z"})
+    st = {r["rule"]: (r["state"], r["why"]) for r in rows}
+    assert st["cs-lin-014"] == ("proven", "exercise LAB-1 detected in 41 s")
+    assert st["cs-lin-001"] == ("proven", "fired on a real event on 2026-12-12")
+    assert st["cs-lin-019"][0] == "blind" and "not detected" in st["cs-lin-019"][1]   # tested and missed: blind
+    assert st["cs-lin-004"] == ("blind", "missing here: Suricata")
+    assert st["cs-lin-015"] == ("ready", "proof is 200 days old")
+    assert st["cs-lin-024"][0] == "ready" and "cs_honeytoken" in st["cs-lin-024"][1]
+    assert st["cs-lin-040"][0] == "ready" and "cybershield-doctor.timer" in st["cs-lin-040"][1]
+    techs = {t["techniqueID"]: t for t in layer["techniques"]}
+    assert techs["T1053.003"]["color"] == cs.MAP_COLOURS["proven"] and techs["T1190"]["color"] == cs.MAP_COLOURS["blind"]
+    assert all(t.startswith("T") for t in techs) and layer["versions"]["attack"] == "20"
+    assert [i["color"] for i in layer["legendItems"]] == [cs.MAP_COLOURS[k] for k in ("proven", "ready", "blind")]
+    text = cs.attack_map_text(rows, "map.json")
+    assert text.index("RED: blind here") < text.index("AMBER") < text.index("GREEN")
+    assert "-> cybershield --lab cs-lin-019" in text and "install or start it" in text and "map.json" in text
+    rows2, _ = cs.attack_map({}, proofs={}, fired={}, runner=lambda c: _runner(c).replace("cs_honeytoken", "")
+                             if c[:2] == ["auditctl", "-l"] else _runner(c))
+    assert {r["rule"]: r for r in rows2}["cs-lin-024"]["state"] == "blind"           # its audit rule is not loaded
+
+
+def test_attack_map_file_is_a_navigator_layer(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "detection_proofs", lambda cfg, now=None: {})
+    monkeypatch.setattr(cs, "recent_detections", lambda cfg, hours=24, now=None: [])
+    rows, path = cs.write_attack_map({}, str(tmp_path / "m.json"), runner=_runner)
+    layer = json.load(open(path))
+    assert layer["domain"] == "enterprise-attack" and layer["techniques"] and rows
+
+
+def test_list_hides_closed_alerts_but_keeps_their_numbers():
+    alerts = [{"entry_digest": "a", "id": "cs-lin-019", "cvss": 8.6, "timestamp": "t3", "title": "x"},
+              {"entry_digest": "b", "id": "cs-lin-024", "cvss": 8.4, "timestamp": "t2", "title": "y"},
+              {"entry_digest": "c", "id": "cs-lin-001", "cvss": 7.0, "timestamp": "t1", "title": "z"}]
+    states = {"b": {"state": "closed", "verdict": "benign"}}
+    lines, hidden = cs.queue_lines(alerts, states)
+    assert hidden == 1 and [l.split()[0] for l in lines] == ["1", "3"]
+    lines, hidden = cs.queue_lines(alerts, states, show_closed=True)
+    assert hidden == 0 and "closed/benign" in lines[1]
+
+
+def test_cli_flags():
+    ap_help = open(os.path.join(os.path.dirname(__file__), "..", "linux", "cybershield_linux.py"), encoding="utf-8").read()
+    for flag in ('"--prove-it"', '"--proofs"', '"--attack-map"', '"--closed"', '"--network"'):
+        assert flag in ap_help
+
+
+def test_no_terminal_means_nothing_runs(monkeypatch):
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)
+    ran, lines = [], []
+
+    def eof(_):
+        raise EOFError
+
+    assert cs.prove_it({}, ["cs-lin-001"], ask=eof, out=lines.append, run_one=ran.append) == 2 and not ran
+    assert cs.run_lab("cs-lin-001", {}, ask=eof, out=lines.append, run=lambda *a, **k: ran.append(a)) == 2 and not ran

@@ -532,7 +532,8 @@
   "lab": {
    "cmd": "curl -sI --max-time 8 https://api.anthropic.com >/dev/null",
    "expect": "cs-lin-027",
-   "cleanup": ""
+   "cleanup": "",
+   "network": true
   },
   "refs": [
    "https://attack.mitre.org/techniques/T1102/"

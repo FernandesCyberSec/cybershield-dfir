@@ -420,8 +420,9 @@
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-lin-040$</field>
     <description>CyberShield cs-lin-040: Security Layer Not Working (Daily Check) on $(host) (score 6.5)</description>
+    <!-- ATT&CK v19 T1685.005; Wazuh's bundled ATT&CK database knows it as T1070.001 -->
     <mitre>
-      <id>T1562.001</id>
+      <id>T1070.001</id>
     </mitre>
     <group>linux,sigma,medium,</group>
   </rule>

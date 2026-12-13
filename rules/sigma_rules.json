@@ -1704,7 +1704,7 @@
     "sla": "24 h (Medium)",
     "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H",
     "tactic": "TA0112 Defense Impairment",
-    "mitre": "T1562.001 Disable or Modify Tools",
+    "mitre": "T1685.005 Disable or Modify Tools",
     "cwe": "CWE-778 (Insufficient Logging)",
     "sensor": "CyberShield daily check (cybershield-doctor.timer runs cybershield --doctor once a day)",
     "compliance": "ISO/IEC 27001:2022 8.2, 9.1, A.8.15 | NIST CSF 2.0 DE.CM-09",
