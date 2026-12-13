@@ -128,3 +128,34 @@ def test_no_terminal_means_nothing_runs(monkeypatch):
 
     assert cs.prove_it({}, ["cs-lin-001"], ask=eof, out=lines.append, run_one=ran.append) == 2 and not ran
     assert cs.run_lab("cs-lin-001", {}, ask=eof, out=lines.append, run=lambda *a, **k: ran.append(a)) == 2 and not ran
+
+
+def test_process_accounting_rotation_is_judged_on_the_disk(monkeypatch):
+    """Real Mint 22 (2026-12-13): the acct package's daily job runs savelog on /var/log/account/pacct."""
+    from tests.test_v416 import _event, _run
+    rules = cs.load_sigma_rules("linux")
+    hexs = "736176656C6F67"
+    acct = "/var/log/account/"
+    gz = {"/var/log/account/pacct.0.gz"}
+    monkeypatch.setattr(cs.os.path, "exists", lambda p: p in gz)
+    daily = (_event(601, 263, "rm", "/usr/bin/rm", "/", [('"/var/log/account//pacct.29.gz"', "DELETE")], hexs, parent=acct)
+             + _event(602, 263, "gzip", "/usr/bin/gzip", "/", [('"pacct.0"', "DELETE")], hexs, parent=acct)
+             + _event(603, 264, "mv", "/usr/bin/mv", "/", [('"/var/log/account/pacct.new"', "DELETE"),
+                                                          ('"/var/log/account/pacct"', "DELETE"),
+                                                          ('"/var/log/account/pacct"', "CREATE")], hexs, parent=acct))
+    assert _run(daily, rules) == []
+    gz.clear()                                                   # compressed copy gone: the archive was lost
+    lost = _event(604, 263, "gzip", "/usr/bin/gzip", "/", [('"pacct.0"', "DELETE")], hexs, parent=acct)
+    assert [a["id"] for a in _run(lost, rules)] == ["cs-lin-019"]
+    rm_live = _event(605, 263, "rm", "/usr/bin/rm", "/", [('"/var/log/account/pacct"', "DELETE")], hexs, parent=acct)
+    assert [a["id"] for a in _run(rm_live, rules)] == ["cs-lin-019"]
+    mixed = _event(606, 264, "mv", "/usr/bin/mv", "/", [('"/var/log/account/pacct.new"', "DELETE"),
+                                                       ('"/var/log/account/pacct"', "DELETE"),
+                                                       ('"/var/log/auth.log"', "DELETE")], hexs, parent=acct)
+    assert [a["id"] for a in _run(mixed, rules)] == ["cs-lin-019"]
+    assert "rotated log lost nothing" in "\n".join(cs.rule_logic_text(next(r for r in rules if r["id"] == "cs-lin-019")))
+
+
+def test_password_failure_lab_types_a_wrong_password():
+    lab = cs.lab_cards()["cs-lin-011"][1]
+    assert "sudo -k -S" in lab["cmd"] and "wrong-password" in lab["cmd"]

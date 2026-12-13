@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.0"
+__version__ = "5.3.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1874,12 +1874,25 @@ class AuditEventAssembler:
         out = []
         for al in ev["alerts"]:
             pats = [_compiled(p) for p in al.get("path_exclude") or []]
-            if paths and pats and all(any(p.search(path) for p in pats) for path in paths):
+            rots = [_compiled(p) for p in al.get("rotate_logs") or []]
+            if paths and (pats or rots) and all(any(p.search(path) for p in pats) or _rotated(path, paths, rots)
+                                                for path in paths):
                 continue                                   # every file of the event is a routine rotation
             if paths:
                 al["details"] = sanitize_field(f"{al.get('details', '')} | files: {', '.join(paths[:4])}", 400)
             out.append(al)
         return out
+
+
+def _rotated(path, paths, rots, exists=None):
+    """A rotated log (rotate_logs) that lost nothing: compressed (its .gz exists now) or replaced by its own .new file in
+    the same event (savelog's last step). Deleting or emptying it any other way still alerts."""
+    if path.endswith(".new"):
+        live = path[:-4]
+        return any(r.search(live) for r in rots) and live in paths
+    if not any(r.search(path) for r in rots):
+        return False
+    return path + ".new" in paths or (exists or os.path.exists)(path + ".gz")
 
 
 class LineDeduper:
@@ -1962,6 +1975,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
 
             def emit(al, source):
                 al.pop("path_exclude", None)                     # rule logic, not part of the stored alert
+                al.pop("rotate_logs", None)
                 tree = alert_lineage(lineage, al, al.get("_line"))
                 full = al.get("_line") or ""
                 al = correlator.submit(al)
@@ -1987,7 +2001,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 if 'key="cs_persist"' in line:          # auditd saw a persistence location change: scan now, not in 60 s
                     persist_change = True
                 for al in evaluate_sigma_alerts(line, rules, source):
-                    if al.get("path_exclude") and assembler.hold(line, al):
+                    if (al.get("path_exclude") or al.get("rotate_logs")) and assembler.hold(line, al):
                         continue                                 # decided when the event's PATH records are read
                     emit(al, source)
                 for al in assembler.observe(line):
@@ -4966,6 +4980,9 @@ def rule_logic_text(rule):
                    + (f" (+{len(ex) - 5} more)" if len(ex) > 5 else "") + ": known legitimate activity")
     if rule.get("path_exclude"):
         out.append("  and not when every file of the audit event matches: " + ", ".join(rule["path_exclude"]))
+    if rule.get("rotate_logs"):
+        out.append("  and not when a rotated log lost nothing (compressed to .gz, or replaced by its .new): "
+                   + ", ".join(rule["rotate_logs"]))
     th = rule.get("threshold")
     if th:
         out.append(f"  and only when it happens {th['count']} times within {th['window_sec']} s for the same {th.get('group_by', 'key')}")
@@ -7733,6 +7750,7 @@ def replay(lines, rules=None):
 
     def emit(al, source, line):
         al.pop("path_exclude", None)
+        al.pop("rotate_logs", None)
         tree = alert_lineage(lineage, al, al.get("_line"))
         al = correlator.submit(al)
         if al:
@@ -7752,7 +7770,7 @@ def replay(lines, rules=None):
             queue[0:0] = [{"source": BEHAVIOUR_LOG, "line": re.sub(r"^\S+", stamp, b)}
                           for b in behaviour_events(lineage, started, proc="/nonexistent", now=t["now"], host="oem")]
         for al in evaluate_sigma_alerts(line, rules, source):
-            if al.get("path_exclude") and assembler.hold(line, al):
+            if (al.get("path_exclude") or al.get("rotate_logs")) and assembler.hold(line, al):
                 continue
             emit(al, source, line)
         for al in assembler.observe(line):

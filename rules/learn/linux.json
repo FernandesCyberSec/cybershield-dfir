@@ -201,7 +201,7 @@
    }
   ],
   "lab": {
-   "cmd": "su -c true nobody </dev/null",
+   "cmd": "printf 'cs-lab-wrong-password\\n' | sudo -k -S -p '' true 2>/dev/null; true",
    "expect": "cs-lin-011",
    "cleanup": ""
   },

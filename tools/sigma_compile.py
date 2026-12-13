@@ -51,10 +51,10 @@ GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName
             "PATH": "path", "profile": "profile"}                      # OpenSnitch program, AppArmor profile
 DISTINCT = {"exe": "exe"}                                     # value_count correlations: distinct auditd executables
 METADATA = ["cvss", "sla", "vector", "tactic", "mitre", "cwe", "sensor", "references", "group_by", "suppress_sec", "note", "skip_during_shutdown",
-            "path_exclude"]
+            "path_exclude", "rotate_logs"]
 KEY_ORDER = ["id", "title", "platform", "logsource", "event_id", "keyword_groups", "keywords_exclude", "field_selections",
              "threshold", "group_by", "suppress_sec", "cvss", "severity", "sla", "vector", "tactic", "mitre", "cwe",
-             "sensor", "compliance", "refs", "note", "skip_during_shutdown", "path_exclude", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
+             "sensor", "compliance", "refs", "note", "skip_during_shutdown", "path_exclude", "rotate_logs", "falsepositives", "sigma_id", "sigma_correlation_id", "correlation_of", "tags"]
 
 
 class CompileError(Exception):

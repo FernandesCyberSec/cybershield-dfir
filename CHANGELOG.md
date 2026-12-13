@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.1] - 2026-12-13 (content 2026.12.13.2)
+Content 2026.12.13.2 needs engine 5.3.1 (a new rule field).
+
+### Fixed
+- cs-lin-019 alerted on the daily rotation of process accounting (acct package: `gzip pacct.0`, `mv pacct.new pacct`). New rule field `rotate_logs`: a rotated log is excluded only when nothing was lost, judged on the disk: its `.gz` exists (compressed) or it was replaced by its own `.new` in the same event. Deleting the live `/var/log/account/pacct`, or an archive without its compressed copy, still alerts; so does any event that also touches another log.
+- The cs-lin-011 lab (and so `--prove-it`) did not raise a password failure: `su` without a terminal logs no "authentication failure". It now types one wrong password into `sudo -k -S` (the cached sudo password is kept).
+
 ## [5.3.0] - 2026-12-13 (content 2026.12.13.1)
 ### Added
 - **Prove it** (`cybershield --prove-it [RULE ...]`, as your normal user): runs the harmless lab exercise of every rule that has one, one after the other, with one confirmation; each is detected or not, undone and recorded in the audit vault, and its alerts are closed as benign with the exercise id. Exercises that contact the internet (cs-lin-027) run only with `--network`.
