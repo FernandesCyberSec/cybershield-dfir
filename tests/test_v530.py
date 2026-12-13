@@ -290,3 +290,12 @@ def test_a_file_that_is_only_an_argument_is_not_run(tmp_path):
         feed(lin, ex(1796825200 + i, 30 + i, pid, 8000, comm, exe, title))
         out = cs.behaviour_events(lin, pid, proc=str(tmp_path), host="oem")
         assert bool(out) is alerts, title
+
+
+def test_boot_unlocked_by_an_apt_hook_is_explained_only_during_a_package_run():
+    line = "2026-12-08T20:03:40Z oem cybershield-fim: ATTR_REMOVED category=attr path=/boot flags=i now=- owner=root context=interactive"
+    e, _ = cs.explain_detection({}, {"id": "cs-lin-031"}, line, package=120)
+    assert e["id"] == "EXP-BOOT-APT-HOOK"
+    assert cs.explain_detection({}, {"id": "cs-lin-031"}, line, package=0) == (None, None)
+    other = line.replace("path=/boot ", "path=/etc/passwd ")
+    assert cs.explain_detection({}, {"id": "cs-lin-031"}, other, package=120) == (None, None)

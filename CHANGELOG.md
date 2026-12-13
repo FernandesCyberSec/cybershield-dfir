@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [content 2026.12.13.5] - 2026-12-13
+### Added
+- EXP-BOOT-APT-HOOK: the immutable attribute removed from /boot during a package installation is recorded as explained (APT hooks that unlock /boot for kernel and GRUB updates and lock it again); outside a package window it stays in the queue.
+
 ## [5.3.6] - 2026-12-13 (content 2026.12.13.4)
 ### Fixed
 - cs-lin-037 (program run from Downloads or a temporary folder) reported programs that were only given a path there: `rm -rf /tmp/...`, `sha256sum ~/Downloads/x.sh`, `mktemp /tmp/...` (seen on 2026-12-09/10). Now only the program itself living there counts, or a script run there by an interpreter (bash, sh, python, perl, ruby, node, php, lua, java...); `bash -c '...'` is a command, not a script.

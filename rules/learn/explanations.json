@@ -145,6 +145,20 @@
    "why": "Every lab exercise names what it creates cs-lab (/tmp/cs-lab, /etc/cron.d/cs-lab, cs-lab-user...). The file monitor scans once a minute, so it can see the exercise's file, or its cleanup, after the exercise was recorded and its alerts closed. Within 10 minutes of a recorded exercise, such a detection is recorded and explained instead of queued.",
    "check": "cybershield --proofs (an exercise at that time) and ls -l the path in the detection (gone, or created by the exercise)",
    "lesson": "An exercise must leave nothing behind, and its traces must never hide a real event: the explanation needs both a vault record of the exercise in the last 10 minutes and the exercise's own name in the detection. Anything else stays in the queue."
+  },
+  {
+   "id": "EXP-BOOT-APT-HOOK",
+   "title": "/boot unlocked by an APT hook during a package installation",
+   "rules": [
+    "cs-lin-031"
+   ],
+   "window": "package",
+   "line_all": [
+    "path=/boot "
+   ],
+   "why": "A common hardening keeps /boot immutable and lets APT unlock it for each installation (DPkg::Pre-Invoke \"chattr -i /boot\", DPkg::Post-Invoke \"chattr +i /boot\" in /etc/apt/apt.conf.d/), so kernel, initramfs and GRUB updates can write there. During a package installation the attribute is removed and set again a moment later (seen on 2026-12-08 with a libc6 upgrade).",
+   "check": "grep -rn 'chattr' /etc/apt/apt.conf.d/ (the hook exists), lsattr -d /boot (immutable again) and tail -3 /var/log/dpkg.log (an installation at that minute)",
+   "lesson": "An attacker who wants to plant a boot kit removes the immutable attribute too. The difference is the hook, an installation at the same minute and the attribute set again afterwards; outside a package window, or if /boot stays unlocked, it stays in the queue."
   }
  ]
 }
