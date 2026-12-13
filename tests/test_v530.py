@@ -236,3 +236,19 @@ def test_a_snapshot_from_before_5_3_2_compares_in_todays_form():
     gone = {"items": {"port:udp:0.0.0.0:5353": it("avahi-daemon")}}
     assert [(c[0], c[2]) for c in cs.drift_diff(old, gone, eph=(32768, 60999))] == [
         ("port:udp:0.0.0.0:ephemeral:firefox-bin", "removed")]
+
+
+def test_service_snapshots_without_program_names_compare_with_named_ones():
+    """Real case (2026-12-13 10:41): the service's snapshot (no program names: no ptrace, no netlink) against one from
+    sudo cybershield --changes (names) must not report avahi's sockets as removed, changed and added."""
+    it = lambda v: {"cat": "port", "v": v, "exposed": True}          # noqa: E731
+    service = {"items": {"port:udp:*:5353": it("?"), "port:udp:0.0.0.0:5353": it("?"), "port:udp:0.0.0.0:41000": it("?"),
+                         "port:tcp:0.0.0.0:22": it("?")}}
+    named = {"items": {"port:udp:0.0.0.0:5353": it("avahi-daemon"), "port:udp:[::]:5353": it("avahi-daemon"),
+                       "port:udp:0.0.0.0:ephemeral:avahi-daemon": it("avahi-daemon"),
+                       "port:udp:[::]:ephemeral:avahi-daemon": it("avahi-daemon"), "port:tcp:0.0.0.0:22": it("sshd")}}
+    eph = (32768, 60999)
+    assert cs.drift_diff(service, named, eph=eph) == [] and cs.drift_diff(named, service, eph=eph) == []
+    later = {"items": dict(service["items"], **{"port:tcp:0.0.0.0:4444": it("?")})}
+    assert [(c[0], c[2]) for c in cs.drift_diff(service, later, eph=eph)] == [("port:tcp:0.0.0.0:4444", "added")]
+    assert cs._sees_programs(named["items"]) and not cs._sees_programs(service["items"])

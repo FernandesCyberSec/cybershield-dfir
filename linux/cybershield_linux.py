@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.3"
+__version__ = "5.3.4"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1265,6 +1265,7 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
             continue
         proto, local = f[0], f[4]
         addr, _, port = local.rpartition(":")
+        addr = "[::]" if addr == "*" else addr           # ss writes the IPv6 wildcard as * or [::] depending on its source
         proc = re.search(r'users:\(\("([^"]+)"', line)
         bare = addr.strip("[]").split("%", 1)[0]
         exposed = not (bare.startswith("127.") or bare.startswith("::ffff:127.") or bare in ("::1", "localhost"))
@@ -1280,7 +1281,14 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
         if "\t" in line:
             name, ver = line.split("\t", 1)
             add(f"package:{name}", "package", ver)
-    return {"taken": now or time.time(), "items": items}
+    return {"taken": now or time.time(), "items": items, "procs": _sees_programs(items)}
+
+
+def _sees_programs(items):
+    """Did the snapshot see which program owns each socket? The service runs without the right to look inside other
+    users' programs (no CAP_SYS_PTRACE) and without netlink, so its snapshots name none ("?"); sudo cybershield
+    --changes names them. Comparing one kind with the other must not turn "unknown" into a change."""
+    return any(it.get("cat") == "port" and it.get("v", "?") != "?" for it in items.values())
 
 
 def _ports_by_program(items, eph):
@@ -1301,8 +1309,20 @@ def drift_diff(old, new, eph=None):
     """[(key, cat, change, before, after)] with change in added, removed, changed."""
     eph = eph or _ephemeral_ports()
     a, b = _ports_by_program(old.get("items", {}), eph), _ports_by_program(new.get("items", {}), eph)
+    if not (old.get("procs", _sees_programs(old.get("items", {}))) and new.get("procs", _sees_programs(new.get("items", {})))):
+        # one side could not name programs: random UDP ports cannot be compared program by program, and the old form
+        # wrote the wildcard as *
+        a = {k.replace("port:udp:*:", "port:udp:[::]:").replace("port:tcp:*:", "port:tcp:[::]:"): v for k, v in a.items()
+             if ":ephemeral:" not in k}
+        b = {k.replace("port:udp:*:", "port:udp:[::]:").replace("port:tcp:*:", "port:tcp:[::]:"): v for k, v in b.items()
+             if ":ephemeral:" not in k}
+    else:
+        a = {k.replace(":*:", ":[::]:", 1) if k.startswith("port:") else k: v for k, v in a.items()}
+        b = {k.replace(":*:", ":[::]:", 1) if k.startswith("port:") else k: v for k, v in b.items()}
     out = []
     for k in sorted(set(a) | set(b)):
+        if k in a and k in b and a[k].get("cat") == "port" and "?" in (a[k].get("v"), b[k].get("v")):
+            continue                                       # the same socket, its program unknown on one side
         if k not in a:
             out.append((k, b[k]["cat"], "added", None, b[k]))
         elif k not in b:
