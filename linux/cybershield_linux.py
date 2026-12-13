@@ -43,7 +43,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.3.4"
+__version__ = "5.3.5"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1281,7 +1281,19 @@ def drift_snapshot(root="/", runner=None, now=None, suid_dirs=SUID_DIRS):
         if "\t" in line:
             name, ver = line.split("\t", 1)
             add(f"package:{name}", "package", ver)
-    return {"taken": now or time.time(), "items": items, "procs": _sees_programs(items)}
+    return {"taken": now or time.time(), "items": items, "full_procs": _can_name_every_program()}
+
+
+def _can_name_every_program(status="/proc/self/status"):
+    """True when this process may look inside every program (CAP_SYS_PTRACE effective, as with sudo): only then does ss
+    name the owner of every socket. The service has no such right; it still names the programs of its own user (root),
+    so a snapshot that names some programs is not proof that it could name them all (seen on 2026-12-13)."""
+    try:
+        with open(status, "r", encoding="utf-8") as f:
+            eff = next((l.split()[1] for l in f if l.startswith("CapEff:")), "0")
+        return bool(int(eff, 16) >> 19 & 1)
+    except (OSError, ValueError):
+        return False
 
 
 def _sees_programs(items):
@@ -1309,7 +1321,7 @@ def drift_diff(old, new, eph=None):
     """[(key, cat, change, before, after)] with change in added, removed, changed."""
     eph = eph or _ephemeral_ports()
     a, b = _ports_by_program(old.get("items", {}), eph), _ports_by_program(new.get("items", {}), eph)
-    if not (old.get("procs", _sees_programs(old.get("items", {}))) and new.get("procs", _sees_programs(new.get("items", {})))):
+    if not (old.get("full_procs") and new.get("full_procs")):
         # one side could not name programs: random UDP ports cannot be compared program by program, and the old form
         # wrote the wildcard as *
         a = {k.replace("port:udp:*:", "port:udp:[::]:").replace("port:tcp:*:", "port:tcp:[::]:"): v for k, v in a.items()

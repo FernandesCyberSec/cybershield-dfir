@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.3.5] - 2026-12-13 (content 2026.12.13.3)
+### Fixed
+- 5.3.4 decided whether a snapshot could name programs from whether it named any; the service names root's own sockets, so its snapshots passed and random UDP ports of avahi and Spotify were still reported. A snapshot now records whether it could name every program (CAP_SYS_PTRACE effective, as with sudo); random UDP ports are compared only between two such snapshots. Older snapshots never count as able to.
+
 ## [5.3.4] - 2026-12-13 (content 2026.12.13.3)
 ### Fixed
 - What changed (cs-lin-039) raised hundreds of port alerts (328 between 2026-12-11 and 2026-12-13 on the author's machine). The service runs sandboxed, without the right to look inside other users' programs and without netlink, so its snapshots cannot name the program of a socket ("?"), while `sudo cybershield --changes` can; ss also writes the IPv6 wildcard as `*` or `[::]` depending on that. Now: when either snapshot could not name programs, random UDP ports are not compared (a program cannot be told from another), a socket whose program is unknown on one side is not "changed", and `*` is read as `[::]`. New TCP listening ports and fixed UDP ports are still compared on every run. The service keeps its sandbox: no new privilege was added to name programs.
