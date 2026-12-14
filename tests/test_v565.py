@@ -138,22 +138,43 @@ def test_installer_plants_canaries_with_care():
     assert "/etc/cybershield/canaries.list" in un
 
 
-def test_plant_canaries_runs(tmp_path):
-    """The installer's function, run on its own: four documents, recorded with their SHA-256, folder only once."""
+def _canary_script(tmp_path, body):
     src = open(os.path.join(ROOT, "linux/install-linux.sh")).read()
-    fn = re.search(r"^plant_canaries\(\) \{.*?^\}\n", src, re.S | re.M).group(0)
+    fns = re.search(r"^CANARY_TEXT=.*?^plant_canaries\(\) \{.*?^\}\n", src, re.S | re.M).group(0)
     me = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
-    script = (f'CANARY_LIST="{tmp_path}/c.list"\n: > "$CANARY_LIST.new"\n{fn}\n'
-              f'plant_canaries "{tmp_path}/home/00-Archive" {me}\nplant_canaries "{tmp_path}/home/00-Archive" {me}\n'
-              f'plant_canaries "{tmp_path}/missing/00-Archive" {me}\n')
+    # set -euo pipefail as in the installer: 5.6.5 piped 'yes' into head, and pipefail turned its SIGPIPE into a failure
+    script = f'set -euo pipefail\nCANARY_LIST="{tmp_path}/c.list"\ntouch "$CANARY_LIST.new"\n{fns}\nME={me}\n{body}\n'
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+
+
+def test_plant_canaries_runs_under_pipefail(tmp_path):
+    """The installer's functions, run on their own: four documents, recorded with their SHA-256, folder only once."""
     (tmp_path / "home").mkdir()
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
+    r = _canary_script(tmp_path, f'plant_canaries "{tmp_path}/home/00-Archive" $ME\n'
+                                 f'plant_canaries "{tmp_path}/home/00-Archive" $ME\n'
+                                 f'plant_canaries "{tmp_path}/missing/00-Archive" $ME\n')
+    assert r.returncode == 0, r.stdout + r.stderr
     listed = open(f"{tmp_path}/c.list.new").read().splitlines()
     assert len(listed) == 4 and all(os.path.isfile(l.split("  ", 1)[1]) for l in listed)
     assert r.stdout.count("[OK] Canary documents planted") == 1 and "parent is missing" in r.stdout
     f = listed[0].split("  ", 1)[1]
     assert os.path.getsize(f) == 98304 and oct(os.stat(f).st_mode)[-3:] == "600"
+    assert open(f).read(27) == "CyberShield canary document"
+
+
+def test_what_the_565_bug_left_is_planted_again_and_a_users_folder_is_not(tmp_path):
+    (tmp_path / "home/00-Archive").mkdir(parents=True)             # 5.6.5 left one partial document ...
+    (tmp_path / "home/00-Archive/Accounts 2025.xlsx").write_text("CyberShield canary document: nobody")
+    (tmp_path / "home/Documents/00-Archive").mkdir(parents=True)   # ... and an empty folder
+    (tmp_path / "home/x/00-Archive").mkdir(parents=True)           # a folder of the user's, same name
+    (tmp_path / "home/x/00-Archive/notes.txt").write_text("mine")
+    r = _canary_script(tmp_path, f'plant_canaries "{tmp_path}/home/00-Archive" $ME\n'
+                                 f'plant_canaries "{tmp_path}/home/Documents/00-Archive" $ME\n'
+                                 f'plant_canaries "{tmp_path}/home/x/00-Archive" $ME\n')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.count("[OK] Canary documents planted") == 2 and "x/00-Archive already exists (not ours)" in r.stdout
+    assert len(open(f"{tmp_path}/c.list.new").read().splitlines()) == 8
+    assert (tmp_path / "home/x/00-Archive/notes.txt").read_text() == "mine"
 
 
 def test_doctor_checks_the_canaries(tmp_path, monkeypatch):

@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.6] - 2026-12-14
+### Fixed
+- Ransomware canaries were not planted: the installer runs under `set -o pipefail`, and each document was written with `yes … | head -c`; when head stopped reading, yes ended with SIGPIPE and pipefail failed the line, so planting gave up at the first document. The text is now written without a pipe. What the failed attempt left (a `00-Archive` folder holding only canary text, or empty) is recognised and planted again; a folder of yours with the same name is still left alone. A failure part-way now removes what it wrote. The test runs the installer's functions under `set -euo pipefail`.
+
 ## [5.6.5] - 2026-12-14 (content 2026.12.14.4)
 ### Added
 - **Disk health** (cs-lin-041): every 6 hours the health monitor reads each disk's own record with `smartctl -j` (smartmontools 7+; a disk asleep is not woken): a failed self-assessment, an NVMe critical warning, spare capacity at its threshold, wear at 90% or more of the rated endurance, or a rise in reallocated, pending or unreadable sectors, uncorrectable errors or NVMe media errors is written once to the health log (with the old and new value) and raises cs-lin-041. A physical (property) risk, mapped to no ATT&CK technique. Playbook `disk-failing`.

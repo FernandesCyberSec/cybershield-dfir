@@ -411,6 +411,22 @@ plant_decoy() { # plant_decoy PATH OWNER [aws|ssh]: a decoy credential, only whe
     echo "[OK] Decoy planted: $path"
 }
 
+CANARY_TEXT="CyberShield canary document: nobody uses it. If it changes, CyberShield raises an alert (cs-lin-042)."
+CANARY_NAMES=("Accounts 2025.xlsx" "Contract signed.pdf" "Holiday photos.zip" "Tax return 2024.docx")
+
+canary_leftover() { # true if DIR holds nothing, or only canary documents left by an earlier, unfinished install
+    local dir="$1" f ok n
+    for f in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        if [ ! -f "$f" ] || [ -L "$f" ]; then return 1; fi
+        ok=""
+        for n in "${CANARY_NAMES[@]}"; do [ "${f##*/}" = "$n" ] && ok=1; done
+        [ -n "$ok" ] || return 1
+        [ "$(head -c 27 "$f")" = "${CANARY_TEXT:0:27}" ] || return 1
+    done
+    return 0
+}
+
 plant_canaries() { # plant_canaries DIR OWNER: a folder of ordinary-looking documents nobody uses, watched for changes
     local dir="$1" owner="$2" name f
     if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; } || [ -L "$(dirname "$dir")" ] || [ ! -d "$(dirname "$dir")" ]; then
@@ -418,17 +434,25 @@ plant_canaries() { # plant_canaries DIR OWNER: a folder of ordinary-looking docu
         return 0
     fi
     if [ -d "$dir" ]; then
-        grep -q "  $dir/" "$CANARY_LIST.new" 2>/dev/null || echo "[INFO] $dir already exists (not ours): left alone."
-        return 0
+        grep -q "  $dir/" "$CANARY_LIST.new" 2>/dev/null && return 0
+        if ! canary_leftover "$dir"; then
+            echo "[INFO] $dir already exists (not ours): left alone."
+            return 0
+        fi
+        rm -f "$dir"/* && rmdir "$dir" || return 1      # what an unfinished install left (5.6.5): planted again
     fi
     mkdir -m 0700 "$dir" || return 1
     chown "$owner:$(id -gn "$owner")" "$dir" || { rmdir "$dir" 2>/dev/null; return 1; }
-    for name in "Accounts 2025.xlsx" "Contract signed.pdf" "Holiday photos.zip" "Tax return 2024.docx"; do
+    for name in "${CANARY_NAMES[@]}"; do
         f="$dir/$name"
         # Plain text under a document's name: ransomware picks files by extension and does not check the content.
-        yes "CyberShield canary document: nobody uses it. If it changes, CyberShield raises an alert (cs-lin-042)." \
-            2>/dev/null | head -c 98304 > "$f" || return 1
-        chown "$owner:$(id -gn "$owner")" "$f" && chmod 0600 "$f" && touch -d "2025-03-14 10:00" "$f" || return 1
+        # No pipe from 'yes': under pipefail its SIGPIPE would fail the line (the 5.6.5 bug).
+        if ! ( umask 077; head -c 98304 < <(yes "$CANARY_TEXT" 2>/dev/null) > "$f" ) \
+                || ! chown "$owner:$(id -gn "$owner")" "$f" || ! touch -d "2025-03-14 10:00" "$f"; then
+            rm -f "$dir"/*; rmdir "$dir" 2>/dev/null
+            sed -i "\|  $dir/|d" "$CANARY_LIST.new"
+            return 1
+        fi
         echo "$(sha256sum "$f" | cut -d' ' -f1)  $f" >> "$CANARY_LIST.new"
     done
     echo "[OK] Canary documents planted: $dir"
