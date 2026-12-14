@@ -15,8 +15,8 @@ OUT_DIR="${1:-$ROOT/dist}"
 VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$ROOT/linux/cybershield_linux.py")"
 [ -n "$VERSION" ] || { echo "[ERROR] cannot read __version__ from linux/cybershield_linux.py" >&2; exit 1; }
 FILES=(LICENSE NOTICE DISCLAIMER.md linux/cybershield_linux.py linux/install-linux.sh linux/uninstall-linux.sh linux/audit/cybershield.rules
-       rules/sigma_rules.json rules/learn/linux.json rules/learn/glossary.json rules/learn/playbooks.json rules/learn/academy.json rules/learn/cases.json rules/learn/controls.json rules/learn/explanations.json rules/content.json tools/content_pack.py rules/references.json integrations/attack/cybershield_layer.json
-       integrations/attack/attack_groups.json)
+       rules/sigma_rules.json rules/learn/linux.json rules/learn/glossary.json rules/learn/playbooks.json rules/learn/academy.json rules/learn/cases.json rules/learn/controls.json rules/learn/explanations.json rules/learn/citations.json rules/content.json tools/content_pack.py rules/references.json integrations/attack/cybershield_layer.json
+       integrations/attack/attack_groups.json integrations/attack/LICENSE-ATTACK.txt)
 # Time of the last commit that changed a bundled file (author date, kept by git am): a docs-only commit does not
 # change the installer, so a release's .run can be rebuilt from its tag byte for byte.
 EPOCH="$(git -C "$ROOT" log -1 --format=%at -- "${FILES[@]}" 2>/dev/null || true)"

@@ -170,7 +170,7 @@ if [ "$(printf '%s\n%s\n' "$NEW_CONTENT" "$OLD_CONTENT" | sort -V | tail -1)" = 
 else
     install -o root -g root -m 0644 "$RULES_SRC" "$ETC_DIR/sigma_rules.json"
     for pair in learn/linux.json:learn.json references.json:references.json learn/glossary.json:glossary.json \
-                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json learn/controls.json:controls.json learn/explanations.json:explanations.json content.json:content.json; do
+                learn/playbooks.json:playbooks.json learn/academy.json:academy.json learn/cases.json:cases.json learn/controls.json:controls.json learn/explanations.json:explanations.json learn/citations.json:citations.json content.json:content.json; do
         src="$REPO_ROOT/rules/${pair%%:*}"
         [ -f "$src" ] && install -o root -g root -m 0644 "$src" "$ETC_DIR/${pair##*:}"
     done
@@ -178,6 +178,7 @@ fi
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
 [ -f "$REPO_ROOT/DISCLAIMER.md" ] && install -o root -g root -m 0644 "$REPO_ROOT/DISCLAIMER.md" "$ETC_DIR/DISCLAIMER.md"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
+[ -f "$REPO_ROOT/integrations/attack/LICENSE-ATTACK.txt" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/LICENSE-ATTACK.txt" "$ETC_DIR/LICENSE-ATTACK.txt"
 cat > /usr/local/bin/cybershield <<'EOF_WRAP'
 #!/bin/sh
 exec /usr/bin/python3 /usr/local/lib/cybershield/cybershield_linux.py "$@"

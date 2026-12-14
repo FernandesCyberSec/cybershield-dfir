@@ -1,20 +1,48 @@
 {
- "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance.",
- "verified": "2026-12-13",
+ "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance. Each document's 'applicability' says, for each framing (home, business, nis2), whether a provision is mandatory, conditional, good practice, a method reference or context.",
+ "verified": "2026-12-14",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
    "edition": "OJ L 333, 27.12.2022",
    "url": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj/eng",
    "kind": "law",
-   "short": "NIS2"
+   "short": "NIS2",
+   "applicability": {
+    "home": [
+     "context",
+     "Applies to entities of a type in Annex I or II that are medium-sized or larger (NIS2 Art. 2(1)); not to a private person. Cited here as a reference for good practice."
+    ],
+    "business": [
+     "conditional",
+     "Applies only if your organisation is an essential or important entity (NIS2 Art. 2(1) and Art. 3; in Portugal, the RJC)."
+    ],
+    "nis2": [
+     "mandatory",
+     "Your organisation is in scope as an essential or important entity: the provision applies."
+    ]
+   }
   },
   "GDPR": {
    "name": "Regulation (EU) 2016/679 (GDPR)",
    "edition": "OJ L 119, 4.5.2016",
    "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng",
    "kind": "law",
-   "short": "GDPR"
+   "short": "GDPR",
+   "applicability": {
+    "home": [
+     "context",
+     "Processing in the course of a purely personal or household activity is outside the GDPR (Art. 2(2)(c)); cited as good practice for the personal data of others you keep."
+    ],
+    "business": [
+     "mandatory",
+     "Applies whenever your organisation processes personal data (GDPR, and in Portugal Law 58/2019)."
+    ],
+    "nis2": [
+     "mandatory",
+     "Applies whenever your organisation processes personal data (GDPR, and in Portugal Law 58/2019)."
+    ]
+   }
   },
   "RJC": {
    "name": "Cybersecurity Legal Regime (RJC), annexed to Decree-Law No. 125/2025 of 4 December (Portugal), transposing NIS2",
@@ -22,7 +50,21 @@
    "url": "https://diariodarepublica.pt/dr/detalhe/decreto-lei/125-2025-962603401",
    "kind": "law",
    "jurisdiction": "PT",
-   "short": "RJC (DL 125/2025)"
+   "short": "RJC (DL 125/2025)",
+   "applicability": {
+    "home": [
+     "context",
+     "Applies to entities of a type in Annex I or II that are medium-sized or larger (NIS2 Art. 2(1)); not to a private person. Cited here as a reference for good practice."
+    ],
+    "business": [
+     "conditional",
+     "Applies only if your organisation is an essential or important entity (NIS2 Art. 2(1) and Art. 3; in Portugal, the RJC)."
+    ],
+    "nis2": [
+     "mandatory",
+     "Your organisation is in scope as an essential or important entity: the provision applies."
+    ]
+   }
   },
   "L58": {
    "name": "Law No. 58/2019 of 8 August (Portugal), implementing the GDPR",
@@ -30,140 +72,420 @@
    "url": "https://diariodarepublica.pt/dr/detalhe/lei/58-2019-123815982",
    "kind": "law",
    "jurisdiction": "PT",
-   "short": "Law 58/2019"
+   "short": "Law 58/2019",
+   "applicability": {
+    "home": [
+     "context",
+     "Processing in the course of a purely personal or household activity is outside the GDPR (Art. 2(2)(c)); cited as good practice for the personal data of others you keep."
+    ],
+    "business": [
+     "mandatory",
+     "Applies whenever your organisation processes personal data (GDPR, and in Portugal Law 58/2019)."
+    ],
+    "nis2": [
+     "mandatory",
+     "Applies whenever your organisation processes personal data (GDPR, and in Portugal Law 58/2019)."
+    ]
+   }
   },
   "ISO27001": {
    "name": "ISO/IEC 27001:2022, Annex A",
    "edition": "3rd edition, 2022-10",
    "url": "https://www.iso.org/standard/27001",
    "kind": "standard",
-   "short": "ISO/IEC 27001:2022"
+   "short": "ISO/IEC 27001:2022",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "CSF": {
    "name": "NIST Cybersecurity Framework (CSF) 2.0",
    "edition": "NIST CSWP 29, February 2024",
    "url": "https://doi.org/10.6028/NIST.CSWP.29",
    "kind": "framework",
-   "short": "NIST CSF 2.0"
+   "short": "NIST CSF 2.0",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "SP80061": {
    "name": "NIST SP 800-61r3, Incident Response Recommendations and Considerations for Cybersecurity Risk Management: A CSF 2.0 Community Profile",
    "edition": "Revision 3, April 2025 (supersedes Rev. 2, 2012)",
    "url": "https://doi.org/10.6028/NIST.SP.800-61r3",
    "kind": "guidance",
-   "short": "NIST SP 800-61r3"
+   "short": "NIST SP 800-61r3",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "ISO27037": {
    "name": "ISO/IEC 27037:2012, Guidelines for identification, collection, acquisition and preservation of digital evidence",
    "edition": "1st edition, 2012-10 (confirmed 2018)",
    "url": "https://www.iso.org/standard/44381.html",
    "kind": "standard",
-   "short": "ISO/IEC 27037:2012"
+   "short": "ISO/IEC 27037:2012",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "ISO27042": {
    "name": "ISO/IEC 27042:2015, Guidelines for the analysis and interpretation of digital evidence",
    "edition": "1st edition, 2015-06 (confirmed 2021)",
    "url": "https://www.iso.org/standard/44406.html",
    "kind": "standard",
-   "short": "ISO/IEC 27042:2015"
+   "short": "ISO/IEC 27042:2015",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "ISO27041": {
    "name": "ISO/IEC 27041:2015, Guidance on assuring suitability and adequacy of incident investigative method",
    "edition": "1st edition, 2015-06",
    "url": "https://www.iso.org/standard/44405.html",
    "kind": "standard",
-   "short": "ISO/IEC 27041:2015"
+   "short": "ISO/IEC 27041:2015",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "RFC3227": {
    "name": "RFC 3227 / BCP 55, Guidelines for Evidence Collection and Archiving",
    "edition": "February 2002",
    "url": "https://www.rfc-editor.org/rfc/rfc3227",
    "kind": "guidance",
-   "short": "RFC 3227"
+   "short": "RFC 3227",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "SWGDE2": {
    "name": "SWGDE 18-Q-002-1.0, Requirements for Report Writing in Digital and Multimedia Forensics",
    "edition": "Version 1.0, 2018-11-20",
    "url": "https://www.swgde.org/18-q-002/",
    "kind": "guidance",
-   "short": "SWGDE 18-Q-002-1.0"
+   "short": "SWGDE 18-Q-002-1.0",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "SWGDE1": {
    "name": "SWGDE 18-Q-001-2.1, Minimum Requirements for Testing Tools Used in Digital and Multimedia Forensics",
    "edition": "Version 2.1, 2024-03-07",
    "url": "https://www.swgde.org/wp-content/uploads/2024/04/2024-03-07-SWGDE-Minimum-Requirements-for-Testing-Tools-Used-in-Digital-and-Multimedia-Forensics-18-Q-001-2.1.pdf",
    "kind": "guidance",
-   "short": "SWGDE 18-Q-001-2.1"
+   "short": "SWGDE 18-Q-001-2.1",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "ACPO": {
    "name": "ACPO Good Practice Guide for Digital Evidence",
    "edition": "Version 5, March 2012",
    "url": "https://training-on-eppo.era.int/EPPO/kiosk/pdf/ACPO_Good_Practice_Guide.pdf",
    "kind": "guidance",
-   "short": "ACPO GPG v5"
+   "short": "ACPO GPG v5",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "CIS": {
    "name": "CIS Critical Security Controls v8.1",
    "edition": "Version 8.1, June 2024 (Safeguard numbers as in v8)",
    "url": "https://www.cisecurity.org/controls/v8-1",
    "kind": "framework",
-   "short": "CIS Controls v8.1"
+   "short": "CIS Controls v8.1",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "ISO31000": {
    "name": "ISO 31000:2018, Risk management — Guidelines",
    "edition": "2nd edition, 2018-02 (confirmed 2023; revision under way)",
    "url": "https://www.iso.org/standard/65694.html",
    "kind": "standard",
-   "short": "ISO 31000:2018"
+   "short": "ISO 31000:2018",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "ISO27005": {
    "name": "ISO/IEC 27005:2022, Information security, cybersecurity and privacy protection — Guidance on managing information security risks",
    "edition": "4th edition, 2022-10",
    "url": "https://www.iso.org/standard/80585.html",
    "kind": "standard",
-   "short": "ISO/IEC 27005:2022"
+   "short": "ISO/IEC 27005:2022",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "SP80030": {
    "name": "NIST SP 800-30 Rev. 1, Guide for Conducting Risk Assessments",
    "edition": "Revision 1, September 2012",
    "url": "https://doi.org/10.6028/NIST.SP.800-30r1",
    "kind": "guidance",
-   "short": "NIST SP 800-30r1"
+   "short": "NIST SP 800-30r1",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   },
   "FAIR": {
    "name": "Factor Analysis of Information Risk (FAIR) Model, Standard Artifact",
    "edition": "Version 3.0, January 2025 (FAIR Institute); Open FAIR: The Open Group O-RT 3.0.1 and O-RA 2.0.1",
    "url": "https://www.fairinstitute.org/",
    "kind": "framework",
-   "short": "FAIR"
+   "short": "FAIR",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "ISO22301": {
    "name": "ISO 22301:2019, Security and resilience — Business continuity management systems — Requirements",
    "edition": "2nd edition, 2019-10 (amended 2024)",
    "url": "https://www.iso.org/standard/75106.html",
    "kind": "standard",
-   "short": "ISO 22301:2019"
+   "short": "ISO 22301:2019",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "ISO22300": {
    "name": "ISO 22300:2021, Security and resilience — Vocabulary",
    "edition": "3rd edition, 2021",
    "url": "https://www.iso.org/standard/77008.html",
    "kind": "standard",
-   "short": "ISO 22300:2021"
+   "short": "ISO 22300:2021",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "ISO22317": {
    "name": "ISO/TS 22317:2021, Security and resilience — Business continuity management systems — Guidelines for business impact analysis",
    "edition": "2nd edition, 2021-11",
    "url": "https://www.iso.org/standard/79000.html",
    "kind": "standard",
-   "short": "ISO/TS 22317:2021"
+   "short": "ISO/TS 22317:2021",
+   "applicability": {
+    "home": [
+     "good-practice",
+     "Voluntary standard or framework: used here as good practice; nothing obliges a private person to apply it."
+    ],
+    "business": [
+     "good-practice",
+     "Voluntary unless a contract, a customer, a regulator or an insurer requires it."
+    ],
+    "nis2": [
+     "good-practice",
+     "Voluntary in itself; often used to show how NIS2/RJC measures are met."
+    ]
+   }
   },
   "SP80034": {
    "name": "NIST SP 800-34 Rev. 1, Contingency Planning Guide for Federal Information Systems",
    "edition": "Revision 1, May 2010 (updated 2010-11)",
    "url": "https://doi.org/10.6028/NIST.SP.800-34r1",
    "kind": "guidance",
-   "short": "NIST SP 800-34r1"
+   "short": "NIST SP 800-34r1",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
   }
  },
  "refs": {
@@ -196,6 +518,16 @@
      "RJC-27-1-h"
     ]
    }
+  },
+  "NIS2-2-1": {
+   "doc": "NIS2",
+   "provision": "Art. 2(1)",
+   "title": "Scope: public or private entities of a type referred to in Annex I or II that qualify as medium-sized enterprises or exceed that size, and provide services or carry out activities in the Union"
+  },
+  "NIS2-3": {
+   "doc": "NIS2",
+   "provision": "Art. 3",
+   "title": "Essential and important entities"
   },
   "NIS2-23-1": {
    "doc": "NIS2",
@@ -241,6 +573,11 @@
      "RJC-44-1"
     ]
    }
+  },
+  "GDPR-2-2-c": {
+   "doc": "GDPR",
+   "provision": "Art. 2(2)(c)",
+   "title": "Material scope: the Regulation does not apply to processing by a natural person in the course of a purely personal or household activity"
   },
   "GDPR-4-12": {
    "doc": "GDPR",

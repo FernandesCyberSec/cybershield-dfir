@@ -29,8 +29,12 @@ jobs:
         run: |
           python -m py_compile linux/cybershield_linux.py
           python -m pyflakes linux/ tests/ tools/ emulation/ integrations/
-      - name: Run tests
-        run: python -m pytest -q tests/
+      - name: Run tests, measuring coverage (the baseline in docs/QUALITY.md must not drop)
+        run: |
+          python -m coverage run --source=linux,tools -m pytest -q tests/
+          python -m coverage report --fail-under=74
+      - name: Generated documentation matches the code
+        run: python tools/gen_docs.py --check
       - name: GUI tests (console and dashboard on a virtual display)
         run: |
           sudo apt-get update -q

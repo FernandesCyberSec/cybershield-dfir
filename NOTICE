@@ -18,14 +18,27 @@ Ver também DISCLAIMER.md.
 TRADEMARKS AND THIRD-PARTY CONTENT
 
 MITRE ATT&CK(R)
-  This project makes use of MITRE ATT&CK(R). MITRE ATT&CK(R) and ATT&CK(R) are registered trademarks of The MITRE
-  Corporation. ATT&CK content is used under the ATT&CK Terms of Use:
+  This project makes use of MITRE ATT&CK(R) (technique, tactic, group and campaign data, version 20.1). MITRE ATT&CK(R)
+  and ATT&CK(R) are registered trademarks of The MITRE Corporation.
+  "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+  Licence (verbatim): "The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use
+  ATT&CK® for research, development, and commercial purposes. Any copy you make for such purposes is authorized
+  provided that you reproduce MITRE's copyright designation and this license in any such copy."
+  The full terms, with MITRE's disclaimers, are in integrations/attack/LICENSE-ATTACK.txt and at
   https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
-  This project is not affiliated with, sponsored or endorsed by The MITRE Corporation.
+  No MITRE logo is used. This project is not affiliated with, sponsored, endorsed or certified by The MITRE Corporation.
 
 Sigma
   The detection rules in rules/sigma/ are written by the author in the Sigma format
   (https://github.com/SigmaHQ/sigma-specification). No rules from the SigmaHQ rule repository are included.
+
+THIRD-PARTY SOFTWARE AND DATA THAT CYBERSHIELD USES BUT DOES NOT BUNDLE (their own licences apply)
+  llama.cpp (llama-server)  MIT licence; downloaded by you with tools/install_assistant.sh from ggml-org/llama.cpp.
+  Qwen3.5-4B GGUF model     Apache License 2.0 (Qwen team); quantised GGUF downloaded by you from Hugging Face.
+  smartmontools, auditd, Suricata, OpenSnitch, Wazuh agent, ufw, reportlab: installed by you from your distribution;
+                            CyberShield runs or reads them, it does not copy their code.
+  Official legal and standards texts (EUR-Lex, Diário da República, ISO, NIST, CIS, FIRST): cited by article, clause or
+                            item with a link; no standard's text is reproduced beyond short titles.
 
 Names of other products (Suricata, Wazuh, Splunk, Elastic, Windows, Linux Mint, VeraCrypt, Atomic Red Team, ...) are
 used only to describe interoperability and belong to their owners.

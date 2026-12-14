@@ -154,4 +154,4 @@ def test_sources_take_the_alert_from_the_console_without_reading_the_queue(tmp_p
     src = cs.assistant_sources({"vault_log": str(tmp_path / "none" / "a.log")}, alert=a, results=RESULTS, profile={}, data=DATA)
     titles = [t for _, t, _ in src]
     assert any(t.startswith("Alert efefefef") for t in titles) and any(t == "Risks this rule watches" for t in titles)
-    assert cs.__version__ == "5.5.1"
+    assert cs.__version__ >= "5.5.1"

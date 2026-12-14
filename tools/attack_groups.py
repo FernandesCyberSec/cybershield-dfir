@@ -15,6 +15,10 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "integrations", "attack", "attack_groups.json")
+DESIGNATION = "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation."
+LICENSE = ("The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use ATT&CK® for research, "
+           "development, and commercial purposes. Any copy you make for such purposes is authorized provided that you reproduce "
+           "MITRE's copyright designation and this license in any such copy.")
 
 
 def ext_id(obj):
@@ -48,7 +52,8 @@ def build(stix):
         a["techniques"] = sorted(a["techniques"])
         out.append(a)
     return {"attack_version": version, "source": "MITRE ATT&CK Enterprise (STIX 2.1), 'uses' relationships",
-            "notice": "MITRE ATT&CK® is a registered trademark of The MITRE Corporation.", "actors": out}
+            "notice": "MITRE ATT&CK® is a registered trademark of The MITRE Corporation. " + DESIGNATION,
+            "license": LICENSE + " Full terms: LICENSE-ATTACK.txt", "actors": out}
 
 
 def main(argv=None):

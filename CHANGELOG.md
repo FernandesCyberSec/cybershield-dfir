@@ -4,6 +4,22 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.5.2] - 2026-12-14 (content 2026.12.14.1)
+Foundations for what comes next. Content 2026.12.14.1 needs engine 5.5.2 (a new content file, citations.json).
+
+### Added
+- **Citation cards** (`cybershield cite ID`, the triage console's Learn tab, `--explain`, `--controls CTL-ID`, the assistant's sources): for every rule, control, risk scenario, explanation and playbook, each provision with its document and edition, article / clause / item, **what it means for you** (mandatory, applies only in some cases, good practice, method reference or context), **why** it is cited and **how** CyberShield applies it. Hand-written reasons for the 30 most cited provisions (`rules/learn/citations.json`).
+- **Framing** (`cybershield --framing home|business|nis2`, default home): who you are, so the cards do not imply obligations that do not exist. New verified provisions: GDPR Art. 2(2)(c) (purely personal or household activity), NIS2 Art. 2(1) (scope) and Art. 3 (essential and important entities). References verified 2026-12-14.
+- **Findings** (`cybershield findings`, `--json`): controls not passing and open alerts in one shape (`cybershield.finding/1`) with their citations; anomalies and host findings will use it from v5.6.
+- **Subcommands** (`cybershield risk fair`, `cybershield alerts list`, `cybershield cite …`; `--commands` lists them). Every flag keeps working.
+- **Documentation generated from the code**: `docs/CLI.md` (every option) and `docs/CAPABILITIES.md` (Linux and Windows, each line checked against the code); `tools/gen_docs.py --check` runs in the tests and CI. `docs/ARCHITECTURE.md` rewritten for v5.5 with a STRIDE threat model of CyberShield itself and the architecture decisions (ADR-1 to ADR-8). `docs/QUALITY.md`: quality gates, coverage baseline (75 %) enforced in CI, critical zones for human review.
+
+### Changed
+- **MITRE ATT&CK licence**: MITRE's copyright designation and licence now travel with every copy of ATT&CK data, as the ATT&CK Terms of Use require (`NOTICE`, `integrations/attack/LICENSE-ATTACK.txt` installed in /etc/cybershield, the group data, the Navigator layers, the coverage SVG and the reports). No MITRE logo is used.
+- `NOTICE` lists the third-party software and data CyberShield uses but does not bundle (llama.cpp, the Qwen model, distribution packages, official texts).
+- The assistant names a standard or law only as it appears in its sources; any other reference is removed, like an unvetted command, and never says that anything complies.
+- README: Windows is labelled a preview, with links to the capability matrix; the title no longer carries an old version number.
+
 ## [5.5.1] - 2026-12-14
 ### Added
 - **Console tab "8. Assistant"**: ask the local assistant about the alert you are triaging, with ready questions (what it means and what to check, which risks and what they could cost, what an attacker would do next, the rule card for a beginner) and tutor mode. The model gets this alert as data, its rule card, the risks the rule watches with their euro figures, the controls not passing, insurance readiness and third parties.

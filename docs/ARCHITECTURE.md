@@ -1,36 +1,66 @@
-# CyberShield DFIR v4.15 — Architecture & Threat Model
+# CyberShield DFIR v5.5 — Architecture, threat model and decisions
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 
-## 1. Components and data flow
+What each platform does is in [CAPABILITIES.md](CAPABILITIES.md) and every command-line option in [CLI.md](CLI.md); both are generated from the code (`tools/gen_docs.py`) and the tests fail if they drift.
+
+## 1. Context
 
 ```text
- log files / Security event log
-          │  (tail with rotation handling | EventRecordID bookmark)
-          ▼
- rules engine ── logsource / event_id scoping, keywords_all/any/none
-          │
-          ▼
- correlator ── threshold {count, window_sec, group_by} and suppress_sec
-          │
-          ▼
- audit vault  (root / SYSTEM only)
-   ├── cybershield-audit.log        append-only, HMAC-SHA256 chained entries
-   ├── cybershield-audit.log.head   entry count + last digest (detects tail removal)
-   ├── cybershield-siem.jsonl       same events as JSON lines for Wazuh / Elastic / Splunk
-   ├── cybershield-alerts.jsonl     triage queue (alerts at or above the profile's min score)
-   └── off-host mirror (optional)   copy of every entry on a network share
-          │
-          ▼
- triage console (analyst, unprivileged on Linux) ── reports & evidence in the analyst's home
-          │
-          └── containment: pkexec/elevation → --block → firewall + vault entry
- desktop notifier (analyst session, autostart) ── notify-send → "Open triage" → console
+                 ┌──────────────── this computer (Linux Mint / Ubuntu) ────────────────┐
+ you (analyst) ──┤ dashboard · triage console · risk centre · terminal (cybershield …)   │
+                 │        │ reads the queue (cybershield group)   ▲ pkexec for actions   │
+                 │        ▼                                        │                      │
+                 │  detection service (systemd, sandboxed) ── vault (root only) ──► mirror │──► off-host share / SIEM (Wazuh)
+                 │        ▲ auth.log · auditd · Suricata · OpenSnitch · FIM · drift        │
+                 │  local assistant (llama-server, your user, 127.0.0.1 only)             │
+                 └─────────────────────────────────────────────────────────────────────────┘
+ GitHub releases ──► signed content packs (rules, lessons, references, citations) · reproducible .run installer
 ```
 
-The detection process never opens windows: on Linux it runs as a sandboxed systemd service (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`, no network address families, only `CAP_DAC_READ_SEARCH`), on Windows as a SYSTEM scheduled task in session 0. The console runs as the analyst and reads only the alert queue (Linux: through the `cybershield` group).
+Nothing leaves the computer unless you configure it: the mirror and the SIEM are yours, the assistant listens on 127.0.0.1 and is never given a download option, and there is no telemetry.
 
-## 2. What the vault protects against — and what it does not
+## 2. Components and data flow
+
+```text
+ log files ── rules engine (Sigma-compiled: keywords, fields, correlation, suppression)
+                 │            explanations (updates, maintenance, lab) mark expected activity instead of queueing it
+                 ▼
+ audit vault  (root only)
+   ├── cybershield-audit.log        append-only, HMAC-SHA256 chained entries
+   ├── cybershield-audit.log.head   entry count + last digest (detects tail removal)
+   ├── cybershield-siem.jsonl       the same events as JSON lines for Wazuh / Elastic / Splunk
+   ├── cybershield-alerts.jsonl     triage queue (alerts at or above the profile's minimum score)
+   └── off-host mirror (optional)
+                 ▼
+ triage (analyst, unprivileged) ── verdicts and notes (vault) ── cases, metrics, playbooks, reports with chain of custody
+                 ▼
+ risk register (5 x 5, ISO/IEC 27005) ◄── controls (checked or declared) · alerts not closed as benign raise likelihood
+                 ├── euros per year (FAIR Monte Carlo) · BIA · insurance readiness · third parties
+                 └── citation cards: provision · what it means for you (framing) · why · how
+                 ▼
+ findings (schema cybershield.finding/1): one shape for alerts and controls (anomalies and host findings from v5.6)
+                 ▼
+ local assistant: answers only from numbered sources built from the above; drafts, never verdicts or actions
+```
+
+The detection service never opens windows: it runs as a sandboxed systemd service (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`, no network address families, only `CAP_DAC_READ_SEARCH`). The console refuses to run as root and reads only the alert queue; containment and other privileged actions go through `pkexec`. On Windows (preview) the monitor is a SYSTEM scheduled task in session 0.
+
+## 3. Threat model of CyberShield itself (STRIDE)
+
+| Component | Threat | Control | Residual risk |
+| :--- | :--- | :--- | :--- |
+| Log input (all parsers) | **T**ampering / injection: an attacker writes text that becomes a log line | Lines reduced to one line without `|` or control characters before the vault; rules match fields, not free text; the assistant receives log text only inside `<<DATA … DATA>>` with the markers defused | A crafted line can still produce a false alert (noise) |
+| Detection service | **D**enial of service: stopped or starved before an attack | Self-check, heartbeat, `--doctor`, systemd restart; SIEM sees the heartbeat stop | Root can stop it; only an outside monitor notices |
+| Vault | **T**ampering, **R**epudiation | HMAC chain, head file, `chattr +a`, mirror and SIEM copy cross-checked by `--verify` (table below) | Root with the key can rewrite local copies |
+| Triage console | **E**levation of privilege | Refuses root; actions through `pkexec` with confirmation; commands as argument lists, never a shell | A compromised analyst account can close alerts (each closure is in the vault) |
+| Content updates | **S**poofing, **T**ampering | Ed25519-signed packs, key pinned at install, `engine_min`, validation before install, backup and `--rollback-content` | A stolen signing key; mitigated by keeping it offline |
+| Installer and releases | **T**ampering (supply chain) | Reproducible `.run` (same commit → same bytes), SHA-256 checked before running, GitHub build attestations, SBOM | Trust in GitHub and the build runner |
+| Local assistant | **I**nformation disclosure, **E**levation (prompt injection, excessive agency) | 127.0.0.1 only, no proxy, no tools, no actions; vetted commands only (others removed); references only from the verified table (others removed); answers labelled AI DRAFT and logged apart from evidence | A wrong explanation; measured with `--assistant-eval` |
+| Reports | **T**ampering, **R**epudiation | SHA-256 sealed in the vault, optional signature and RFC 3161 timestamp, `--verify-report` | A report is a documented process, not certified evidence |
+| Citations | Misleading legal statements | Verified reference table, applicability per framing, controlled wording enforced by tests ("not a statement of compliance") | Law changes; the table carries its verification date and is reviewed yearly |
+
+### What the vault protects against — and what it does not
 
 | Scenario | Detected? |
 | :--- | :--- |
@@ -43,20 +73,29 @@ The detection process never opens windows: on Linux it runs as a sandboxed syste
 
 Root (or SYSTEM/Administrators) on the same machine can always read the key. The local vault is *tamper-evident against non-privileged and careless changes*; the off-host mirror or SIEM is the real anchor.
 
-## 3. Safety guardrails
+## 4. Safety guardrails
 
 * External commands run as argument lists (`shell=False`), never through a shell.
-* Log text is reduced to one line without `|` or control characters before it reaches the vault (no log forging).
-* Containment only accepts globally routable unicast addresses: loopback, RFC 1918, CGNAT, link-local, documentation, multicast, ULA and IPv4-mapped private addresses are refused.
-* UFW rules are **prepended** so an existing `allow 22` does not take precedence.
+* Containment only accepts globally routable unicast addresses: loopback, RFC 1918, CGNAT, link-local, documentation, multicast, ULA and IPv4-mapped private addresses are refused; UFW rules are **prepended** so an existing `allow 22` does not take precedence.
 * Evidence folders are created with mode `0700`; volatile captures may contain secrets from process command lines.
+* Lessons and playbooks never show commands that destroy data or run code fetched from the network (checked when content is validated).
+* The assistant never decides: no verdicts, no tools, no commands or references that are not in its sources.
 
-## 4. Standards mapping (educational)
+## 5. Standards and licences
 
-| Reference | How it is used |
-| :--- | :--- |
-| MITRE ATT&CK | Technique per rule, ATT&CK v20 (IDs unchanged from v19; T1110.001, T1548.003, T1078.003, T1190, T1078, T1136.001, T1685.005, T1098.007, T1595); coverage layer for the ATT&CK Navigator; containment logged as mitigation M1037 |
-| NIST SP 800-61 | Incident report structure: detection, analysis, containment |
-| RFC 3227 | Collection order: network sockets → processes → sessions |
-| ISO/IEC 27037 | Master/working-copy split, SHA-256 manifest, read-only master, custody record with UTC time; each report's SHA-256 sealed in the vault |
-| CVSS v3.1 scale | Rule-level severity score only; not a vulnerability assessment |
+Every legal, standard and framework reference comes from one verified table (`rules/references.json`), with the document, edition, article / clause / item and, per framing (home, business, NIS2 entity), whether it is mandatory, conditional, good practice, a method reference or context. `cybershield cite ID` shows the card for any rule, control, scenario, explanation or playbook: provision, what it means for you, why it is cited and how CyberShield applies it.
+
+MITRE ATT&CK® data (v20.1) is used under the ATT&CK Terms of Use with MITRE's copyright designation and licence in every copy (`NOTICE`, `integrations/attack/LICENSE-ATTACK.txt`, the layers and the reports). No MITRE logo is used and the project is not endorsed by MITRE.
+
+## 6. Architecture decisions (ADR)
+
+| # | Decision | Why | Consequence |
+| :--- | :--- | :--- | :--- |
+| ADR-1 | The engine is one Python file using only the standard library | One file to read, hash, install and audit; no dependency supply chain | Large file; tests and generated docs keep it in check |
+| ADR-2 | Detections are Sigma rules compiled for the engine | A standard format others can read, check (`sigma check`) and convert | Some engine features (correlation, explanations) live beside the rules |
+| ADR-3 | Evidence lives in an HMAC-chained, append-only vault with an off-host mirror | Tamper evidence without a server | Root on the host remains a limit (section 3) |
+| ADR-4 | Content (rules, lessons, references, citations) ships in signed packs, separate from the engine | Rules and texts improve without reinstalling the program | Packs declare the minimum engine they need |
+| ADR-5 | Risk in euros with FAIR ranges and Monte Carlo, beside the 5 x 5 scale | Decisions and insurance talk in money; ranges show uncertainty | Estimates are educational, not actuarial |
+| ADR-6 | The assistant is a small model on this computer, grounded, with no agency | Privacy, no cost per question, and no autonomous action on a security tool | Slower and less capable than a cloud model; measured against your verdicts |
+| ADR-7 | Citations carry applicability per framing and controlled wording | A private person is not bound by NIS2 or by the GDPR's household activities; the program must not imply otherwise | Each new provision needs its applicability before it can be cited |
+| ADR-8 | Findings share one schema (`cybershield.finding/1`) | Alerts, controls, anomalies and host findings get the same evidence, citations, ATT&CK and euros | Older views are adapted to it gradually |

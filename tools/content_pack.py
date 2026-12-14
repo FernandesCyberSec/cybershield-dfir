@@ -23,6 +23,7 @@ CONTENT_FILES = {
     "rules/learn/cases.json": "cases.json",
     "rules/learn/controls.json": "controls.json",
     "rules/learn/explanations.json": "explanations.json",
+    "rules/learn/citations.json": "citations.json",
     "rules/content.json": "content.json",
 }
 

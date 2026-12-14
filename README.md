@@ -1,4 +1,4 @@
-# 🛡️ CyberShield DFIR v4.16 — Educational Endpoint Detection & DFIR Triage Console
+# 🛡️ CyberShield DFIR — Educational Endpoint Detection & DFIR Triage Console
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
@@ -6,6 +6,8 @@
 ![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-blueviolet)
 
 **CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows**, in international English. It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
+
+> **Platforms.** Linux is the reference platform. **Windows is a preview**: it detects (5 rules), keeps the vault, triages and contains, but risk, learning, citations and the assistant are Linux only. The exact list, checked against the code, is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md); every command-line option is in [docs/CLI.md](docs/CLI.md); the design and threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 > 🤖 **Built with AI assistance.** Most of the code, rules, tests and documentation in this repository were written with an AI coding assistant (Claude, by Anthropic) under the author's direction, and reviewed, applied and tested by the author. See the [Transparency Note](#-transparency-note) for who did what.
 
@@ -441,6 +443,13 @@ CyberShield does not replace the firewall, the sandbox or the IDS: it reads what
 * **Downloads:** every new file in `~/Downloads` is recorded; files up to 20 MB are scanned **locally** for AI API keys (Anthropic, OpenAI, Hugging Face, Google, Groq) and AI API endpoints. `cs-lin-033` fires on a key, or on an executable or script that calls an AI API. Only the provider name is logged, never the key. Files over 200 MB are tracked by size and time, not hashed.
 
 ---
+
+## 📚 Citations: which provision, what it means for you, why and how (v5.5.2)
+Every rule, control, risk scenario, explanation and playbook cites provisions from one verified table (`rules/references.json`). `cybershield cite ID` (or `--cite ID`) shows, for each provision: the document and edition, the article, clause or item, **what it means for you** — mandatory, applies only in some cases, good practice, a method reference or context — **why** it is cited and **how** CyberShield applies it.
+- Set who you are once: `cybershield --framing home` (default), `business` or `nis2`. A private person is not bound by NIS2 (Art. 2(1)) and the GDPR does not apply to purely personal or household activity (Art. 2(2)(c)); the cards say so instead of implying an obligation.
+- The wording is controlled: CyberShield says what a mapping *supports*, never that anything is compliant; the tests fail otherwise. This is not legal advice.
+- `cybershield findings` lists controls not passing and open alerts in one shape with their citations (`--json` for JSON lines).
+- Subcommands: `cybershield risk fair`, `cybershield alerts list`, `cybershield cite CTL-BACKUP`… (`cybershield --commands`); every flag keeps working.
 
 ## 🧠 Local assistant (v5.5, optional)
 A small language model **on this computer** explains alerts, risks, euros, physical risk, insurance and third parties, and quizzes you in tutor mode. It is a teacher, not an analyst: it answers only from CyberShield's own data, cites it ([S1], [S2]…), gives no verdicts, writes no command that CyberShield did not vet, and its answers are drafts kept apart from the evidence.
