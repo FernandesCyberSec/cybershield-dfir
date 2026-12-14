@@ -3,6 +3,8 @@
 #   llama.cpp's prebuilt llama-server (Ubuntu x64, CPU) from github.com/ggml-org/llama.cpp, checked against GitHub's SHA-256,
 #   and the Qwen3.5-4B Q4_K_M model from Hugging Face, checked against its published SHA-256,
 # into ~/.local/share/cybershield/assistant, then runs: cybershield --assistant-setup.
+# Optional argument: CPU threads (default: CyberShield counts the physical performance cores). Re-running it
+# reconfigures the service without downloading again (the files are kept and their SHA-256 checked again).
 # Needs: gh (signed in), curl, tar or unzip, sha256sum. About 3.2 GB of downloads. MIT License | no warranty.
 set -euo pipefail
 

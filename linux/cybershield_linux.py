@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.2"
+__version__ = "5.6.3"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -5362,15 +5362,23 @@ def review_file(path, http=None, conf=None, use_ai=True):
         numbered = "\n".join(f"{i:4d}| {l}" for i, l in enumerate(lines, 1))
         msgs = [{"role": "system", "content": LEAD_SYSTEM},
                 {"role": "user", "content": f"File: {os.path.basename(path)}\n{_data(numbered, 14000)}"}]
+        started = time.time()
         try:
-            resp = (http or assistant_http)(conf.get("url") or ASSISTANT_URL, "/v1/chat/completions",
-                                            {"messages": msgs, "temperature": 0, "max_tokens": 900,
-                                             "response_format": {"type": "json_object"}})
-            content = re.sub(r"(?s)<think>.*?</think>", "", resp["choices"][0]["message"]["content"])
+            content, finish = assistant_chat(conf, msgs, http, max_tokens=900, temperature=0, json_object=True)
             m = re.search(r"\{.*\}", content, re.S)
-            items = (json.loads(m.group(0)) if m else {}).get("findings", [])
+            try:
+                parsed = json.loads(m.group(0)) if m else None
+            except ValueError:
+                parsed = None
+            if not isinstance(parsed, dict):
+                items = []
+                note = ("the model's answer was cut at the token limit before its JSON ended; patterns only"
+                        if finish == "length" else "the model did not answer in the expected JSON; patterns only")
+            else:
+                items = parsed.get("findings", [])
         except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
             items, note = [], f"the local model did not answer ({e}); patterns only"
+        took = time.time() - started
         kept = dropped = 0
         for it in items if isinstance(items, list) else []:
             v = verify_lead(lines, it) if isinstance(it, dict) else None
@@ -5383,13 +5391,15 @@ def review_file(path, http=None, conf=None, use_ai=True):
             kept += 1
             leads.append(dict(v, id=_lead_id(path, v["line"], v["category"], "ai"), file=path, source="ai", status="lead",
                               model_sha256=conf.get("model_sha256", "")[:16]))
-        note = note or f"AI: {kept} proposal(s) kept, {dropped} dropped (quote not on the cited line)"
+        note = note or (f"AI: {kept} proposal(s) kept, {dropped} dropped (quote not on the cited line)" if kept or dropped
+                        else "AI: the model found nothing to report")
+        note += f" [{took:.0f} s]"
     elif use_ai:
         note = "the assistant is not set up: patterns only (cybershield assistant setup)"
     return leads, note
 
 
-def review_paths(paths, **kw):
+def review_paths(paths, progress=None, **kw):
     """Reviews files and the files directly inside folders. Symbolic links in a folder are left out (Firejail's firecfg
     links in /usr/local/bin point to /usr/bin/firejail, a packaged program); repeated notes are given once."""
     files, links = [], []
@@ -5406,7 +5416,9 @@ def review_paths(paths, **kw):
             files.append(p)
     files = files[:200]
     all_leads, notes, counts = [], [], {}
-    for f in files:
+    for n, f in enumerate(files, 1):
+        if progress:
+            progress(f"reviewing {n}/{len(files)}: {f}")
         leads, note = review_file(f, **kw)
         all_leads += leads
         if not note:
@@ -5414,7 +5426,7 @@ def review_paths(paths, **kw):
         if "Permission denied" in note:
             note = f"{f}: only root can read it: sudo cybershield host review {shlex.quote(f)}"
         generic = re.sub(r"^.*?: ", "", note) if note.startswith(f) else note
-        if generic.startswith(("the assistant is not set up", "AI: 0 proposal(s) kept, 0 dropped")):
+        if generic.startswith("the assistant is not set up"):
             counts[generic] = counts.get(generic, 0) + 1
         else:
             notes.append(note if note.startswith(f) else f"{f}: {note}")
@@ -5577,6 +5589,48 @@ def assistant_http(url, path, body=None, timeout=ASSISTANT_TIMEOUT):
         return json.loads(r.read().decode("utf-8", "replace") or "{}")
 
 
+def assistant_chat(conf, msgs, http=None, max_tokens=700, temperature=0.2, json_object=False, timeout=ASSISTANT_TIMEOUT):
+    """(content, finish_reason) from the local model, with its step-by-step 'thinking' mode switched off: reviews, triage
+    and evaluations need a short structured answer, and thinking spends the token budget before the answer starts."""
+    body = {"messages": msgs, "temperature": temperature, "top_p": 0.8, "max_tokens": max_tokens, "stream": False,
+            "chat_template_kwargs": {"enable_thinking": False}}
+    if json_object:
+        body["response_format"] = {"type": "json_object"}
+    resp = (http or assistant_http)(conf.get("url") or ASSISTANT_URL, "/v1/chat/completions", body)
+    choice = resp["choices"][0]
+    content = re.sub(r"(?s)<think>.*?(</think>|$)", "", str(choice["message"].get("content") or "")).strip()
+    return content, choice.get("finish_reason") or ""
+
+
+def assistant_threads(sysroot="/"):
+    """Threads for the model: the physical performance cores (Intel hybrid CPUs list them in /sys/devices/cpu_core/cpus);
+    on other CPUs the physical cores. Mixing efficiency cores in usually makes llama.cpp slower, not faster."""
+    def cpus(spec):
+        out = set()
+        for part in spec.strip().split(","):
+            if "-" in part:
+                a, b = part.split("-")
+                out.update(range(int(a), int(b) + 1))
+            elif part.strip().isdigit():
+                out.add(int(part))
+        return out
+    try:
+        with open(os.path.join(sysroot, "sys/devices/cpu_core/cpus"), "r", encoding="ascii") as f:
+            pool = cpus(f.read())
+    except (OSError, ValueError):
+        pool = set(range(os.cpu_count() or 4))
+    cores = set()
+    for c in pool:
+        try:
+            topo = os.path.join(sysroot, f"sys/devices/system/cpu/cpu{c}/topology")
+            with open(os.path.join(topo, "core_id"), "r", encoding="ascii") as f, \
+                    open(os.path.join(topo, "physical_package_id"), "r", encoding="ascii") as g:
+                cores.add((g.read().strip(), f.read().strip()))
+        except OSError:
+            cores.add(("0", str(c)))
+    return max(1, min(16, len(cores)))
+
+
 def assistant_status(conf=None, http=None):
     """(ok, message) about the configured local model."""
     conf = load_assistant_config() if conf is None else conf
@@ -5612,13 +5666,13 @@ def assistant_setup(model, server, threads=None, url=ASSISTANT_URL, ctx=8192, ru
         return False, ["No llama-server binary: give --server /path/to/llama-server (llama.cpp's prebuilt ubuntu-x64 release)."]
     lines.append(f"Hashing the model ({os.path.getsize(model) / 2**30:.1f} GiB), this takes a few seconds…")
     digest = (hash_file or sha256_file)(model)
-    threads = threads or max(1, min(16, (os.cpu_count() or 4) // 2))
+    threads = threads or assistant_threads()
     port = url.rsplit(":", 1)[-1].strip("/")
     unit_dir = unit_dir or os.path.join(os.path.expanduser("~"), ".config", "systemd", "user")
     os.makedirs(unit_dir, exist_ok=True)
     unit = ("[Unit]\nDescription=CyberShield local assistant: small language model (llama.cpp, this computer only)\n\n[Service]\n"
             f"ExecStart={shlex.quote(server)} -m {shlex.quote(model)} --host 127.0.0.1 --port {port} -c {ctx} "
-            f"--threads {threads} --jinja --no-webui\n"
+            f"--threads {threads} --jinja --reasoning-budget 0 --no-webui\n"
             "Restart=on-failure\nNice=10\nIOSchedulingClass=idle\nNoNewPrivileges=yes\n"
             "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX\n\n"
             "[Install]\nWantedBy=default.target\n")
@@ -5825,13 +5879,12 @@ def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=No
         return False, "Ask something: cybershield --ask \"...\"", None
     if not conf.get("model"):
         return False, assistant_status(conf, http)[1], None
-    url = conf.get("url") or ASSISTANT_URL
     sources = assistant_sources(cfg, about, alert=alert) if sources is None else sources
     msgs = assistant_messages(question, sources, hypothesis)
     try:
-        resp = http(url, "/v1/chat/completions", {"messages": msgs, "temperature": 0.2, "top_p": 0.8, "max_tokens": 700,
-                                                  "stream": False})
-        answer = resp["choices"][0]["message"]["content"]
+        answer, finish = assistant_chat(conf, msgs, http, max_tokens=700)
+        if finish == "length":
+            answer += "\n[the answer was cut at the token limit]"
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         return False, f"The local model did not answer ({e}). cybershield --assistant-status", None
     answer = re.sub(r"(?s)<think>.*?</think>", "", str(answer)).strip()       # reasoning models: keep the answer only
@@ -5883,8 +5936,8 @@ def assistant_eval(cfg, n=20, http=None, conf=None, alerts=None, states=None):
                 {"role": "user", "content": f"Rule {a.get('id')} {a.get('title')}\nRule card: {card.get('what', '')} {card.get('why', '')}"
                                             f"\nAlert:\n{_data(a.get('details', ''), 1500)}"}]
         try:
-            out = http(conf.get("url") or ASSISTANT_URL, "/v1/chat/completions", {"messages": msgs, "temperature": 0, "max_tokens": 8})
-            guess = re.sub(r"(?s)<think>.*?</think>", "", out["choices"][0]["message"]["content"]).strip().lower().split()[:1]
+            content, _ = assistant_chat(conf, msgs, http, max_tokens=8, temperature=0)
+            guess = content.lower().split()[:1]
             guess = guess[0].strip(".,:") if guess else "?"
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             guess = "?"
@@ -13492,7 +13545,10 @@ def main(argv=None):
         print("\n".join(host_accept(a.host_accept, a.forget)))
         return 0
     if a.host_review:
-        leads, notes = review_paths(a.host_review)
+        has_ai = bool(load_assistant_config().get("model"))
+        if has_ai:
+            print("Reviewing with fixed patterns and the local model (usually 5-30 s a file on the CPU)…", file=sys.stderr)
+        leads, notes = review_paths(a.host_review, progress=(lambda m: print("  " + m, file=sys.stderr, flush=True)) if has_ai else None)
         record_leads(leads)
         print(leads_text(leads, notes))
         return 0

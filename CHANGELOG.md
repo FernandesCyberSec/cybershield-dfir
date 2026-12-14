@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.3] - 2026-12-14
+The first reviews on a real machine showed the small model spending its whole token budget (900 tokens, 70-80 s a file) on its step-by-step "thinking" mode, so no answer arrived.
+
+### Fixed
+- The model's service starts llama-server with `--reasoning-budget 0`, and every request to the local model (answers, reviews, evaluation) switches the thinking mode off (`chat_template_kwargs: enable_thinking false`) and removes any thinking block; reviews and triage need a short structured answer. `assistant eval`, which allows 8 tokens, was affected too.
+- A cut or malformed answer is said plainly ("cut at the token limit before its JSON ended", "did not answer in the expected JSON") instead of "0 kept, 0 dropped"; an empty list says "the model found nothing to report"; each file shows how long the model took; `--ask` marks a cut answer.
+- `host review` shows its progress ("reviewing 1/2: …").
+- The model's threads default to the physical performance cores (Intel hybrid CPUs list them in /sys/devices/cpu_core/cpus): mixing efficiency cores in usually slows llama.cpp. `tools/install_assistant.sh` without an argument uses it; re-running it reconfigures the service without downloading again.
+
 ## [5.6.2] - 2026-12-14
 ### Added
 - **CyberShield's own icon** (an original shield with a monitoring pulse, `linux/cybershield.svg`), used by the application menu and the notifications.

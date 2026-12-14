@@ -84,4 +84,4 @@ def test_mint_copies_and_the_full_list(tmp_path, monkeypatch):
     assert "All: /usr/local/bin/apt" in f["evidence"].replace("\n  ", " ") or "All:" in f["evidence"]
     listing = cs.host_text(rep)
     assert "All:" not in listing and "All:" in cs.host_text(rep, "HST-UNMANAGED")
-    assert cs.__version__ == "5.6.2"
+    assert cs.__version__ >= "5.6.2"
