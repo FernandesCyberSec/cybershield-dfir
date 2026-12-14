@@ -38,6 +38,12 @@ def texts(w):
     return out
 
 
+def walk(w):
+    yield w
+    for c in w.winfo_children():
+        yield from walk(c)
+
+
 def copy_icons(w):
     n = 1 if w.winfo_class() == "Canvas" and int(w.cget("width")) == 16 else 0
     return n + sum(copy_icons(c) for c in w.winfo_children())
@@ -99,7 +105,7 @@ def test_console_learn_tab_answers_the_questions_with_copyable_steps(capture, tm
              "timestamp": "2026-12-09 11:19:45", "cvss": 4.0, "severity": "MEDIUM", "entry_digest": "ab" * 32}
     cs.launch_triage_gui(alert, _cfg(tmp_path))
     tabs = seen["result"]
-    assert len(tabs) == 7 and all(t[0] for t in tabs[:6])
+    assert len(tabs) == 8 and all(t[0] for t in tabs[:6])
     learn, icons = "\n".join(tabs[3][0]), tabs[3][1]
     for q in ("1. WHAT HAPPENED?", "2. WHAT IS IT?", "3. WHY DID IT HAPPEN?", "4. WHY DOES IT MATTER?", "5. WHAT TO DO?",
               "6. THEN RESPOND, AND WHY"):
@@ -301,6 +307,36 @@ def test_console_risk_tab_next_to_response(capture, tmp_path, monkeypatch):
     cs.launch_triage_gui({"id": "cs-lin-037", "title": "Program Run From Downloads", "details": "x", "evidence": "x",
                           "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path))
     names, text = seen["result"]
-    assert names[5:] == ["6. Response", "7. Risk"]
+    assert names[5:] == ["6. Response", "7. Risk", "8. Assistant"]
     assert "RSK-RANSOMWARE" in text and "What this alert does to it" in text and "Why this likelihood?" in text
     assert "Open RSK-RANSOMWARE in the risk centre" in text and "Export risk report (PDF)" in text
+
+
+def test_console_assistant_tab_asks_about_this_alert(capture, tmp_path, monkeypatch):
+    asked = []
+
+    def fake(cfg, q, about=None, hyp=None, alert=None, **k):
+        asked.append((q, hyp, alert.get("entry_digest")))
+        return True, cs.ASSISTANT_LABEL + "\n\nIt is a test answer [S4].", {}
+    monkeypatch.setattr(cs, "ask_assistant", fake)
+    monkeypatch.setattr(cs, "load_assistant_config", lambda *a: {"model": "/m/qwen.gguf"})
+
+    def look(root):
+        import time
+        nb = find(root, "TNotebook")
+        tab = console_tabs(root)[7]
+        selected = nb.tab(nb.select(), "text")
+        btn = [w for w in walk(tab) if w.winfo_class() == "Button" and w.cget("text") == "Ask the assistant"][0]
+        btn.invoke()
+        for _ in range(100):
+            root.update()
+            if "test answer" in "\n".join(texts(tab)):
+                break
+            time.sleep(0.05)
+        return selected, "\n".join(texts(tab))
+    seen = capture(look)
+    cs.launch_triage_gui({"id": "cs-lin-037", "title": "Program Run From Downloads", "details": "x", "evidence": "x",
+                          "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path), start_tab=8)
+    selected, text = seen["result"]
+    assert selected == "8. Assistant" and "test answer [S4]" in text and "qwen.gguf" in text
+    assert asked and asked[0][2] == "cd" * 32 and asked[0][1] is None

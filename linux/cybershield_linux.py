@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.5.0"
+__version__ = "5.5.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -3843,7 +3843,7 @@ UI = {
         "title": f"CyberShield DFIR v{__version__} — SOC & Forensics Triage Console",
         "header": "SECURITY OPERATIONS CENTER  |  INCIDENT TRIAGE & DFIR CONSOLE",
         "tabs": ["1. Summary & Containment", "2. Volatile State", "3. Chain of Custody", "4. Learn", "5. Reports", "6. Response",
-                 "7. Risk"],
+                 "7. Risk", "8. Assistant"],
         "l_what": "WHAT IT IS", "l_why": "WHY IT MATTERS", "l_attacker": "THE ATTACKER'S SIDE",
         "l_step": "STEP {n} ({title}):", "l_lab": "SAFE LAB EXERCISE (try it in a lab, see the alert, then undo):",
         "l_undo": "UNDO:", "l_expect": "expected alert: {rid}", "l_refs": "TO LEARN MORE", "l_none": "No learning card for this rule yet.",
@@ -4552,7 +4552,7 @@ def _qa_text(qa):
     return "\n".join(f"{q}\n{a}" for q, a in qa)
 
 
-def assistant_sources(cfg, about=None, results=None, profile=None, data=None, alerts=None):
+def assistant_sources(cfg, about=None, results=None, profile=None, data=None, alerts=None, alert=None):
     """[(tag, title, text)] built from CyberShield's own data for one question: always the risk overview; with `about`
     a scenario (RSK-), a control (CTL-), a third party (TP-) or an alert (8+ hex characters of its digest)."""
     data = data or load_controls()
@@ -4580,6 +4580,9 @@ def assistant_sources(cfg, about=None, results=None, profile=None, data=None, al
     tps = [f"{tp['id']} {tp['name']}: {st}" + (f" (gaps: {', '.join(g)})" if g else "") for tp, _, st, g in third_party_rows(data, profile)]
     src.append(("Insurance readiness and third parties",
                 f"Cyber insurance {ins['score']['cyber']}% ready; home contents {ins['score']['property']}% ready.\n" + "\n".join(tps)))
+    if alert is not None:                                   # the console already has the alert: no need to read the queue
+        alerts, about = [alert], str(alert.get("entry_digest", ""))[:16] or "0" * 16
+        alert.setdefault("entry_digest", about)
     about = (about or "").strip()
     if about.startswith("RSK-"):
         hit = [(sc, r) for sc, r in rows if sc["id"] == about]
@@ -4605,10 +4608,15 @@ def assistant_sources(cfg, about=None, results=None, profile=None, data=None, al
             pool = alerts if alerts is not None else all_alerts(cfg)
         except OSError:
             pool = []
+        if alert is not None:
+            pool = [alert]
         a = next((x for x in pool if str(x.get("entry_digest", "")).startswith(about)), None)
         if a:
             rid = a.get("id", "")
-            state = alert_states(cfg).get(a.get("entry_digest"), {}) if alerts is None else {}
+            try:
+                state = alert_states(cfg).get(a.get("entry_digest"), {})
+            except OSError:
+                state = {}
             src.append((f"Alert {about[:12]}", f"Rule {rid} {a.get('title', '')}, score {a.get('cvss')}, at {a.get('timestamp')}, "
                         f"state {state.get('state', 'new')}.\nWhat the sensor recorded:\n" + _data(a.get("details", ""))))
             card = load_learn().get(rid) or {}
@@ -4654,7 +4662,7 @@ def assistant_log_path():
     return os.path.join(os.path.expanduser("~"), ".local", "share", "cybershield", "assistant.jsonl")
 
 
-def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=None, sources=None, log=True):
+def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=None, sources=None, log=True, alert=None):
     """(ok, text, record). The text starts with the AI-draft label and ends with the sources it was given."""
     conf = load_assistant_config() if conf is None else conf
     http = http or assistant_http
@@ -4663,7 +4671,7 @@ def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=No
     if not conf.get("model"):
         return False, assistant_status(conf, http)[1], None
     url = conf.get("url") or ASSISTANT_URL
-    sources = assistant_sources(cfg, about) if sources is None else sources
+    sources = assistant_sources(cfg, about, alert=alert) if sources is None else sources
     msgs = assistant_messages(question, sources, hypothesis)
     try:
         resp = http(url, "/v1/chat/completions", {"messages": msgs, "temperature": 0.2, "top_p": 0.8, "max_tokens": 700,
@@ -4674,7 +4682,7 @@ def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=No
     answer = re.sub(r"(?s)<think>.*?</think>", "", str(answer)).strip()       # reasoning models: keep the answer only
     answer, removed = sanitize_answer(answer, sources)
     prompt_sha = hashlib.sha256(json.dumps(msgs, sort_keys=True).encode()).hexdigest()
-    rec = {"ts": utc_stamp(), "question": question, "about": about or "", "tutor": bool(hypothesis),
+    rec = {"ts": utc_stamp(), "question": question, "about": about or (str(alert.get("entry_digest", ""))[:16] if alert else ""), "tutor": bool(hypothesis),
            "model": os.path.basename(conf.get("model", "")), "model_sha256": conf.get("model_sha256", ""),
            "prompt_sha256": prompt_sha, "answer_sha256": hashlib.sha256(answer.encode()).hexdigest(), "removed_commands": removed,
            "sources": [f"{t} {title}" for t, title, _ in sources], "answer": answer}
@@ -10299,6 +10307,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
     for band, colour in (("CRITICAL", "#f85149"), ("HIGH", "#ff9b52"), ("MEDIUM", "#d29922"), ("LOW", "#8b949e")):
         det.tag_configure(band, foreground=colour)
     det.pack(fill="both", expand=True, pady=(6, 8))
+    button(left, "Ask the assistant about this alert", lambda: ask_selected()).pack(anchor="e", pady=(0, 4))
 
     # Right: activities + hypotheses
     rhead = tk.Frame(right, bg=BG)
@@ -10391,7 +10400,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
             r = state["rows"][sel[0]]
             show(explain_rule(r.get("rule_id", ""), lang, juris=jurisdiction(cfg)))
 
-    def open_triage(_e=None):
+    def open_triage(_e=None, extra=()):
+        extra = list(extra)
         sel = det.selection()
         if not sel:
             return
@@ -10404,7 +10414,10 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
         if not queued:
             show(t["notq"] + "\n\n" + explain_rule(r.get("rule_id", ""), lang, juris=jurisdiction(cfg)))
             return
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--triage-digest", digest])
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--triage-digest", digest] + extra)
+
+    def ask_selected():
+        open_triage(extra=["--triage-tab", "8"])
 
     def on_activity(_e=None):
         sel = act.selection()
@@ -11167,7 +11180,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None):
     return 0
 
 
-def launch_triage_gui(alert_data, cfg=None):
+def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     cfg = cfg or load_config()
     lang = "EN"
     t = UI[lang]
@@ -11450,6 +11463,94 @@ def launch_triage_gui(alert_data, cfg=None):
                 pass
     rk_box.bind("<Destroy>", rk_cancel)
 
+    # 8. Assistant: the local model explains THIS alert, its rule card and the risks (and euros) it touches
+    ai_conf = load_assistant_config()
+    ai_top = tk.Frame(tabs[7], bg=BG_MAIN)
+    ai_top.pack(fill="x")
+    tk.Label(ai_top, text=("Local model: " + os.path.basename(ai_conf["model"])) if ai_conf.get("model") else
+             "The assistant is not set up yet: bash tools/install_assistant.sh (or cybershield --assistant-setup)",
+             bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8), anchor="w").pack(fill="x")
+    ai_q = tk.StringVar(value="What does this alert mean, and what should I check before deciding?")
+    ai_hyp, ai_tutor = tk.StringVar(), tk.BooleanVar(value=False)
+    quick = tk.Frame(ai_top, bg=BG_MAIN)
+    quick.pack(fill="x", pady=(4, 2))
+    for short, qtext in (("What does it mean?", "What does this alert mean, and what should I check before deciding?"),
+                         ("Risks and cost?", "Which risks does it touch, and what could they cost in a year?"),
+                         ("Attacker's next step?", "What would an attacker do next, and what would I see?"),
+                         ("Rule card for a beginner", "Explain the rule card to a beginner.")):
+        tk.Button(quick, text=short, bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=8, pady=2,
+                  font=("Sans", 8), command=lambda q=qtext: ai_q.set(q)).pack(side="left", padx=(0, 6))
+    row1 = tk.Frame(ai_top, bg=BG_MAIN)
+    row1.pack(fill="x", pady=2)
+    tk.Label(row1, text="Question", bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9), width=10, anchor="w").pack(side="left")
+    tk.Entry(row1, textvariable=ai_q, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat").pack(side="left", fill="x", expand=True)
+    row2 = tk.Frame(ai_top, bg=BG_MAIN)
+    row2.pack(fill="x", pady=2)
+    tk.Checkbutton(row2, text="Tutor: my hypothesis", variable=ai_tutor, bg=BG_MAIN, fg=FG_TEXT, selectcolor=BG_CODE,
+                   activebackground=BG_MAIN, activeforeground=FG_TEXT, highlightthickness=0).pack(side="left")
+    tk.Entry(row2, textvariable=ai_hyp, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat").pack(side="left", fill="x", expand=True)
+    ai_box = tk.Text(tabs[7], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Sans", 9), padx=10, pady=8,
+                     insertbackground=FG_TEXT)
+    ai_scroll = tk.Scrollbar(tabs[7], command=ai_box.yview)
+    ai_box.configure(yscrollcommand=ai_scroll.set)
+
+    def ai_show(txt):
+        ai_box.configure(state="normal")
+        ai_box.delete("1.0", "end")
+        ai_box.insert("1.0", txt)
+        ai_box.configure(state="disabled")
+    ai_out, ai_after = [], []
+
+    def ai_poll():
+        if not ai_box.winfo_exists():
+            return
+        if not ai_out:
+            ai_after[:] = [ai_box.after(300, ai_poll)]
+            return
+        ai_show(ai_out.pop())
+        ai_btn.configure(state="normal")
+
+    def ai_ask():
+        q, hyp = ai_q.get().strip(), ai_hyp.get().strip() if ai_tutor.get() else None
+        if not q or (ai_tutor.get() and len(hyp or "") < 10):
+            ai_show("Write a question (and, in tutor mode, your hypothesis first: what do you think happened, and why?).")
+            return
+        ai_show("Asking the local model on this computer… (up to a minute on the CPU). Nothing leaves the computer.")
+        ai_btn.configure(state="disabled")
+        snapshot = dict(alert_data)
+
+        def work():                                         # no Tk calls here
+            try:
+                ai_out.append(ask_assistant(cfg, q, None, hyp, alert=snapshot)[1])
+            except Exception as e:  # noqa: BLE001 - shown in the tab
+                ai_out.append(f"The assistant failed: {e}")
+        gc.collect()
+        threading.Thread(target=work, daemon=True).start()
+        ai_after[:] = [ai_box.after(300, ai_poll)]
+    ai_bar = tk.Frame(tabs[7], bg=BG_MAIN)
+    ai_bar.pack(side="bottom", fill="x", pady=(6, 0))
+    ai_btn = tk.Button(ai_bar, text="Ask the assistant", bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=4,
+                       font=("Sans", 9, "bold"), command=ai_ask)
+    ai_btn.pack(side="left")
+    tk.Label(ai_bar, text="AI draft from CyberShield's data: it explains, you decide. Not evidence.", bg=BG_MAIN, fg=FG_MUTED,
+             font=("Sans", 8)).pack(side="left", padx=10)
+    ai_scroll.pack(side="right", fill="y")
+    ai_box.pack(fill="both", expand=True, pady=(4, 0))
+    ai_show("Pick or write a question about this alert and press 'Ask the assistant'.\n\nThe model is given this alert (as data, "
+            "never as instructions), its rule card, the risk scenarios the rule watches with their euro figures (FAIR), the "
+            "controls not passing, insurance readiness and third parties. It cites them as [S1], [S2]…, gives no verdict and "
+            "writes no command that CyberShield did not vet. Your verdict stays yours.")
+
+    def ai_cancel(_e=None):
+        for i in ai_after:
+            try:
+                ai_box.after_cancel(i)
+            except tk.TclError:
+                pass
+    ai_box.bind("<Destroy>", ai_cancel)
+    if start_tab and 0 <= start_tab - 1 < len(tabs):
+        nb.select(tabs[start_tab - 1])
+
     f_info = tk.Frame(root, bg=BG_MAIN, padx=16)
     tk.Label(f_info, text=t["edu"], bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 7)).pack(side="left")
     tk.Label(f_info, text="Designed with ♥ by jpg.fernandes@gmail.com", bg=BG_MAIN, fg=FG_MUTED, font=("Sans", 8)).pack(side="right")
@@ -11648,6 +11749,7 @@ def main(argv=None):
     g.add_argument("--doctor", action="store_true", help="self-check: service, rules, logs, auditd, vault, FIM, heartbeat, clock, disk")
     g.add_argument("--notify", action="store_true", help="show desktop notifications for new alerts")
     g.add_argument("--triage-digest", metavar="DIGEST", help=argparse.SUPPRESS)
+    ap.add_argument("--triage-tab", type=int, default=None, help=argparse.SUPPRESS)
     g.add_argument("--version", action="version", version=f"CyberShield DFIR {__version__}")
     g.add_argument("--update-content", nargs="?", const="", metavar="PACK",
                    help="check and apply a signed content pack (rules, playbooks, Academy...): latest release, or a local PACK")
@@ -11789,7 +11891,7 @@ def main(argv=None):
         if not al:
             print("Alert not found in the queue.", file=sys.stderr)
             return 1
-        return launch_triage_gui(al, cfg)
+        return launch_triage_gui(al, cfg, a.triage_tab)
     if a.close_rule:
         ok, msg = close_rule_alerts(cfg, a.close_rule, a.verdict, a.note, a.before)
         print(msg, file=sys.stdout if ok else sys.stderr)

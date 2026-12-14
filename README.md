@@ -448,7 +448,7 @@ A small language model **on this computer** explains alerts, risks, euros, physi
 - Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (MIT), on 127.0.0.1 only. Any OpenAI-compatible local server (for example Ollama) works too.
 - Model: Qwen3.5-4B Q4_K_M GGUF (Apache 2.0, about 3 GB of RAM, CPU only; 8 GB RAM is enough).
 - Set up: `tools/install_assistant.sh` downloads both, checks their SHA-256 and runs `cybershield --assistant-setup`.
-- Use: `cybershield --ask "What does my biggest risk cost me?"`, `--about RSK-DATALOSS`, `--about <alert digest> --tutor`; Risk centre > Assistant.
+- Use: `cybershield --ask "What does my biggest risk cost me?"`, `--about RSK-DATALOSS`, `--about <alert digest> --tutor`; in the triage console, tab **8. Assistant** (about that alert; from the dashboard: "Ask the assistant about this alert"); Risk centre > Assistant (risks, controls, third parties).
 - Trust it as far as `cybershield --assistant-eval` shows: it compares the model with the verdicts you already gave.
 
 ## 🩺 Sensor health: self-check, heartbeat and clock (Linux)

@@ -146,3 +146,12 @@ def test_screen_lock_is_read_as_the_sudo_user(monkeypatch):
         return {"lock-enabled": "true", "idle-delay": "uint32 300"}[c[-1]]
     st, ev = cs._ctl_screenlock(cs.HostProbe(runner=run, euid=0), {})
     assert st == "PASS" and seen[0][:4] == ["runuser", "-u", "mint", "--"] and "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus" in seen[0]
+
+
+def test_sources_take_the_alert_from_the_console_without_reading_the_queue(tmp_path):
+    a = {"id": "cs-lin-037", "title": "Program Run From Downloads", "cvss": 6.0, "timestamp": "t", "entry_digest": "ef" * 32,
+         "details": "exe=/home/mint/Downloads/x"}
+    src = cs.assistant_sources({"vault_log": str(tmp_path / "none" / "a.log")}, alert=a, results=RESULTS, profile={}, data=DATA)
+    titles = [t for _, t, _ in src]
+    assert any(t.startswith("Alert efefefef") for t in titles) and any(t == "Risks this rule watches" for t in titles)
+    assert cs.__version__ == "5.5.1"

@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.5.1] - 2026-12-14
+### Added
+- **Console tab "8. Assistant"**: ask the local assistant about the alert you are triaging, with ready questions (what it means and what to check, which risks and what they could cost, what an attacker would do next, the rule card for a beginner) and tutor mode. The model gets this alert as data, its rule card, the risks the rule watches with their euro figures, the controls not passing, insurance readiness and third parties.
+- Dashboard: **"Ask the assistant about this alert"** opens the selected alert's console on that tab.
+
 ## [5.5.0] - 2026-12-13
 ### Added
 - **Local assistant** (optional): a small language model on this computer, run by llama.cpp's `llama-server` (or any OpenAI-compatible server, such as Ollama) on 127.0.0.1 only, explains and teaches from CyberShield's own data. Default model: Qwen3.5-4B Q4_K_M (Apache 2.0, about 3 GB, CPU only).
