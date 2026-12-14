@@ -4,6 +4,19 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.4] - 2026-12-14
+The first real reviews were judged by hand: the model's three proposals on two scripts were all wrong in their label or their severity, and the one real problem (a script writing into CyberShield's audit vault) was not among them. The program now checks more of what the model says, and the model gets a task where reading helps: the rare log lines no rule caught.
+
+### Added
+- **Log review** (`cybershield logs review`, `--log-review`, and "Review the logs" in the host window): the recent lines of auth.log, syslog and kern.log that no rule caught, with repeats folded into patterns (numbers, addresses and ids removed) and CyberShield's own lines left out; the rare ones (seen at most twice) are shown, the most interesting first. With the assistant, the model reads them and its proposals become AI leads only if the quoted text is on the cited log line (quote-or-drop); the same event keeps the same lead id. Without it, the rare lines are listed for you to read.
+- Fixed pattern, confirmed by rule: **a script that writes into CyberShield's audit vault** (`/var/lib/cybershield-vault/`): a line without its HMAC chain makes `cybershield --verify` report the vault as tampered with. Reading it is not flagged.
+
+### Changed
+- AI leads: **the category must show on the quoted line** (for example `curl`, `wget` or a URL for download-execute; cron, systemd, autostart or a shell start-up file for persistence). A lead whose line shows nothing of its category is kept as "other", low, with the model's label beside it and the reason ("check: …").
+- AI leads: **a proposal only the model made is shown at most as medium**; high is for what a fixed pattern confirms. The model's own severity is kept beside it.
+- `leads` shows the model's overall precision from your decisions, and says when there are too few decisions to judge it (under 10).
+- GHSA identifiers are removed from the model's text, like CVE and USN.
+
 ## [5.6.3] - 2026-12-14
 The first reviews on a real machine showed the small model spending its whole token budget (900 tokens, 70-80 s a file) on its step-by-step "thinking" mode, so no answer arrived.
 

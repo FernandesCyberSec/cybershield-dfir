@@ -354,6 +354,10 @@ def test_dashboard_host_window_shows_findings_with_steps_and_leads(capture, tmp_
     monkeypatch.setattr(cs, "host_analysis", lambda *a, **k: rep)
     monkeypatch.setattr(cs, "save_host_report", lambda *a, **k: ("", ""))
     monkeypatch.setattr(cs, "leads_path", lambda user=None: str(tmp_path / "leads.jsonl"))
+    log_lead = {"id": "L-log0000001", "file": "/var/log/syslog", "line": "2026-12-14T10:02:00", "quote": "new USB device",
+                "category": "other", "severity": "medium", "issue": "A USB device was connected", "source": "ai",
+                "kind": "log", "status": "lead"}
+    monkeypatch.setattr(cs, "review_logs", lambda *a, **k: ([log_lead], ["1 rare"], [{"line": "x"}]))
 
     def look(root):
         import time
@@ -375,11 +379,18 @@ def test_dashboard_host_window_shows_findings_with_steps_and_leads(capture, tmp_
         tv = find(win, "Treeview")
         tv.selection_set(tv.get_children()[0])
         root.update()
+        win.review_logs()                                     # the logs button: rare lines, model proposals as leads
+        for _ in range(200):
+            root.update()
+            if any(r.get("kind") == "log" for r in cs.load_leads()):
+                break
+            time.sleep(0.02)
         return tabs, "\n".join(texts(win))
     seen = capture(look)
     cs.launch_dashboard(_cfg(tmp_path), focus_host=True)
     tabs, text = seen["result"]
     assert tabs == ["Findings", "AI leads (the AI proposes, a tool confirms)"]
+    assert any(r["id"] == "L-log0000001" for r in cs.load_leads())
     for part in ("Score 40/100", "How to fix it, step by step", "sudo apt upgrade", "Check the fix", "Undo", "For you:",
-                 "Copy the fix commands", "Review a script or config", "Quick analysis"):
+                 "Copy the fix commands", "Review a script or config", "Review the logs", "Quick analysis"):
         assert part in text, part

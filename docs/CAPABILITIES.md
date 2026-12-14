@@ -22,6 +22,7 @@
 | Security controls check | yes (`--controls`) | — | |
 | Host analysis (quick) with step-by-step fixes, check and undo | yes (`--host-analyse`) | — | |
 | Review of scripts and configuration files: AI leads that quote a real line | yes (`--host-review`) | — | |
+| Review of the rare log lines no rule caught: AI leads that quote a real log line | yes (`--log-review`) | — | |
 | Risk register, business impact analysis and treatment | yes (`--risks`) | — | |
 | Risk in euros (FAIR Monte Carlo) | yes (`--fair`) | — | |
 | Insurance readiness and third parties | yes (`--insurance`) | — | |

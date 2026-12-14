@@ -61,7 +61,7 @@ def test_threads_are_the_physical_performance_cores(tmp_path):
     (tmp_path / "sys/devices/cpu_core/cpus").unlink()
     n = os.cpu_count() or 4                                  # no hybrid list: the physical cores of every CPU
     assert cs.assistant_threads(str(tmp_path)) == min(16, len({c // 2 if c < 16 else c for c in range(n)}))
-    assert cs.__version__ == "5.6.3" and json.dumps({"ok": True})
+    assert tuple(map(int, cs.__version__.split("."))) >= (5, 6, 3) and json.dumps({"ok": True})
 
 
 def test_the_service_also_switches_thinking_off(tmp_path, monkeypatch):
