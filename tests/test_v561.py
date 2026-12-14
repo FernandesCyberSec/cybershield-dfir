@@ -59,5 +59,5 @@ def test_titles_are_neutral_and_pass_says_nothing_to_fix():
                         extra={"why": "w", "fix": [{"title": "t", "cmd": "mokutil --sb-state"}], "verify": "v", "undo": "u"})
     text = cs.host_text({"findings": [f]}, "HST-SECUREBOOT")
     assert "NOTHING TO FIX" in text and "Secure Boot [PASS" in text
-    assert cs.expand_subcommand(["host", "accept", "/x"]) == ["--host-accept", "/x"] and cs.__version__ == "5.6.1"
+    assert cs.expand_subcommand(["host", "accept", "/x"]) == ["--host-accept", "/x"] and cs.__version__ >= "5.6.1"
     assert json.load(open(os.path.join(os.path.dirname(__file__), "..", "rules", "content.json")))["engine_min"] == "5.6.1"

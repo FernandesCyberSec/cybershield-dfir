@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.1"
+__version__ = "5.6.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -4959,6 +4959,27 @@ def _hc_nonapt(probe, state):
                                        "installed packages against Ubuntu's security notices.", {})]
 
 
+def _mint_copies(probe, paths):
+    """Files in /usr/local that are byte-for-byte copies of Linux Mint's own (mintsystem puts its apt wrapper and others
+    there; dpkg does not list them because they are copied at install time)."""
+    by_name = {}
+    for base in ("/usr/lib/linuxmint", "/usr/share/linuxmint"):
+        root_ = probe.path(base)
+        for dirpath, dirs, names in os.walk(root_):
+            if dirpath[len(root_):].count(os.sep) >= 4:
+                dirs[:] = []
+            for n in names:
+                by_name.setdefault(n, []).append(os.path.join(dirpath, n))
+    out = set()
+    for p in paths:
+        cands = by_name.get(os.path.basename(p), [])
+        if cands:
+            digest = sha256_file(p)
+            if any(sha256_file(c) == digest for c in cands if os.path.isfile(c)):
+                out.add(p)
+    return out
+
+
 def _hc_unmanaged(probe, state):
     home = _home_of(probe)
     files = []
@@ -4994,6 +5015,12 @@ def _hc_unmanaged(probe, state):
     if not files:
         return [("PASS", "no unmanaged program in /usr/local, /opt or ~/.local/bin"
                          + (f" ({len(accepted)} accepted by you, unchanged)" if accepted else ""), {})]
+    mint = _mint_copies(probe, [p for _, p in files if not p.startswith(probe.path("/opt"))])
+    files = [(t_, p) for t_, p in files if p not in mint]
+    note_acc = f" ({len(accepted)} accepted by you, unchanged)" if accepted else ""
+    note_mint = f"; {len(mint)} are Linux Mint's own copies (mintsystem)" if mint else ""
+    if not files:
+        return [("PASS", "no unmanaged program in /usr/local, /opt or ~/.local/bin" + note_acc + note_mint, {})]
     opt = [p for _, p in files if p.startswith(probe.path("/opt"))]
     owned = set()
     if opt:
@@ -5002,19 +5029,60 @@ def _hc_unmanaged(probe, state):
                 owned.update(x.strip() for x in line.split(": ", 1)[1].split(","))
     rest = sorted(((t, p) for t, p in files if p not in owned), reverse=True)
     if not rest:
-        return [("PASS", "the programs in /opt all belong to installed packages", {})]
+        return [("PASS", "no unmanaged program: those in /opt belong to installed packages" + note_acc + note_mint, {})]
     show = ", ".join(f"{p[len(probe.root.rstrip('/')):] if probe.root != '/' else p} "
                      f"({datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')})" for t, p in rest[:8])
     newest = rest[0][1][len(probe.root.rstrip('/')):] if probe.root != "/" else rest[0][1]
     warn = (f" CHANGED since you accepted it: {', '.join(changed)}." if changed else "")
     return [("FAIL", f"{len(rest)} program(s) no package manager knows, newest first: {show}{', ...' if len(rest) > 8 else ''}."
                      + warn + " Accept the ones that are yours: cybershield host accept PATH",
-             {"path": shlex.quote(newest), "count": len(rest), "severity": "medium" if changed else None})]
+             {"path": shlex.quote(newest), "count": len(rest), "severity": "medium" if changed else None,
+              "files": [p[len(probe.root.rstrip('/')):] if probe.root != "/" else p for _, p in rest]})]
 
 
 HOST_CHECKS = {"secupdates": _hc_secupdates, "aptlists": _hc_aptlists, "reboot": _hc_reboot, "exposed": _hc_exposed,
                "sshroot": _hc_sshroot, "secureboot": _hc_secureboot, "firmware": _hc_firmware, "nonapt": _hc_nonapt,
                "unmanaged": _hc_unmanaged}
+
+
+ICON_PATH = "/usr/share/icons/hicolor/scalable/apps/cybershield.svg"
+DESKTOP_ENTRY = ("[Desktop Entry]\nType=Application\nName=CyberShield DFIR\nGenericName=Security dashboard\n"
+                 "Comment=Sensor status, host analysis, alerts, risk and learning (educational tool)\n"
+                 "Exec=/usr/local/bin/cybershield --dashboard\nIcon=" + ICON_PATH + "\nTerminal=false\n"
+                 "Categories=System;Security;Monitor;\n")
+
+
+def desktop_dir(runner=None):
+    """The desktop folder in your language (xdg-user-dir DESKTOP: 'Área de Trabalho', 'Desktop'...)."""
+    home = os.path.expanduser("~")
+    out = (runner or command_output)(["xdg-user-dir", "DESKTOP"]).strip()
+    return out if out and os.path.abspath(out) != os.path.abspath(home) else os.path.join(home, "Desktop")
+
+
+def desktop_icon(remove=False, ddir=None, runner=None):
+    """Puts (or removes) the CyberShield icon on your desktop; it opens the dashboard. Marked as trusted so Nemo and
+    Nautilus launch it without asking."""
+    if os.geteuid() == 0:
+        return False, "Run it as your normal user (the desktop is yours): cybershield --desktop-icon"
+    run = runner or command_output
+    ddir = ddir or desktop_dir(run)
+    path = os.path.join(ddir, "cybershield-dashboard.desktop")
+    if remove:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                ours = "Exec=/usr/local/bin/cybershield " in f.read()
+        except OSError:
+            return True, f"No CyberShield icon on {ddir}."
+        if not ours:
+            return False, f"{path} was not made by CyberShield: left in place."
+        os.remove(path)
+        return True, f"[OK] Icon removed from {ddir}."
+    os.makedirs(ddir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(DESKTOP_ENTRY)
+    os.chmod(path, 0o755)
+    run(["gio", "set", path, "metadata::trusted", "true"])
+    return True, f"[OK] Icon on {ddir}: double-click 'CyberShield DFIR' to open the dashboard."
 
 
 def host_accept(paths, forget=False, state_path=None):
@@ -5094,6 +5162,8 @@ def host_analysis(probe=None, data=None, results=None, profile=None, state_path=
             items = [("UNKNOWN", f"check failed: {e}", {})]
         for st, ev, extra in items:
             sev = extra.get("severity") or chk["severity"]
+            if extra.get("files"):
+                ev += "\n  All: " + "\n       ".join(extra["files"])
             f = make_finding("host", chk["id"], chk["title"], st, severity=sev, evidence=ev, refs=chk.get("refs", []),
                              attack=chk.get("attack", ""),
                              eur=gains.get(chk.get("control")) if st == "FAIL" and chk.get("worth") else None,
@@ -5166,7 +5236,7 @@ def host_text(rep, detail=None):
         out.append("")
     for f in sorted(rep["findings"], key=lambda x: (order.get(x["status"], 9), -HOST_SEVERITY.get(x["severity"] or "low", 1))):
         out.append(f"  [{f['status']:<7}] {f['id']:<16} {f['title']}")
-        out.append(f"            {f['evidence'][:220]}")
+        out.append(f"            {f['evidence'].split(chr(10))[0][:220]}")
     out += ["", "Step-by-step fix, check and undo for one finding: cybershield host analyse quick --about ID",
             "Review a script or a configuration file (AI proposes, CyberShield confirms): cybershield host review FILE",
             NOT_COMPLIANCE, "MIT License | no warranty."]
@@ -5320,19 +5390,40 @@ def review_file(path, http=None, conf=None, use_ai=True):
 
 
 def review_paths(paths, **kw):
-    files = []
+    """Reviews files and the files directly inside folders. Symbolic links in a folder are left out (Firejail's firecfg
+    links in /usr/local/bin point to /usr/bin/firejail, a packaged program); repeated notes are given once."""
+    files, links = [], []
     for p in paths:
         p = os.path.abspath(os.path.expanduser(p))
         if os.path.isdir(p):
-            files += sorted(os.path.join(p, n) for n in os.listdir(p) if os.path.isfile(os.path.join(p, n)))[:50]
+            for n in sorted(os.listdir(p)):
+                full = os.path.join(p, n)
+                if os.path.islink(full):
+                    links.append(f"{full} -> {os.readlink(full)}")
+                elif os.path.isfile(full):
+                    files.append(full)
         elif os.path.isfile(p):
             files.append(p)
-    all_leads, notes = [], []
+    files = files[:200]
+    all_leads, notes, counts = [], [], {}
     for f in files:
         leads, note = review_file(f, **kw)
         all_leads += leads
-        if note:
-            notes.append(f"{f}: {note}" if not note.startswith(f) else note)
+        if not note:
+            continue
+        if "Permission denied" in note:
+            note = f"{f}: only root can read it: sudo cybershield host review {shlex.quote(f)}"
+        generic = re.sub(r"^.*?: ", "", note) if note.startswith(f) else note
+        if generic.startswith(("the assistant is not set up", "AI: 0 proposal(s) kept, 0 dropped")):
+            counts[generic] = counts.get(generic, 0) + 1
+        else:
+            notes.append(note if note.startswith(f) else f"{f}: {note}")
+    notes += [f"{msg} ({n} file(s))" for msg, n in counts.items()]
+    if links:
+        firejail = sum("firejail" in l for l in links)
+        notes.append(f"{len(links)} symbolic link(s) left out" + (f", {firejail} of them Firejail's (firecfg: these "
+                                                                  "applications open in a sandbox)" if firejail else "")
+                     + "; review a link's target by naming it")
     return all_leads, notes
 
 
@@ -5498,7 +5589,8 @@ def assistant_status(conf=None, http=None):
     except (OSError, ValueError) as e:
         return False, (f"The local model server does not answer at {url} ({e}). Start it: systemctl --user start cybershield-slm")
     ids = [m.get("id", "?") for m in models.get("data", [])] if isinstance(models, dict) else []
-    return True, (f"Local model ready at {url}: {', '.join(ids) or '?'}; file {conf['model']} "
+    served = ", ".join(i for i in ids if i != conf["model"])
+    return True, (f"Local model ready at {url}{' (' + served + ')' if served else ''}; file {conf['model']} "
                   f"(sha256 {conf.get('model_sha256', '?')[:16]}…, recorded {conf.get('set', '?')})")
 
 
@@ -13104,6 +13196,8 @@ def main(argv=None):
     g.add_argument("--leads", action="store_true", help="the review leads, their status and how often the model was right")
     g.add_argument("--lead-confirm", metavar="L-ID", help="you checked the lead and it is a real problem (--note why)")
     g.add_argument("--lead-reject", metavar="L-ID", help="you checked the lead and it is not a problem (--note why)")
+    g.add_argument("--desktop-icon", nargs="?", const="add", choices=("add", "remove"), help="put the CyberShield icon on "
+                   "your desktop (opens the dashboard); 'remove' takes it away")
     g.add_argument("--host-gui", action="store_true", help="open the dashboard with the Host & Exposure window")
     g.add_argument("--cite", metavar="ID", help="the standards and laws behind a rule, control, scenario, explanation or "
                    "playbook: provision, what it means for you (--framing), why it is cited and how CyberShield applies it")
@@ -13390,6 +13484,10 @@ def main(argv=None):
         if path:
             print(f"\nSaved: {path} (sha256 {digest[:16]}…)")
         return 0
+    if a.desktop_icon:
+        ok, msg = desktop_icon(a.desktop_icon == "remove")
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.host_accept:
         print("\n".join(host_accept(a.host_accept, a.forget)))
         return 0

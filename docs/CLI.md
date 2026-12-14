@@ -22,11 +22,11 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
                    [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
                    [--host-accept FILE [FILE ...]] [--leads] [--lead-confirm L-ID] [--lead-reject L-ID]
-                   [--host-gui] [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
-                   [--assistant-setup] [--assistant-status] [--ask QUESTION] [--assistant-eval [N]]
-                   [--insurance] [--third-parties] [--third-party-set TP-ID] [--risk-standards]
-                   [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan]
-                   [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
+                   [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID] [--framing {business,home,nis2}]
+                   [--findings] [--commands] [--assistant-setup] [--assistant-status] [--ask QUESTION]
+                   [--assistant-eval [N]] [--insurance] [--third-parties] [--third-party-set TP-ID]
+                   [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}]
+                   [--privacy-scan] [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
                    [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
                    [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
                    [--hours HOURS] [--cert PEM] [--key PEM]
@@ -151,6 +151,9 @@ options:
   --leads               the review leads, their status and how often the model was right
   --lead-confirm L-ID   you checked the lead and it is a real problem (--note why)
   --lead-reject L-ID    you checked the lead and it is not a problem (--note why)
+  --desktop-icon [{add,remove}]
+                        put the CyberShield icon on your desktop (opens the dashboard); 'remove' takes it
+                        away
   --host-gui            open the dashboard with the Host & Exposure window
   --cite ID             the standards and laws behind a rule, control, scenario, explanation or playbook:
                         provision, what it means for you (--framing), why it is cited and how CyberShield

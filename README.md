@@ -454,6 +454,10 @@ CyberShield does not replace the firewall, the sandbox or the IDS: it reads what
 
 Each finding gives what was found, why it matters, the ATT&CK technique and mitigation, **the fix step by step** (complete commands, a button to copy them), **how to check the fix**, **how to undo it**, its citation cards and, where fixing it makes a control pass, what it is worth in euros a year. The five actions that remove most risk come first. Each analysis is saved privately with its SHA-256 (`--json` prints it). Run it with `sudo` to name the programs behind listening ports. The deep analysis (Lynis, CVE matching with KEV and EPSS, attack paths) arrives in v5.7.
 
+Programs that are yours: `cybershield host accept FILE…` keeps their SHA-256 and reports them again only if they change; Linux Mint's own copies in /usr/local/bin (mintsystem) are recognised by themselves.
+
+**Desktop icon** (v5.6.2): the installer offers to put CyberShield's icon on your desktop (it opens the dashboard); later, `cybershield --desktop-icon` (or `--desktop-icon remove`).
+
 **Review scripts and configuration files**: `cybershield host review FILE|FOLDER` (or *Review a script or config…*). Fixed patterns find the well-known cases (download-and-run, persistence, credentials, sending data out, erasing traces, root login over SSH, sudo without a password...). With the local assistant, the model may also **propose** problems, but only on a line it quotes: the tool checks that the quoted text is on that line and **drops** every proposal that is not (*quote or drop*). What remains is an **AI lead**: you confirm or reject it (`cybershield leads confirm|reject L-…`, or the buttons), and CyberShield shows, category by category, how often the model was right. Nothing is run or changed. The model also may not name a CVE or USN that is not on this computer: such identifiers are removed.
 
 ## 📚 Citations: which provision, what it means for you, why and how (v5.5.2)

@@ -31,6 +31,15 @@ if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we pl
         fi
     done < /etc/cybershield/honeytokens.list
 fi
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    DESK_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    DESK_DIR="$(runuser -u "$SUDO_USER" -- env HOME="$DESK_HOME" xdg-user-dir DESKTOP 2>/dev/null || true)"
+    [ -n "$DESK_DIR" ] && [ "$DESK_DIR" != "$DESK_HOME" ] || DESK_DIR="$DESK_HOME/Desktop"
+    if grep -qs '^Exec=/usr/local/bin/cybershield ' "$DESK_DIR/cybershield-dashboard.desktop"; then
+        rm -f "$DESK_DIR/cybershield-dashboard.desktop" && echo "[OK] Desktop icon removed."
+    fi
+fi
+rm -f /usr/share/icons/hicolor/scalable/apps/cybershield.svg
 rm -rf /usr/local/lib/cybershield /etc/cybershield
 rm -f /usr/local/bin/cybershield /etc/xdg/autostart/cybershield-notify.desktop /usr/share/applications/cybershield-dashboard.desktop /etc/logrotate.d/cybershield
 pkill -f "cybershield_linux.py --notify" 2>/dev/null || true

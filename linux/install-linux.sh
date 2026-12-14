@@ -32,7 +32,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET="" JURIS="" TSA_URL="" TSA_CA="" XHASH=""
-ASSUME_YES=0 NOTIFY="" HONEY="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+ASSUME_YES=0 NOTIFY="" HONEY="" DESK="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
@@ -43,6 +43,8 @@ while [ $# -gt 0 ]; do
         --no-notify) NOTIFY="n" ;;
         --honeytokens) HONEY="y" ;;
         --no-honeytokens) HONEY="n" ;;
+        --desktop-icon) DESK="y" ;;
+        --no-desktop-icon) DESK="n" ;;
         --auto-open) AUTO_OPEN="${2:-}"; shift ;;
         --org)       REP_ORG="${2:-}"; shift ;;
         --legal-basis) REP_LEGAL="${2:-}"; shift ;;
@@ -152,6 +154,9 @@ else
     echo "[ERROR] The automatic-open score must be a number between 0 and 10, or 'off'." >&2; exit 1
 fi
 
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    [ -n "$DESK" ] || ask DESK "Put a CyberShield icon on ${SUDO_USER}'s desktop (opens the dashboard)? [Y/n]: " "Y"
+fi
 [ -n "$HONEY" ] || ask HONEY "Plant decoy credential files (honeytokens) that raise an alert when something reads them? [Y/n]: " "Y"
 
 # --- files -------------------------------------------------------------------
@@ -274,7 +279,7 @@ Type=Application
 Name=CyberShield DFIR notifications
 Comment=Desktop notifications for new CyberShield DFIR alerts
 Exec=/usr/local/bin/cybershield --notify
-Icon=security-high
+Icon=/usr/share/icons/hicolor/scalable/apps/cybershield.svg
 Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF_DESKTOP
@@ -291,11 +296,26 @@ Name=CyberShield DFIR
 GenericName=Security dashboard
 Comment=Sensor status, scans, most severe detections, activities and MITRE ATT&CK hypotheses (educational tool)
 Exec=/usr/local/bin/cybershield --dashboard
-Icon=security-high
+Icon=/usr/share/icons/hicolor/scalable/apps/cybershield.svg
 Terminal=false
 Categories=System;Security;Monitor;
 EOF_DASH
 chmod 0644 /usr/share/applications/cybershield-dashboard.desktop
+# CyberShield's own icon (v5.6.2): an original shield with a monitoring pulse.
+if [ -f "$REPO_ROOT/linux/cybershield.svg" ]; then
+    install -D -o root -g root -m 0644 "$REPO_ROOT/linux/cybershield.svg" /usr/share/icons/hicolor/scalable/apps/cybershield.svg
+    gtk-update-icon-cache -q -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+if [[ "${DESK,,}" == "y" ]]; then
+    DESK_UID="$(id -u "$SUDO_USER")"
+    DESK_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    if runuser -u "$SUDO_USER" -- env HOME="$DESK_HOME" XDG_RUNTIME_DIR="/run/user/$DESK_UID" \
+         DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$DESK_UID/bus" /usr/local/bin/cybershield --desktop-icon; then
+        :
+    else
+        echo "[WARN] Could not put the icon on the desktop; later, as ${SUDO_USER}: cybershield --desktop-icon"
+    fi
+fi
 
 # OpenSnitch (if installed): its connection events feed cs-lin-027/028. Only with consent; the original is kept.
 if [ -f /etc/opensnitchd/default-config.json ]; then

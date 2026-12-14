@@ -4,6 +4,16 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.2] - 2026-12-14
+### Added
+- **CyberShield's own icon** (an original shield with a monitoring pulse, `linux/cybershield.svg`), used by the application menu and the notifications.
+- **Desktop icon**: the installer asks whether to put it on your desktop (`--desktop-icon` / `--no-desktop-icon` for unattended installs); later `cybershield --desktop-icon` or `--desktop-icon remove`. It opens the dashboard, is found in your language's desktop folder (xdg-user-dir) and is marked as trusted so Nemo opens it without asking. The uninstaller removes it (only if CyberShield made it) and the icon.
+
+### Fixed
+- Review of a folder: symbolic links are left out with one note (Firejail's firecfg links in /usr/local/bin point to /usr/bin/firejail), the "assistant not set up" note is given once with a count, and a file only root can read says how to review it with sudo.
+- Host analysis: Linux Mint's own copies in /usr/local/bin (mintsystem's apt wrapper and others, identical to the originals in /usr/lib/linuxmint) are recognised; the pass message counts the programs you accepted; `--about HST-UNMANAGED` lists every program, not only the first eight.
+- `assistant status` no longer repeats the model's path.
+
 ## [5.6.1] - 2026-12-14 (content 2026.12.14.3)
 Refinements of the host analysis after its first run on a real machine.
 
