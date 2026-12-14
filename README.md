@@ -248,7 +248,7 @@ Legal provisions change: the table records the date they were checked, and a law
 
 * **Dashboard:** `cybershield --dashboard`, or *CyberShield DFIR* in the application menu (as your normal user, member of the `cybershield` group). One window with:
   * **sensor status lights** (the `--doctor` checks; click a light for the detail);
-  * **Quick scan / Full scan / Self-check (root)** through `pkexec`;
+  * **Integrity scan / Full integrity scan / Self-check (root)** through `pkexec`, and **Host & Exposure** (v5.6: the host analysis and the AI leads);
   * the **most severe detections** of the last N hours, with repeats in the same second shown once as **×N**: select one to read its learning card, double-click to open the triage console;
   * **activities** with their ATT&CK hypotheses and an **Export ATT&CK layer…** button (see below).
 * **Scans:** `sudo cybershield --scan quick` runs the file integrity check now (persistence files, SSH keys, attributes, APT, Downloads) and the self-check. `--scan full` also verifies the vault's whole hash chain and re-reads every file in Downloads for AI keys and endpoints. Changes go to the FIM log like a scheduled scan, so the service raises the same alerts, and every scan is recorded in the vault. Exit code 0 = clean, 1 = changes or warnings, 2 = failures.
@@ -444,6 +444,18 @@ CyberShield does not replace the firewall, the sandbox or the IDS: it reads what
 
 ---
 
+## 🖥️ Host analysis and AI leads: the AI proposes, a tool confirms (v5.6)
+`cybershield host analyse quick` (or **Dashboard > Host & Exposure > Quick analysis**) looks at what an attacker would look at first, in about a minute, without changing anything:
+- **security updates waiting**, with how many days each has been waiting since CyberShield first saw it, package lists not refreshed, a restart pending;
+- **services reachable from the network** (program, port, systemd unit), and whether the firewall refuses incoming connections;
+- **SSH** letting root sign in, **Secure Boot**, **firmware** security (fwupd's Host Security ID);
+- **software outside APT** (Flatpak, Snap, AppImage, pip) and **programs no package manager knows** in /usr/local, /opt and ~/.local/bin;
+- the **controls** not passing, cyber and physical (backups, encryption, disk health, UPS...).
+
+Each finding gives what was found, why it matters, the ATT&CK technique and mitigation, **the fix step by step** (complete commands, a button to copy them), **how to check the fix**, **how to undo it**, its citation cards and, where fixing it makes a control pass, what it is worth in euros a year. The five actions that remove most risk come first. Each analysis is saved privately with its SHA-256 (`--json` prints it). Run it with `sudo` to name the programs behind listening ports. The deep analysis (Lynis, CVE matching with KEV and EPSS, attack paths) arrives in v5.7.
+
+**Review scripts and configuration files**: `cybershield host review FILE|FOLDER` (or *Review a script or config…*). Fixed patterns find the well-known cases (download-and-run, persistence, credentials, sending data out, erasing traces, root login over SSH, sudo without a password...). With the local assistant, the model may also **propose** problems, but only on a line it quotes: the tool checks that the quoted text is on that line and **drops** every proposal that is not (*quote or drop*). What remains is an **AI lead**: you confirm or reject it (`cybershield leads confirm|reject L-…`, or the buttons), and CyberShield shows, category by category, how often the model was right. Nothing is run or changed. The model also may not name a CVE or USN that is not on this computer: such identifiers are removed.
+
 ## 📚 Citations: which provision, what it means for you, why and how (v5.5.2)
 Every rule, control, risk scenario, explanation and playbook cites provisions from one verified table (`rules/references.json`). `cybershield cite ID` (or `--cite ID`) shows, for each provision: the document and edition, the article, clause or item, **what it means for you** — mandatory, applies only in some cases, good practice, a method reference or context — **why** it is cited and **how** CyberShield applies it.
 - Set who you are once: `cybershield --framing home` (default), `business` or `nis2`. A private person is not bound by NIS2 (Art. 2(1)) and the GDPR does not apply to purely personal or household activity (Art. 2(2)(c)); the cards say so instead of implying an obligation.
@@ -456,7 +468,7 @@ A small language model **on this computer** explains alerts, risks, euros, physi
 
 - Engine: [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` (MIT), on 127.0.0.1 only. Any OpenAI-compatible local server (for example Ollama) works too.
 - Model: Qwen3.5-4B Q4_K_M GGUF (Apache 2.0, about 3 GB of RAM, CPU only; 8 GB RAM is enough).
-- Set up: `tools/install_assistant.sh` downloads both, checks their SHA-256 and runs `cybershield --assistant-setup`.
+- Set up: `tools/install_assistant.sh` downloads both, checks their SHA-256 and runs `cybershield --assistant-setup` (user service `cybershield-slm`; from v5.6 the old name `cybershield-llm` is migrated automatically).
 - Use: `cybershield --ask "What does my biggest risk cost me?"`, `--about RSK-DATALOSS`, `--about <alert digest> --tutor`; in the triage console, tab **8. Assistant** (about that alert; from the dashboard: "Ask the assistant about this alert"); Risk centre > Assistant (risks, controls, third parties).
 - Trust it as far as `cybershield --assistant-eval` shows: it compares the model with the verdicts you already gave.
 

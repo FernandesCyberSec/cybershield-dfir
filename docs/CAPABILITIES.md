@@ -20,6 +20,8 @@
 | Learning: Academy, lessons, labs, recorded case studies | yes (`--academy`) | — | |
 | Response playbooks | yes (`--playbook`) | — | |
 | Security controls check | yes (`--controls`) | — | |
+| Host analysis (quick) with step-by-step fixes, check and undo | yes (`--host-analyse`) | — | |
+| Review of scripts and configuration files: AI leads that quote a real line | yes (`--host-review`) | — | |
 | Risk register, business impact analysis and treatment | yes (`--risks`) | — | |
 | Risk in euros (FAIR Monte Carlo) | yes (`--fair`) | — | |
 | Insurance readiness and third parties | yes (`--insurance`) | — | |

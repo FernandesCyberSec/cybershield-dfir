@@ -340,3 +340,46 @@ def test_console_assistant_tab_asks_about_this_alert(capture, tmp_path, monkeypa
     selected, text = seen["result"]
     assert selected == "8. Assistant" and "test answer [S4]" in text and "qwen.gguf" in text
     assert asked and asked[0][2] == "cd" * 32 and asked[0][1] is None
+
+
+def test_dashboard_host_window_shows_findings_with_steps_and_leads(capture, tmp_path, monkeypatch):
+    finding = cs.make_finding("host", "HST-SECUPDATES", "Security updates waiting to be installed", "FAIL", severity="high",
+                              evidence="2 security update(s) waiting", refs=["ISO27001-A.8.8"], eur=191.0,
+                              extra={"why": "Known flaws.", "fix": [{"title": "Install", "cmd": "sudo apt upgrade"}],
+                                     "verify": "cybershield host analyse quick", "undo": "Timeshift.", "mitigation": "M1051"})
+    finding["citations"] = cs.citation_cards("control", {"id": "HST-SECUPDATES", "title": "x", "check": "secupdates"},
+                                             ["ISO27001-A.8.8"], "home")
+    rep = {"schema": "cybershield.host/1", "mode": "quick", "when": "t", "score": 40, "findings": [finding],
+           "top": ["HST-SECUPDATES"], "root": False}
+    monkeypatch.setattr(cs, "host_analysis", lambda *a, **k: rep)
+    monkeypatch.setattr(cs, "save_host_report", lambda *a, **k: ("", ""))
+    monkeypatch.setattr(cs, "leads_path", lambda user=None: str(tmp_path / "leads.jsonl"))
+
+    def look(root):
+        import time
+        for _ in range(100):                                   # the window opens 300 ms after the dashboard
+            root.update()
+            wins = [w for w in root.winfo_children() if w.winfo_class() == "Toplevel" and hasattr(w, "run_quick")]
+            if wins:
+                break
+            time.sleep(0.02)
+        win = wins[-1]
+        win.run_quick()
+        for _ in range(200):
+            root.update()
+            if win.host_state["rep"]:
+                break
+            time.sleep(0.02)
+        nb = find(win, "TNotebook")
+        tabs = [nb.tab(t, "text") for t in nb.tabs()]
+        tv = find(win, "Treeview")
+        tv.selection_set(tv.get_children()[0])
+        root.update()
+        return tabs, "\n".join(texts(win))
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), focus_host=True)
+    tabs, text = seen["result"]
+    assert tabs == ["Findings", "AI leads (the AI proposes, a tool confirms)"]
+    for part in ("Score 40/100", "How to fix it, step by step", "sudo apt upgrade", "Check the fix", "Undo", "For you:",
+                 "Copy the fix commands", "Review a script or config", "Quick analysis"):
+        assert part in text, part

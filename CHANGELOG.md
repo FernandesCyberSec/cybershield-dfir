@@ -4,6 +4,21 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.0] - 2026-12-14 (content 2026.12.14.2)
+Content 2026.12.14.2 needs engine 5.6.0 (a new content file, host.json).
+
+### Added
+- **Quick host analysis** (`cybershield host analyse quick`, `--json`, `--about ID`; Dashboard > **Host & Exposure**): security updates waiting (with the days since CyberShield first saw each), package lists not refreshed, restart pending, services reachable from the network with their program and systemd unit, SSH root login, Secure Boot, firmware security (fwupd HSI), software outside APT (Flatpak, Snap, AppImage, pip), programs no package manager knows, and the controls not passing (cyber and physical). Each finding: evidence, why, ATT&CK technique and mitigation, **step-by-step fix** with complete commands, **check**, **undo**, citation cards and, where the fix makes a control pass, the euros a year it is worth. The five actions that remove most risk first; a score; each analysis saved privately with its SHA-256. Catalogue in `rules/learn/host.json` (signed content).
+- **Review of scripts and configuration files** (`cybershield host review FILE|FOLDER`, or the window's button): fixed patterns for the well-known cases, and **AI leads** from the local model under one rule, *the AI proposes, a tool confirms*: every proposal must quote a line that the tool finds on the cited line, or it is dropped. You confirm or reject each lead (`cybershield leads confirm|reject`), and the precision per category is shown. Nothing is run or changed.
+- Hand-written reasons ("why") for **every** provision cited anywhere, including the controls' CIS, CSF and ISO provisions and the Portuguese RJC and Law 58/2019 counterparts (88 in all), enforced by a test. New verified references: CIS 2.1 and 2.3 (IG1), NIST CSF 2.0 ID.AM-02 and PR.PS-05.
+- Subcommands `host analyse`, `host review`, `host gui`, `leads`, `leads confirm|reject`.
+
+### Changed
+- The assistant's user service is now **`cybershield-slm`** (small language model); `--assistant-setup` stops and removes the old `cybershield-llm` unit, keeping the model and its configuration.
+- The assistant may not name a CVE, USN or GHSA identifier that is not in its sources (it is removed, like an unvetted command or reference).
+- Dashboard buttons renamed **Integrity scan / Full integrity scan** (file integrity and vault), so they are not confused with the host analysis.
+- `docs/ARCHITECTURE.md`: v5.6, the host analysis and review in the data flow and the STRIDE table, ADR-9 (the AI proposes, a tool confirms).
+
 ## [5.5.2] - 2026-12-14 (content 2026.12.14.1)
 Foundations for what comes next. Content 2026.12.14.1 needs engine 5.5.2 (a new content file, citations.json).
 

@@ -752,6 +752,11 @@
    "provision": "PR.PS-04",
    "title": "Log records are generated and made available for continuous monitoring"
   },
+  "CSF-PR.PS-05": {
+   "doc": "CSF",
+   "provision": "PR.PS-05",
+   "title": "Installation and execution of unauthorized software are prevented"
+  },
   "CSF-RS.MA-02": {
    "doc": "CSF",
    "provision": "RS.MA-02",
@@ -917,10 +922,22 @@
    "provision": "Principle 3",
    "title": "An audit trail of all processes applied to digital evidence is created and preserved; an independent third party can repeat them and achieve the same result"
   },
+  "CIS-2.1": {
+   "doc": "CIS",
+   "provision": "2.1",
+   "title": "Establish and Maintain a Software Inventory",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
   "CIS-2.2": {
    "doc": "CIS",
    "provision": "2.2",
    "title": "Ensure Authorized Software is Currently Supported",
+   "note": "Implementation Group 1 (essential cyber hygiene)"
+  },
+  "CIS-2.3": {
+   "doc": "CIS",
+   "provision": "2.3",
+   "title": "Address Unauthorized Software",
    "note": "Implementation Group 1 (essential cyber hygiene)"
   },
   "CIS-3.6": {
@@ -1471,6 +1488,11 @@
    "doc": "CSF",
    "provision": "ID.AM-05",
    "title": "Assets are prioritized based on classification, criticality, resources, and impact on the mission"
+  },
+  "CSF-ID.AM-02": {
+   "doc": "CSF",
+   "provision": "ID.AM-02",
+   "title": "Inventories of software, services, and systems managed by the organization are maintained"
   },
   "CSF-RC.RP-01": {
    "doc": "CSF",

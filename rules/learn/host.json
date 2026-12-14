@@ -1,0 +1,288 @@
+{
+ "version": "2026.12.14.2",
+ "about": "Host analysis (v5.6): what each quick check looks at, why it matters, how to fix it step by step, how to check the fix and how to undo it. The engine runs the check named by 'check'; every command is complete as shown. Provision ids come from rules/references.json; ATT&CK mitigations are MITRE ATT&CK® Enterprise mitigations. 'worth': true when fixing the finding makes its control pass, so the euros the control is worth are shown; other checks only relate to a control.",
+ "checks": [
+  {
+   "id": "HST-SECUPDATES",
+   "title": "Security updates waiting to be installed",
+   "check": "secupdates",
+   "category": "updates",
+   "severity": "high",
+   "control": "CTL-UPDATES",
+   "attack": "T1068 Exploitation for Privilege Escalation; T1190 Exploit Public-Facing Application",
+   "mitigation": "M1051 Update Software",
+   "why": "Each pending security update fixes a flaw that is already public. Attackers turn published fixes into working attacks within days, so every day an update waits is a day the flaw is known and open on this computer.",
+   "refs": [
+    "CIS-7.3",
+    "ISO27001-A.8.8",
+    "CSF-ID.RA-01",
+    "CSF-PR.PS-02"
+   ],
+   "fix": [
+    {
+     "title": "Refresh the package lists and see what is waiting",
+     "cmd": "sudo apt update && apt list --upgradable 2>/dev/null | grep -- -security"
+    },
+    {
+     "title": "Install the updates (security and the rest, as Linux Mint's Update Manager does)",
+     "cmd": "sudo apt upgrade"
+    },
+    {
+     "title": "If the system asks for a restart (new kernel or core library), see what needs it",
+     "cmd": "test -f /var/run/reboot-required && cat /var/run/reboot-required.pkgs"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "Updates are not rolled back one by one. If an update breaks something, restore the system snapshot taken before it with Timeshift (sudo timeshift --list shows them).",
+   "worth": true
+  },
+  {
+   "id": "HST-APTLISTS",
+   "title": "Package lists not refreshed for over a week",
+   "check": "aptlists",
+   "category": "updates",
+   "severity": "medium",
+   "control": "CTL-UPDATES",
+   "attack": "T1068 Exploitation for Privilege Escalation",
+   "mitigation": "M1051 Update Software",
+   "why": "The computer only knows about the fixes published before its last refresh of the package lists. With old lists, new security updates exist but nothing here knows about them.",
+   "refs": [
+    "CIS-7.3",
+    "ISO27001-A.8.8",
+    "CSF-ID.RA-01"
+   ],
+   "fix": [
+    {
+     "title": "Refresh the package lists now",
+     "cmd": "sudo apt update"
+    },
+    {
+     "title": "Let Linux Mint refresh and install automatically (Update Manager > Edit > Preferences > Automation), or check the timer",
+     "cmd": "systemctl list-timers apt-daily.timer"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "Nothing to undo: refreshing the lists changes no installed software."
+  },
+  {
+   "id": "HST-REBOOT",
+   "title": "A restart is pending after updates",
+   "check": "reboot",
+   "category": "updates",
+   "severity": "medium",
+   "control": "CTL-UPDATES",
+   "attack": "T1068 Exploitation for Privilege Escalation",
+   "mitigation": "M1051 Update Software",
+   "why": "A new kernel or core library is installed but the old one is still running until the computer restarts, so the fix is not yet in effect.",
+   "refs": [
+    "ISO27001-A.8.8",
+    "CSF-PR.PS-02"
+   ],
+   "fix": [
+    {
+     "title": "See which packages asked for the restart",
+     "cmd": "cat /var/run/reboot-required.pkgs"
+    },
+    {
+     "title": "Restart when it suits you (save your work first)",
+     "cmd": "systemctl reboot"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "Nothing to undo. If the new kernel misbehaves, choose the previous one under 'Advanced options' in the boot menu."
+  },
+  {
+   "id": "HST-EXPOSED",
+   "title": "Service listening on the network",
+   "check": "exposed",
+   "category": "exposure",
+   "severity": "medium",
+   "control": "CTL-FIREWALL",
+   "attack": "T1190 Exploit Public-Facing Application; T1133 External Remote Services",
+   "mitigation": "M1042 Disable or Remove Feature or Program; M1037 Filter Network Traffic",
+   "why": "A program listening on an address other than this computer's own (127.0.0.1 or ::1) can be reached from the network. Every reachable service is a way in if it has a flaw or a weak setting. Services you do not use should not listen at all; the firewall is the second line.",
+   "refs": [
+    "CIS-4.8",
+    "CIS-4.5",
+    "ISO27001-A.8.20",
+    "CSF-PR.IR-01"
+   ],
+   "fix": [
+    {
+     "title": "See every listening program, its address and port",
+     "cmd": "sudo ss -tulpn"
+    },
+    {
+     "title": "Find the service (systemd unit) that started it",
+     "cmd": "systemctl status --no-pager $(pgrep -o -x {program})"
+    },
+    {
+     "title": "If you do not use it, stop it and keep it from starting again",
+     "cmd": "sudo systemctl disable --now {unit}"
+    },
+    {
+     "title": "If you use it, keep the firewall refusing incoming connections and allow only what you need",
+     "cmd": "sudo ufw status verbose"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "sudo systemctl enable --now {unit}"
+  },
+  {
+   "id": "HST-SSH-ROOT",
+   "title": "SSH allows the administrator (root) to sign in",
+   "check": "sshroot",
+   "category": "configuration",
+   "severity": "high",
+   "control": "CTL-REMOTE",
+   "attack": "T1110 Brute Force; T1021.004 Remote Services: SSH",
+   "mitigation": "M1042 Disable or Remove Feature or Program; M1026 Privileged Account Management",
+   "why": "root exists on every Linux computer, so an attacker does not need to guess a user name, and a successful sign-in gives full control at once.",
+   "refs": [
+    "CIS-5.4",
+    "ISO27001-A.8.2",
+    "ISO27001-A.8.5",
+    "CSF-PR.AA-05"
+   ],
+   "fix": [
+    {
+     "title": "See the value SSH really uses (the first file it reads wins)",
+     "cmd": "sudo sshd -T | grep -i '^permitrootlogin'"
+    },
+    {
+     "title": "Forbid it in a drop-in file read before the main configuration",
+     "cmd": "echo 'PermitRootLogin no' | sudo tee /etc/ssh/sshd_config.d/00-cybershield-noroot.conf"
+    },
+    {
+     "title": "Check the configuration, then reload SSH (an open session stays connected)",
+     "cmd": "sudo sshd -t && sudo systemctl reload ssh"
+    }
+   ],
+   "verify": "sudo sshd -T | grep -i '^permitrootlogin'",
+   "undo": "sudo rm /etc/ssh/sshd_config.d/00-cybershield-noroot.conf && sudo systemctl reload ssh"
+  },
+  {
+   "id": "HST-SECUREBOOT",
+   "title": "Secure Boot is off",
+   "check": "secureboot",
+   "category": "platform",
+   "severity": "low",
+   "control": "CTL-HARDENING",
+   "attack": "T1542 Pre-OS Boot",
+   "mitigation": "M1046 Boot Integrity",
+   "why": "With Secure Boot, the firmware starts only boot loaders and kernels signed by a trusted key, so a bootkit cannot slip in before Linux and its defences start.",
+   "refs": [
+    "ISO27001-A.8.9",
+    "CSF-PR.PS-01"
+   ],
+   "fix": [
+    {
+     "title": "Confirm the state",
+     "cmd": "mokutil --sb-state"
+    },
+    {
+     "title": "Turn it on in the firmware setup (key at power-on: often F2, F10, F12 or Del; menu 'Boot' or 'Security'). Linux Mint's signed boot loader starts with it",
+     "cmd": "systemctl reboot --firmware-setup"
+    }
+   ],
+   "verify": "mokutil --sb-state",
+   "undo": "Turn Secure Boot off again in the same firmware menu."
+  },
+  {
+   "id": "HST-FIRMWARE",
+   "title": "Firmware security (Host Security ID)",
+   "check": "firmware",
+   "category": "platform",
+   "severity": "low",
+   "control": "CTL-HARDENING",
+   "attack": "T1542 Pre-OS Boot; T1495 Firmware Corruption",
+   "mitigation": "M1046 Boot Integrity; M1051 Update Software",
+   "why": "fwupd rates how well the firmware protects itself (HSI 0 to 4) and installs firmware updates from the Linux Vendor Firmware Service. HSI 0 means basic protections are missing or could not be checked; for a home computer HSI 1 is the minimum the specification suggests.",
+   "refs": [
+    "CSF-PR.PS-02",
+    "ISO27001-A.8.8",
+    "ISO27001-A.8.9"
+   ],
+   "fix": [
+    {
+     "title": "Install fwupd if it is missing",
+     "cmd": "sudo apt install fwupd"
+    },
+    {
+     "title": "See the firmware security report",
+     "cmd": "fwupdmgr security"
+    },
+    {
+     "title": "Look for firmware updates and install them (they come signed from the vendor)",
+     "cmd": "fwupdmgr refresh && fwupdmgr get-updates && fwupdmgr update"
+    }
+   ],
+   "verify": "fwupdmgr security",
+   "undo": "Firmware updates are not undone from Linux; some devices allow a downgrade with fwupdmgr downgrade."
+  },
+  {
+   "id": "HST-NONAPT",
+   "title": "Software installed outside APT",
+   "check": "nonapt",
+   "category": "software",
+   "severity": "info",
+   "control": "CTL-UPDATES",
+   "attack": "T1195.002 Supply Chain Compromise: Software Supply Chain",
+   "mitigation": "M1051 Update Software; M1033 Limit Software Installation",
+   "why": "Flatpak, Snap, AppImage and pip programs update through their own channels, not through APT, and they are not covered by the matching of installed packages against Ubuntu's security notices. Knowing what is installed this way is the first step to keeping it current.",
+   "refs": [
+    "CIS-2.1",
+    "CSF-ID.AM-02",
+    "ISO27001-A.8.19"
+   ],
+   "fix": [
+    {
+     "title": "Update Flatpak applications",
+     "cmd": "flatpak update"
+    },
+    {
+     "title": "Update Snap packages (if Snap is installed)",
+     "cmd": "sudo snap refresh"
+    },
+    {
+     "title": "Remove what you no longer use (Flatpak)",
+     "cmd": "flatpak list --app && flatpak uninstall --unused"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "Reinstall what you removed from the same source (flatpak install, snap install)."
+  },
+  {
+   "id": "HST-UNMANAGED",
+   "title": "Programs no package manager knows about",
+   "check": "unmanaged",
+   "category": "software",
+   "severity": "low",
+   "control": "CTL-UPDATES",
+   "attack": "T1204.002 User Execution: Malicious File; T1105 Ingress Tool Transfer",
+   "mitigation": "M1033 Limit Software Installation; M1038 Execution Prevention",
+   "why": "Executables in /usr/local/bin, /opt and your ~/.local/bin usually come from a script or a download: nothing updates them and nothing checks them. That is also where an intruder's tool would sit.",
+   "refs": [
+    "CIS-2.3",
+    "CSF-PR.PS-05",
+    "ISO27001-A.8.19"
+   ],
+   "fix": [
+    {
+     "title": "List them with their dates and owners",
+     "cmd": "find /usr/local/bin /opt ~/.local/bin -maxdepth 2 -type f -perm -u+x -printf '%TY-%Tm-%Td %u %p\\n' 2>/dev/null | sort"
+    },
+    {
+     "title": "Ask CyberShield to review the most recent one (scripts are read line by line; nothing is run)",
+     "cmd": "cybershield host review {path}"
+    },
+    {
+     "title": "If you do not need it, move it to CyberShield's quarantine (reversible, hashed and recorded in the vault)",
+     "cmd": "sudo cybershield --quarantine {path}"
+    }
+   ],
+   "verify": "cybershield host analyse quick",
+   "undo": "sudo cybershield --quarantine-list, then sudo cybershield --restore with the quarantine id"
+  }
+ ]
+}

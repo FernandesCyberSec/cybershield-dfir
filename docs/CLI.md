@@ -20,14 +20,15 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--controls [CTL-ID]] [--set-evidence-dir FOLDER] [--archive-evidence FOLDER]
                    [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
                    [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
-                   [--fair-set RSK-ID] [--cite ID] [--framing {business,home,nis2}] [--findings]
-                   [--commands] [--assistant-setup] [--assistant-status] [--ask QUESTION]
-                   [--assistant-eval [N]] [--insurance] [--third-parties] [--third-party-set TP-ID]
-                   [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}]
-                   [--privacy-scan] [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
-                   [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
-                   [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
-                   [--hours HOURS] [--cert PEM] [--key PEM]
+                   [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
+                   [--leads] [--lead-confirm L-ID] [--lead-reject L-ID] [--host-gui] [--cite ID]
+                   [--framing {business,home,nis2}] [--findings] [--commands] [--assistant-setup]
+                   [--assistant-status] [--ask QUESTION] [--assistant-eval [N]] [--insurance]
+                   [--third-parties] [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]]
+                   [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
+                   [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
+                   [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
+                   [--verdict {benign,fp,tp}] [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
                    [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
                    [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
                    [--level {beginner,practitioner,expert}] [--rto RTO] [--rpo RPO] [--mtpd MTPD]
@@ -135,6 +136,18 @@ options:
                         and what each control is worth
   --fair-set RSK-ID     your own estimate for a scenario: --lef MIN,ML,MAX (events a year) --loss MIN,ML,MAX
                         (euros per event), or --reset
+  --host-analyse [{quick,deep}]
+                        analyse this computer: pending security updates, services reachable from the
+                        network, SSH, Secure Boot, firmware, software outside APT, controls not passing;
+                        each finding with a step-by-step fix, check and undo (--about ID); deep arrives in
+                        v5.7
+  --host-review FILE [FILE ...]
+                        review scripts or configuration files: fixed patterns and, with the assistant, the
+                        model's proposals that quote a real line (the AI proposes, a tool confirms)
+  --leads               the review leads, their status and how often the model was right
+  --lead-confirm L-ID   you checked the lead and it is a real problem (--note why)
+  --lead-reject L-ID    you checked the lead and it is not a problem (--note why)
+  --host-gui            open the dashboard with the Host & Exposure window
   --cite ID             the standards and laws behind a rule, control, scenario, explanation or playbook:
                         provision, what it means for you (--framing), why it is cited and how CyberShield
                         applies it
@@ -221,7 +234,7 @@ options:
   --mbco MBCO           with --bia-set: the minimum that must work first
   --closed              with --list: also show closed alerts
   --network             with --prove-it: also the exercises that contact the internet
-  --json                with --findings: one JSON object per line
+  --json                with --findings: one JSON object per line; with --host-analyse: the report as JSON
   --server SERVER       with --assistant-setup: path to llama.cpp's llama-server
   --model MODEL         with --assistant-setup: path to the .gguf model file
   --threads THREADS     with --assistant-setup: CPU threads for the model
@@ -284,6 +297,10 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield host doctor                  = cybershield --doctor
   cybershield host changes                 = cybershield --changes
   cybershield host privacy                 = cybershield --privacy-scan
+  cybershield host analyse                 = cybershield --host-analyse
+  cybershield host analyze                 = cybershield --host-analyse
+  cybershield host review                  = cybershield --host-review
+  cybershield host gui                     = cybershield --host-gui
 
   cybershield detect prove                 = cybershield --prove-it
   cybershield detect proofs                = cybershield --proofs
@@ -310,4 +327,8 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield cite                         = cybershield --cite
 
   cybershield findings                     = cybershield --findings
+
+  cybershield leads confirm                = cybershield --lead-confirm
+  cybershield leads reject                 = cybershield --lead-reject
+  cybershield leads                        = cybershield --leads
 ```

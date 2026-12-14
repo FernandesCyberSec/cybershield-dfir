@@ -1,4 +1,4 @@
-# CyberShield DFIR v5.5 — Architecture, threat model and decisions
+# CyberShield DFIR v5.6 — Architecture, threat model and decisions
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 
@@ -39,7 +39,11 @@ Nothing leaves the computer unless you configure it: the mirror and the SIEM are
                  ├── euros per year (FAIR Monte Carlo) · BIA · insurance readiness · third parties
                  └── citation cards: provision · what it means for you (framing) · why · how
                  ▼
- findings (schema cybershield.finding/1): one shape for alerts and controls (anomalies and host findings from v5.6)
+ host analysis (quick): pending security updates, exposed services, SSH, Secure Boot, firmware, software outside APT
+                 └── each finding: evidence · fix step by step · check · undo · citations · euros (rules/learn/host.json)
+ review of scripts and configuration files: fixed patterns + the model's proposals that quote a real line → AI leads
+                 ▼
+ findings (schema cybershield.finding/1): one shape for alerts, controls and host findings (anomalies from v5.6.1)
                  ▼
  local assistant: answers only from numbered sources built from the above; drafts, never verdicts or actions
 ```
@@ -57,6 +61,7 @@ The detection service never opens windows: it runs as a sandboxed systemd servic
 | Content updates | **S**poofing, **T**ampering | Ed25519-signed packs, key pinned at install, `engine_min`, validation before install, backup and `--rollback-content` | A stolen signing key; mitigated by keeping it offline |
 | Installer and releases | **T**ampering (supply chain) | Reproducible `.run` (same commit → same bytes), SHA-256 checked before running, GitHub build attestations, SBOM | Trust in GitHub and the build runner |
 | Local assistant | **I**nformation disclosure, **E**levation (prompt injection, excessive agency) | 127.0.0.1 only, no proxy, no tools, no actions; vetted commands only (others removed); references only from the verified table (others removed); answers labelled AI DRAFT and logged apart from evidence | A wrong explanation; measured with `--assistant-eval` |
+| Host analysis and review | **T**ampering / injection: a reviewed script or configuration file contains text that tries to steer the model | The file goes to the model only inside `<<DATA … DATA>>`; the model's answer is JSON only and every proposal must quote a line that the tool finds on the cited line (quote or drop); identifiers (CVE, USN) not on the computer are removed; nothing is ever changed by the analysis | A wrong but quoted proposal; you confirm or reject each lead and the precision per category is shown |
 | Reports | **T**ampering, **R**epudiation | SHA-256 sealed in the vault, optional signature and RFC 3161 timestamp, `--verify-report` | A report is a documented process, not certified evidence |
 | Citations | Misleading legal statements | Verified reference table, applicability per framing, controlled wording enforced by tests ("not a statement of compliance") | Law changes; the table carries its verification date and is reviewed yearly |
 
@@ -99,3 +104,4 @@ MITRE ATT&CK® data (v20.1) is used under the ATT&CK Terms of Use with MITRE's c
 | ADR-6 | The assistant is a small model on this computer, grounded, with no agency | Privacy, no cost per question, and no autonomous action on a security tool | Slower and less capable than a cloud model; measured against your verdicts |
 | ADR-7 | Citations carry applicability per framing and controlled wording | A private person is not bound by NIS2 or by the GDPR's household activities; the program must not imply otherwise | Each new provision needs its applicability before it can be cited |
 | ADR-8 | Findings share one schema (`cybershield.finding/1`) | Alerts, controls, anomalies and host findings get the same evidence, citations, ATT&CK and euros | Older views are adapted to it gradually |
+| ADR-9 | The AI proposes, a tool confirms | Small models invent; a proposal that cannot be tied to evidence the tool can check is dropped, and only a person confirms | Fewer, trustworthy leads instead of many plausible ones; the model never detects or changes anything on its own |

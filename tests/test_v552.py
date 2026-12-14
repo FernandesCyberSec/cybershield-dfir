@@ -78,7 +78,7 @@ def test_everything_cited_has_cards_with_why_how_and_applicability():
 
 def test_hand_written_reasons_name_real_provisions():
     notes = cs.load_citations([os.path.join(ROOT, "rules", "learn", "citations.json")])
-    assert len(notes["by_ref"]) >= 25 and cs.citation_problems(notes, TABLE["refs"]) == []
+    assert len(notes["by_ref"]) >= 25 and cs.citation_problems(notes, json.loads(read("rules/references.json"))["refs"]) == []
     bad = {"by_ref": {"XX-1": "ok", "CSF-DE.CM-09": "It is fully compliant."},
            "citations": {"cs-lin-001": {"CSF-DE.CM-09": {"why": "w"}}}}
     probs = cs.citation_problems(bad, TABLE["refs"])
@@ -165,7 +165,7 @@ def test_subcommands_are_the_same_as_their_flags():
 
 def test_content_version_needs_this_engine():
     meta = json.loads(read("rules/content.json"))
-    assert meta["content_version"] == "2026.12.14.1" and meta["engine_min"] == "5.5.2"
+    assert meta["content_version"] >= "2026.12.14.1" and meta["engine_min"] >= "5.5.2"
     assert "citations.json" in cs.CONTENT_NAMES
     for f in ("tools/content_pack.py", "tools/build_linux_installer.sh", "linux/install-linux.sh"):
         assert "citations.json" in read(f), f

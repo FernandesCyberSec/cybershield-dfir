@@ -112,10 +112,10 @@ def test_setup_writes_a_loopback_only_user_service(tmp_path, monkeypatch):
     ok, lines = cs.assistant_setup(str(model), str(server), 8, runner=lambda c: calls.append(c) or type("R", (), {"returncode": 0})(),
                                    path=str(tmp_path / "a.json"), unit_dir=str(tmp_path / "units"))
     assert ok and any("SHA-256" in l for l in lines)
-    unit = open(tmp_path / "units" / "cybershield-llm.service").read()
+    unit = open(tmp_path / "units" / "cybershield-slm.service").read()
     assert "--host 127.0.0.1" in unit and "NoNewPrivileges=yes" in unit and "PrivateTmp" not in unit and "--threads 8" in unit and "--no-webui" in unit
     conf = cs.load_assistant_config(str(tmp_path / "a.json"))
-    assert conf["model_sha256"] == cs.sha256_file(str(model)) and calls[-1][-1] == "cybershield-llm.service"
+    assert conf["model_sha256"] == cs.sha256_file(str(model)) and calls[-1][-1] == "cybershield-slm.service"
     assert not cs.assistant_setup(str(tmp_path / "nope.gguf"), str(server), path=str(tmp_path / "b.json"))[0]
     assert not cs.assistant_setup(str(model), str(server), url="http://0.0.0.0:8085", path=str(tmp_path / "b.json"))[0]
     monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
