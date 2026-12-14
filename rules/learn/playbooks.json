@@ -866,6 +866,97 @@
     "Do not assume a change was a package because it looks like one: the report says whether dpkg explains it",
     "Do not make changes by hand without a maintenance window: you turn your own work into alerts"
    ]
+  },
+  "ransomware": {
+   "title": "Ransomware: canary documents changed",
+   "rules": [
+    "cs-lin-042"
+   ],
+   "steps": [
+    {
+     "phase": "Analyse",
+     "title": "Which program changed the canary",
+     "cmd": "sudo ausearch -k cs_canary -i --start today | grep -E 'exe=|proctitle|name=' | tail -30",
+     "why": "The exe= field names the program; if you saved a canary yourself, this is where you see it.",
+     "changes_system": false
+    },
+    {
+     "phase": "Contain",
+     "title": "Cut the network and unplug the backup disk",
+     "cmd": "nmcli networking off",
+     "why": "Ransomware also encrypts every disk and share it can reach and may send your files out first; your backup disk must not be connected while it runs.",
+     "changes_system": true
+    },
+    {
+     "phase": "Contain",
+     "title": "Stop the program",
+     "cmd": "sudo pkill -STOP -f {exe}",
+     "why": "STOP freezes it without destroying what is in memory (a key may still be there); kill it only after the volatile report is exported.",
+     "changes_system": true,
+     "without": "sudo ausearch -k cs_canary -i --start today | grep -oE 'exe=[^ ]+' | sort | uniq -c"
+    },
+    {
+     "phase": "Analyse",
+     "title": "How far it got",
+     "cmd": "find ~ -xdev -type f -mmin -30 2>/dev/null | head -60",
+     "why": "Files changed in the last half hour show which folders were reached.",
+     "changes_system": false
+    },
+    {
+     "phase": "Recover",
+     "title": "Restore from a copy it could not reach",
+     "cmd": "cybershield --controls | grep -iE 'backup|offline'",
+     "why": "Only a backup that was disconnected or elsewhere is safe; check the copy is clean before restoring.",
+     "changes_system": false
+    }
+   ],
+   "dont": [
+    "Do not pay before getting advice: payment does not guarantee the key, may be illegal in some cases, and marks you as a payer",
+    "Do not reboot or switch off before exporting the volatile report: a key in memory is lost",
+    "Do not plug in the backup disk to check it while the program may still be running",
+    "Do not delete the encrypted files or the ransom note: they are evidence and some ransomware has free decryptors (nomoreransom.org)"
+   ]
+  },
+  "disk-failing": {
+   "title": "Disk failing or worn",
+   "rules": [
+    "cs-lin-041"
+   ],
+   "steps": [
+    {
+     "phase": "Recover",
+     "title": "Copy your data now",
+     "cmd": "cybershield --controls | grep -i backup",
+     "why": "A failing disk can stop at any moment; copy what matters most first, to another disk.",
+     "changes_system": false
+    },
+    {
+     "phase": "Analyse",
+     "title": "The disk's health record",
+     "cmd": "sudo smartctl -a {path}",
+     "why": "Shows the counters that changed, the error log and how worn the disk is.",
+     "changes_system": false,
+     "without": "sudo smartctl --scan"
+    },
+    {
+     "phase": "Analyse",
+     "title": "Errors in the kernel log",
+     "cmd": "sudo journalctl -k -b --no-pager | grep -iE 'I/O error|nvme|medium error' | tail -20",
+     "why": "Read errors reaching the kernel mean files may already be damaged.",
+     "changes_system": false
+    },
+    {
+     "phase": "Recover",
+     "title": "Check the vault",
+     "cmd": "sudo cybershield --verify",
+     "why": "The audit vault and the evidence are on this disk: verify them and keep the remote copy.",
+     "changes_system": false
+    }
+   ],
+   "dont": [
+    "Do not run long tests or a full disk check before the copy: they stress a failing disk",
+    "Do not ignore a counter that rises again: plan the replacement"
+   ]
   }
  }
 }

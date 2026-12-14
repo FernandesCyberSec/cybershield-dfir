@@ -4,7 +4,7 @@
 #
 # Interactive:      sudo bash linux/install-linux.sh
 # Non-interactive:  sudo bash linux/install-linux.sh --yes --profile PROD --net-dir /mnt/nas/cs --add-user alice \
-#                                                    [--no-notify] [--auto-open 7.5|off] [--no-honeytokens]
+#                                                    [--no-notify] [--auto-open 7.5|off] [--no-honeytokens] [--no-canaries]
 #                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
 #                                                    --requester "Name" --retention "..."
 #                   legal references (kept across reinstalls): --jurisdiction EU|PT  (PT adds Decree-Law 125/2025 and Law 58/2019)
@@ -32,7 +32,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REP_ORG="" REP_LEGAL="" REP_ROLE="" REP_REQ="" REP_RET="" JURIS="" TSA_URL="" TSA_CA="" XHASH=""
-ASSUME_YES=0 NOTIFY="" HONEY="" DESK="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
+ASSUME_YES=0 NOTIFY="" HONEY="" CANARY="" DESK="" AUTO_OPEN="" LANG_SEL="" PROF_SEL="" NET_DIR="" NET_DIR_SET=0 ADD_USER="${SUDO_USER:-}" ADD_USER_SET=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y)   ASSUME_YES=1 ;;
@@ -43,6 +43,8 @@ while [ $# -gt 0 ]; do
         --no-notify) NOTIFY="n" ;;
         --honeytokens) HONEY="y" ;;
         --no-honeytokens) HONEY="n" ;;
+        --canaries) CANARY="y" ;;
+        --no-canaries) CANARY="n" ;;
         --desktop-icon) DESK="y" ;;
         --no-desktop-icon) DESK="n" ;;
         --auto-open) AUTO_OPEN="${2:-}"; shift ;;
@@ -158,6 +160,9 @@ if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     [ -n "$DESK" ] || ask DESK "Put a CyberShield icon on ${SUDO_USER}'s desktop (opens the dashboard)? [Y/n]: " "Y"
 fi
 [ -n "$HONEY" ] || ask HONEY "Plant decoy credential files (honeytokens) that raise an alert when something reads them? [Y/n]: " "Y"
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    [ -n "$CANARY" ] || ask CANARY "Plant canary documents (a folder '00-Archive' in your home and in Documents) that raise an alert the moment ransomware changes them? [Y/n]: " "Y"
+fi
 
 # --- files -------------------------------------------------------------------
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
@@ -358,6 +363,9 @@ fi
 # auditd rules for cs-lin-017/018/019/021 (loaded before the daemon starts, so loading them raises no alert).
 AUDIT_RULES_SRC="$SCRIPT_DIR/audit/cybershield.rules"
 HONEY_LIST="$ETC_DIR/honeytokens.list"     # "sha256  path" of each decoy this installer planted (root only)
+CANARY_LIST="$ETC_DIR/canaries.list"       # "sha256  path" of each canary document (ransomware early warning, cs-lin-042)
+CANARY_DIR_NAME="00-Archive"               # sorts first, so ransomware walking a folder in order reaches it early;
+                                           # no space: auditd rule files cannot hold a path with one
 # The running service would see this section (rule reload, decoy checks) as an attack: stop it until the restart below,
 # and start it again whatever happens, so a failed install never leaves the machine unmonitored.
 if systemctl is-active --quiet cybershield-dfir.service; then
@@ -403,6 +411,29 @@ plant_decoy() { # plant_decoy PATH OWNER [aws|ssh]: a decoy credential, only whe
     echo "[OK] Decoy planted: $path"
 }
 
+plant_canaries() { # plant_canaries DIR OWNER: a folder of ordinary-looking documents nobody uses, watched for changes
+    local dir="$1" owner="$2" name f
+    if [ -L "$dir" ] || { [ -e "$dir" ] && [ ! -d "$dir" ]; } || [ -L "$(dirname "$dir")" ] || [ ! -d "$(dirname "$dir")" ]; then
+        echo "[INFO] $dir: not a plain folder (or its parent is missing): no canary planted there."
+        return 0
+    fi
+    if [ -d "$dir" ]; then
+        grep -q "  $dir/" "$CANARY_LIST.new" 2>/dev/null || echo "[INFO] $dir already exists (not ours): left alone."
+        return 0
+    fi
+    mkdir -m 0700 "$dir" || return 1
+    chown "$owner:$(id -gn "$owner")" "$dir" || { rmdir "$dir" 2>/dev/null; return 1; }
+    for name in "Accounts 2025.xlsx" "Contract signed.pdf" "Holiday photos.zip" "Tax return 2024.docx"; do
+        f="$dir/$name"
+        # Plain text under a document's name: ransomware picks files by extension and does not check the content.
+        yes "CyberShield canary document: nobody uses it. If it changes, CyberShield raises an alert (cs-lin-042)." \
+            2>/dev/null | head -c 98304 > "$f" || return 1
+        chown "$owner:$(id -gn "$owner")" "$f" && chmod 0600 "$f" && touch -d "2025-03-14 10:00" "$f" || return 1
+        echo "$(sha256sum "$f" | cut -d' ' -f1)  $f" >> "$CANARY_LIST.new"
+    done
+    echo "[OK] Canary documents planted: $dir"
+}
+
 if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_RULES_SRC" ]; then
     RULES_TMP="$(mktemp)"
     cat "$AUDIT_RULES_SRC" > "$RULES_TMP"
@@ -436,6 +467,34 @@ if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_R
         plant_decoy /root/.ssh/id_ed25519_backup root ssh || echo "[WARN] Could not plant /root/.ssh/id_ed25519_backup (skipped)."
     fi
     mv -f "$HONEY_LIST.new" "$HONEY_LIST"
+    # Canaries (ransomware early warning): same care as the decoys; only with a desktop user to plant them for.
+    : > "$CANARY_LIST.new"; chmod 0600 "$CANARY_LIST.new"
+    if [ -f "$CANARY_LIST" ]; then
+        while read -r sum path; do
+            [ -n "$path" ] && [ -f "$path" ] || continue
+            if [ "$(sha256sum "$path" | cut -d' ' -f1)" != "$sum" ]; then
+                echo "[INFO] $path changed since it was planted: no longer treated as a canary, left alone."
+            elif [[ "${CANARY,,}" == "n" ]]; then
+                rm -f "$path"; rmdir --ignore-fail-on-non-empty "$(dirname "$path")" 2>/dev/null || true
+            else
+                echo "$sum  $path" >> "$CANARY_LIST.new"
+            fi
+        done < "$CANARY_LIST"
+        [[ "${CANARY,,}" == "n" ]] && echo "[OK] Canary documents removed."
+    fi
+    if [ -n "$USER_HOME" ] && [[ "${CANARY,,}" != "n" ]] && [ -n "$CANARY" ]; then
+        DOCS="$(runuser -u "$SUDO_USER" -- env HOME="$USER_HOME" xdg-user-dir DOCUMENTS 2>/dev/null || true)"
+        for d in "$USER_HOME/$CANARY_DIR_NAME" "${DOCS:-$USER_HOME/Documents}/$CANARY_DIR_NAME"; do
+            case "$d" in "$USER_HOME/$CANARY_DIR_NAME"|"$USER_HOME"/*/"$CANARY_DIR_NAME") ;; *) continue ;; esac
+            [[ "$d" == *" "* ]] && { echo "[INFO] $d has a space in its path (auditd cannot watch it): skipped."; continue; }
+            plant_canaries "$d" "$SUDO_USER" || echo "[WARN] Could not plant canary documents in $d (skipped)."
+        done
+    fi
+    mv -f "$CANARY_LIST.new" "$CANARY_LIST"
+    while read -r _ path; do dirname "$path"; done < "$CANARY_LIST" | sort -u | while read -r d; do
+        echo "-w $d -p wa -k cs_canary" >> "$RULES_TMP"
+    done
+    [ -s "$CANARY_LIST" ] && echo "[OK] $(while read -r _ p; do dirname "$p"; done < "$CANARY_LIST" | sort -u | wc -l) canary folder(s) watched for changes (list: $CANARY_LIST)."
     while read -r _ path; do
         [ -n "$path" ] && echo "-w $path -p r -k cs_honeytoken" >> "$RULES_TMP"
     done < "$HONEY_LIST"
@@ -457,7 +516,7 @@ if command -v auditctl >/dev/null && [ -d /etc/audit/rules.d ] && [ -f "$AUDIT_R
     # augenrules can exit non-zero because of another package's rule: what matters is whether ours are loaded.
     AUDIT_LOADED="$(auditctl -l 2>/dev/null | grep -c -E '(-k |key=)cs_[a-z]+')" || AUDIT_LOADED=0
     if [ "$AUDIT_LOADED" -ge "$AUDIT_WANT" ]; then
-        echo "[OK] auditd rules loaded ($AUDIT_LOADED: account files, log deletion, programs run, persistence, decoys)."
+        echo "[OK] auditd rules loaded ($AUDIT_LOADED: account files, log deletion, programs run, persistence, decoys, canaries)."
     else
         echo "[WARN] auditd rules installed but only $AUDIT_LOADED of $AUDIT_WANT are loaded. augenrules said:"
         printf '%s\n' "$AUDIT_OUT" | grep -v '^$' | tail -5 | sed 's/^/         /'

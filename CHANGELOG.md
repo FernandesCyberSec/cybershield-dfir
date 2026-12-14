@@ -4,6 +4,15 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.5] - 2026-12-14 (content 2026.12.14.4)
+### Added
+- **Disk health** (cs-lin-041): every 6 hours the health monitor reads each disk's own record with `smartctl -j` (smartmontools 7+; a disk asleep is not woken): a failed self-assessment, an NVMe critical warning, spare capacity at its threshold, wear at 90% or more of the rated endurance, or a rise in reallocated, pending or unreadable sectors, uncorrectable errors or NVMe media errors is written once to the health log (with the old and new value) and raises cs-lin-041. A physical (property) risk, mapped to no ATT&CK technique. Playbook `disk-failing`.
+- **Ransomware early warning** (cs-lin-042, ATT&CK T1486): the installer asks to plant canary documents in a folder `00-Archive` in your home and in Documents (`--canaries` / `--no-canaries`), watched by auditd for writes, renames, deletions and attribute changes (key `cs_canary`); the folder sorts first, so ransomware walking files in order usually reaches it before your real documents. Planted only where nothing exists, never in a path with a space (auditd cannot watch it), removed on uninstall only if untouched. `--decoys` and `--doctor` show them; playbook `ransomware`; lab in the Academy (module M8).
+- **Detection health** (`cybershield detection health`, `--detection-health`, and "What it can't see" in the host window): each log the rules read (active, quiet, stale, missing), its blind spot, the ATT&CK tactics with no rule here, and the kinds of evidence (ATT&CK data components) no sensor here collects, with what would add them.
+
+### Changed
+- Content 2026.12.14.4 (engine 5.6.5 or later): rules cs-lin-041 and cs-lin-042 with Wazuh rules 100255 and 100256, the ATT&CK layer, learning cards, playbooks and Academy lessons.
+
 ## [5.6.4] - 2026-12-14
 The first real reviews were judged by hand: the model's three proposals on two scripts were all wrong in their label or their severity, and the one real problem (a script writing into CyberShield's audit vault) was not among them. The program now checks more of what the model says, and the model gets a task where reading helps: the rare log lines no rule caught.
 

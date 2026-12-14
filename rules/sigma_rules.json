@@ -1739,6 +1739,80 @@
     ]
   },
   {
+    "id": "cs-lin-041",
+    "title": "Disk Reports Failure or Wear (SMART or NVMe)",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/health.log",
+    "keyword_groups": [
+      [
+        "cybershield-health: "
+      ],
+      [
+        "DISK_HEALTH"
+      ]
+    ],
+    "cvss": 6.2,
+    "severity": "MEDIUM",
+    "sla": "8 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "-",
+    "sensor": "CyberShield health monitor (smartctl -j -H -A every 6 h; needs smartmontools)",
+    "compliance": "ISO/IEC 27001:2022 A.7.13, A.8.13 | CIS Controls v8.1 11.2",
+    "refs": [
+      "ISO27001-A.7.13",
+      "ISO27001-A.8.13",
+      "CIS-11.2"
+    ],
+    "note": "The line names the disk, its model and what changed (old and new value). Copy your data first, then: sudo smartctl -a DEVICE",
+    "falsepositives": [
+      "A counter that rose once and then stays the same over weeks (watch it; the line gives the old and new value)",
+      "USB enclosures that report SMART values incorrectly"
+    ],
+    "sigma_id": "8e4b2d61-3f7a-4c95-b0e8-1a6d9c4f2e73"
+  },
+  {
+    "id": "cs-lin-042",
+    "title": "Canary Document Changed, Renamed or Deleted (Ransomware Early Warning)",
+    "platform": "linux",
+    "logsource": "/var/log/audit/audit.log",
+    "keyword_groups": [
+      [
+        "type=SYSCALL"
+      ],
+      [
+        "key=\"cs_canary\""
+      ]
+    ],
+    "cvss": 8.4,
+    "severity": "HIGH",
+    "sla": "15 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:H",
+    "tactic": "TA0040 Impact",
+    "mitre": "T1486 Data Encrypted for Impact",
+    "cwe": "CWE-506 (Embedded Malicious Code)",
+    "sensor": "auditd (write and attribute watch on the canary folder, key cs_canary)",
+    "compliance": "ISO/IEC 27001:2022 A.8.7 | CIS Controls v8.1 11.4 | NIS2 Art. 23(4)(a) | GDPR Art. 33(1) | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "ISO27001-A.8.7",
+      "CIS-11.4",
+      "NIS2-23-4-a",
+      "GDPR-33-1",
+      "CSF-DE.CM-09"
+    ],
+    "note": "The canary folder is listed in /etc/cybershield/canaries.list. If the program is not one you know: disconnect the network and the backup disk now, then sudo ausearch -k cs_canary -i to see what else it touched.",
+    "falsepositives": [
+      "The owner opening a canary document and saving it, or moving or deleting the folder",
+      "A file manager or sync tool (Nextcloud, Dropbox, Syncthing) that rewrites files in that folder"
+    ],
+    "sigma_id": "5a9d3e17-c2b4-4f86-9e01-7b3f6d2a8c54",
+    "tags": [
+      "attack.impact",
+      "attack.t1486"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

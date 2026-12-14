@@ -20,7 +20,8 @@ systemctl disable --now cybershield-dfir.service 2>/dev/null || true
 systemctl disable --now cybershield-doctor.timer 2>/dev/null || true
 rm -f /etc/systemd/system/cybershield-dfir.service /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
 systemctl daemon-reload
-if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we planted, only if still untouched
+for list in /etc/cybershield/honeytokens.list /etc/cybershield/canaries.list; do   # decoys and canaries we planted
+    [ -f "$list" ] || continue                                                     # are removed only if untouched
     while read -r sum path; do
         [ -n "$path" ] && [ -f "$path" ] || continue
         if [ "$(sha256sum "$path" | cut -d' ' -f1)" = "$sum" ]; then
@@ -29,8 +30,8 @@ if [ -f /etc/cybershield/honeytokens.list ]; then      # remove the decoys we pl
         else
             echo "[INFO] $path was changed after it was planted: left in place."
         fi
-    done < /etc/cybershield/honeytokens.list
-fi
+    done < "$list"
+done
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     DESK_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
     DESK_DIR="$(runuser -u "$SUDO_USER" -- env HOME="$DESK_HOME" xdg-user-dir DESKTOP 2>/dev/null || true)"

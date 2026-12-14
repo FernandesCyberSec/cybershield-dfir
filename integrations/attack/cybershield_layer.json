@@ -502,6 +502,25 @@
       ]
     },
     {
+      "techniqueID": "T1486",
+      "tactic": "impact",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Data Encrypted for Impact | rules: cs-lin-042 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-042"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1543.002",
       "tactic": "persistence",
       "score": 2,

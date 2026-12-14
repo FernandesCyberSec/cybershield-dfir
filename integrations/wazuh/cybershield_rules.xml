@@ -427,6 +427,23 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100255" level="8">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-041$</field>
+    <description>CyberShield cs-lin-041: Disk Reports Failure or Wear (SMART or NVMe) on $(host) (score 6.2)</description>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
+  <rule id="100256" level="12">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-042$</field>
+    <description>CyberShield cs-lin-042: Canary Document Changed, Renamed or Deleted (Ransomware Early Warning) on $(host) (score 8.4)</description>
+    <mitre>
+      <id>T1486</id>
+    </mitre>
+    <group>linux,sigma,high,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

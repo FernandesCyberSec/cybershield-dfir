@@ -5,7 +5,7 @@
 
 | Capability | Linux | Windows | Source |
 |---|---|---|---|
-| Detection rules (Sigma, compiled) | 40 | 5 | `rules/sigma_rules.json` |
+| Detection rules (Sigma, compiled) | 42 | 5 | `rules/sigma_rules.json` |
 | Tamper-evident audit vault (HMAC-chained log, head file, mirror) | yes (`--verify`) | yes (`Test-CsVault`) | |
 | Triage console (graphical) | yes (`--triage`) | yes (`Show-TriageConsole`) | |
 | Containment: block an IP address in the firewall | yes (`--block`) | yes (`Block-AttackerIP`) | |
@@ -23,6 +23,7 @@
 | Host analysis (quick) with step-by-step fixes, check and undo | yes (`--host-analyse`) | — | |
 | Review of scripts and configuration files: AI leads that quote a real line | yes (`--host-review`) | — | |
 | Review of the rare log lines no rule caught: AI leads that quote a real log line | yes (`--log-review`) | — | |
+| Detection health: logs the rules read, ATT&CK tactics with no rule, evidence not collected | yes (`--detection-health`) | — | |
 | Risk register, business impact analysis and treatment | yes (`--risks`) | — | |
 | Risk in euros (FAIR Monte Carlo) | yes (`--fair`) | — | |
 | Insurance readiness and third parties | yes (`--insurance`) | — | |

@@ -824,5 +824,58 @@
   ],
   "lab": null,
   "refs": []
+ },
+ "cs-lin-041": {
+  "what": "A disk's own health record (SMART or the NVMe health log) reports a failure, a critical warning, spare capacity at its limit, heavy wear, or a count of bad sectors or media errors that rose.",
+  "why": "Disks often warn before they die. Every file, the logs, the evidence and the audit vault are on that disk: a backup made now may be the last good one.",
+  "attacker": "No technique: a physical (property) risk. It matters to security because data that is lost cannot be restored without a backup, and evidence on a failing disk may no longer be readable.",
+  "steps": [
+   {
+    "title": "Back up your data first",
+    "cmd": "cybershield --controls | grep -i backup"
+   },
+   {
+    "title": "The disk's full health record",
+    "cmd": "sudo smartctl -a {path}",
+    "without": "sudo smartctl --scan && sudo smartctl -H -A /dev/nvme0"
+   },
+   {
+    "title": "Have disk errors reached the kernel log",
+    "cmd": "sudo journalctl -k -b --no-pager | grep -iE 'I/O error|nvme|ata[0-9]|medium error' | tail -20"
+   }
+  ],
+  "lab": null,
+  "refs": [
+   "https://www.smartmontools.org/wiki/"
+  ]
+ },
+ "cs-lin-042": {
+  "what": "A file in a canary folder (00-Archive in your home or in Documents) was written, renamed, deleted or had its attributes changed.",
+  "why": "Nobody uses these files. Ransomware encrypts documents one folder after another, and these sort first: a change is the earliest sign, often before your real files are touched.",
+  "attacker": "Data Encrypted for Impact (T1486): encrypting files and demanding money for the key.",
+  "steps": [
+   {
+    "title": "Which program changed the canary",
+    "cmd": "sudo ausearch -k cs_canary -i --start today | grep -E 'exe=|proctitle' | tail -20"
+   },
+   {
+    "title": "Is it still running",
+    "cmd": "ps -ef --forest | grep -v grep | grep -F \"$(basename {exe})\"",
+    "without": "sudo ausearch -k cs_canary -i --start today | grep -oE 'exe=[^ ]+' | sort | uniq -c"
+   },
+   {
+    "title": "Are other files being changed now",
+    "cmd": "find ~ -xdev -type f -mmin -5 2>/dev/null | head -40"
+   }
+  ],
+  "lab": {
+   "cmd": "f=\"$HOME/00-Archive/.lab-canary\"; : > \"$f\"; rm -f \"$f\"",
+   "expect": "cs-lin-042",
+   "cleanup": ""
+  },
+  "refs": [
+   "https://attack.mitre.org/techniques/T1486/",
+   "https://www.cisa.gov/stopransomware/ransomware-guide"
+  ]
  }
 }

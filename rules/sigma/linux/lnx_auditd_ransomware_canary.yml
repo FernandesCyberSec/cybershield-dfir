@@ -1,0 +1,36 @@
+title: Canary Document Changed, Renamed or Deleted (Ransomware Early Warning)
+id: 5a9d3e17-c2b4-4f86-9e01-7b3f6d2a8c54
+status: experimental
+description: "A document in the canary folder planted by the installer was written to, renamed, deleted or had its attributes changed. Nobody uses these files, and the folder's name sorts first, so ransomware that walks your documents in order usually reaches them first: a change is the earliest sign that files are being encrypted. The comm= and exe= fields of the audit record say which program did it."
+references:
+    - https://attack.mitre.org/techniques/T1486/
+    - https://www.cisa.gov/stopransomware/ransomware-guide
+author: Joao Fernandes
+date: 2026-12-14
+tags:
+    - attack.impact
+    - attack.t1486
+logsource:
+    product: linux
+    service: auditd
+detection:
+    selection_type:
+        - 'type=SYSCALL'
+    selection_key:
+        - 'key="cs_canary"'
+    condition: selection_type and selection_key
+falsepositives:
+    - The owner opening a canary document and saving it, or moving or deleting the folder
+    - A file manager or sync tool (Nextcloud, Dropbox, Syncthing) that rewrites files in that folder
+level: high
+cybershield:
+    id: cs-lin-042
+    cvss: 8.4
+    sla: 15 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:N/I:H/A:H
+    tactic: TA0040 Impact
+    mitre: "T1486 Data Encrypted for Impact"
+    cwe: CWE-506 (Embedded Malicious Code)
+    sensor: auditd (write and attribute watch on the canary folder, key cs_canary)
+    references: [ISO27001-A.8.7, CIS-11.4, NIS2-23-4-a, GDPR-33-1, CSF-DE.CM-09]
+    note: "The canary folder is listed in /etc/cybershield/canaries.list. If the program is not one you know: disconnect the network and the backup disk now, then sudo ausearch -k cs_canary -i to see what else it touched."

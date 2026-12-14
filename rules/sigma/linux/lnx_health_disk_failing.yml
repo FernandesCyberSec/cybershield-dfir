@@ -1,0 +1,33 @@
+title: Disk Reports Failure or Wear (SMART or NVMe)
+id: 8e4b2d61-3f7a-4c95-b0e8-1a6d9c4f2e73
+status: experimental
+description: "The disk's own health record (SMART on SATA disks, the NVMe health log on NVMe drives) reports a failure, a critical warning, spare capacity at its limit, wear above 90%, or a count of bad or unreadable sectors or media errors that rose since the last check. A failing disk loses data without warning, and the logs, the evidence and the audit vault are on it; a backup made now may be the last good one. Mapped to no ATT&CK technique: it is a physical (property) risk, not an attack."
+references:
+    - https://www.smartmontools.org/wiki/
+    - https://nvmexpress.org/specifications/
+author: Joao Fernandes
+date: 2026-12-14
+logsource:
+    product: linux
+    service: cybershield_health
+detection:
+    selection_health:
+        - 'cybershield-health: '
+    selection_event:
+        - 'DISK_HEALTH'
+    condition: selection_health and selection_event
+falsepositives:
+    - A counter that rose once and then stays the same over weeks (watch it; the line gives the old and new value)
+    - USB enclosures that report SMART values incorrectly
+level: medium
+cybershield:
+    id: cs-lin-041
+    cvss: 6.2
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H
+    tactic: '-'
+    mitre: '-'
+    cwe: '-'
+    sensor: CyberShield health monitor (smartctl -j -H -A every 6 h; needs smartmontools)
+    references: [ISO27001-A.7.13, ISO27001-A.8.13, CIS-11.2]
+    note: "The line names the disk, its model and what changed (old and new value). Copy your data first, then: sudo smartctl -a DEVICE"

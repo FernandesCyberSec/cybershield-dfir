@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.4"
+__version__ = "5.6.5"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -1823,12 +1823,105 @@ def system_disk_check(paths=DISK_PATHS, statvfs=os.statvfs, stat=os.stat):
     return ("OK", name, detail)
 
 
-class HealthMonitor:
-    """Writes clock and disk-space problems to the health log, read by Sigma rules cs-lin-022/023/038 like any other log."""
+DISK_HEALTH_SEC = 6 * 3600              # SMART / NVMe health read every 6 h (cs-lin-041)
+DISK_HEALTH_STATE = "/var/log/cybershield/disk-health.json"
+DISK_WEAR_PCT = 90                      # NVMe 'percentage used' (the maker's endurance estimate) worth a warning
+# Counters that only grow on a failing disk: SATA attributes 5, 187, 197, 198 (raw values) and the NVMe media errors.
+SMART_COUNTERS = {5: "reallocated sectors", 187: "uncorrectable errors reported", 197: "sectors waiting to be reallocated",
+                  198: "sectors that could not be read"}
 
-    def __init__(self, log_path=HEALTH_LOG, ntp=ntp_status, wall=time.time, boot=boot_clock, disks=None):
+
+def disk_health_read(runner=None):
+    """[{dev, model, passed, counters, critical_warning, spare, spare_threshold, used_pct}] from smartctl's JSON output
+    (smartmontools 7+). A disk asleep is not woken (-n standby); [] without smartctl or without root."""
+    runner = runner or command_output
+    scan = runner(["smartctl", "--scan"])
+    out = []
+    for dev in [l.split()[0] for l in scan.splitlines() if l.startswith("/dev/")]:
+        try:
+            j = json.loads(runner(["smartctl", "-j", "-n", "standby", "-H", "-A", dev]) or "{}")
+        except ValueError:
+            continue
+        if not isinstance(j, dict) or "smart_status" not in j and "nvme_smart_health_information_log" not in j:
+            continue
+        d = {"dev": dev, "model": str(j.get("model_name") or j.get("model_family") or "?")[:60],
+             "passed": (j.get("smart_status") or {}).get("passed"), "counters": {}}
+        for a in (j.get("ata_smart_attributes") or {}).get("table", []):
+            if a.get("id") in SMART_COUNTERS:
+                d["counters"][SMART_COUNTERS[a["id"]]] = int((a.get("raw") or {}).get("value", 0)) & 0xFFFFFFFF
+        nv = j.get("nvme_smart_health_information_log")
+        if isinstance(nv, dict):
+            d["counters"]["media errors"] = int(nv.get("media_errors", 0))
+            d.update(critical_warning=int(nv.get("critical_warning", 0)), spare=nv.get("available_spare"),
+                     spare_threshold=nv.get("available_spare_threshold"), used_pct=nv.get("percentage_used"))
+        out.append(d)
+    return out
+
+
+def disk_health_problems(disks, previous=None):
+    """(problems, state): one problem per disk that reports failure, a critical warning, spare at its threshold, wear
+    at 90% or more, or a failure counter that rose (or is above zero the first time it is read). `state` keeps the
+    counters and what was already reported, so a problem is written once, not every 6 hours."""
+    previous = previous or {}
+    state, problems = {}, []
+    for d in disks:
+        old = previous.get(d["dev"], {})
+        said = set(old.get("said", []))
+        found = []
+        if d.get("passed") is False:
+            found.append(("failed", "the disk's own self-assessment says FAILED"))
+        if d.get("critical_warning"):
+            found.append(("critical", f"NVMe critical warning 0x{d['critical_warning']:02x} (spare, temperature, "
+                                      "reliability or read-only mode)"))
+        sp, thr = d.get("spare"), d.get("spare_threshold")
+        if isinstance(sp, int) and isinstance(thr, int) and sp <= thr:
+            found.append(("spare", f"spare capacity {sp}% at or below its threshold {thr}%"))
+        if isinstance(d.get("used_pct"), int) and d["used_pct"] >= DISK_WEAR_PCT:
+            found.append((f"wear{d['used_pct'] // 10}", f"{d['used_pct']}% of the maker's rated endurance used"))
+        for name, value in d.get("counters", {}).items():
+            before = old.get("counters", {}).get(name)
+            if (before is None and value > 0) or (before is not None and value > before):
+                found.append((f"{name}={value}", f"{name} {'rose from ' + str(before) + ' to' if before is not None else 'at'} "
+                                                 f"{value}"))
+        for key, text in found:
+            if key not in said:
+                problems.append({"dev": d["dev"], "model": d["model"], "problem": text,
+                                 "level": "critical" if key in ("failed", "critical", "spare") else "warning"})
+                said.add(key)
+        state[d["dev"]] = {"counters": d.get("counters", {}), "said": sorted(said)}
+    return problems, state
+
+
+def disk_health_lines(problems, host=None):
+    host = host or sanitize_field(os.uname().nodename, 64)
+    return [f"{iso_utc()} {host} cybershield-health: DISK_HEALTH level={p['level']} device=\"{sanitize_field(p['dev'], 40)}\" "
+            f"model=\"{sanitize_field(p['model'], 60)}\" problem=\"{sanitize_field(p['problem'], 160)}\"" for p in problems]
+
+
+def disk_health_check(runner=None, state_path=DISK_HEALTH_STATE):
+    """Reads the disks' health, writes nothing itself; returns the health-log lines and saves the new state."""
+    disks = disk_health_read(runner)
+    if not disks:
+        return []
+    previous = _load_json_or(state_path, {})
+    problems, state = disk_health_problems(disks, previous if isinstance(previous, dict) else {})
+    try:
+        os.makedirs(os.path.dirname(state_path), mode=0o750, exist_ok=True)
+        _write_private(state_path, json.dumps(state, sort_keys=True))
+    except OSError:
+        pass
+    return disk_health_lines(problems)
+
+
+class HealthMonitor:
+    """Writes clock and disk-space problems to the health log, read by Sigma rules cs-lin-022/023/038 like any other log;
+    every 6 hours also the disks' own health (SMART / NVMe, cs-lin-041)."""
+
+    def __init__(self, log_path=HEALTH_LOG, ntp=ntp_status, wall=time.time, boot=boot_clock, disks=None, smart=None):
         self.log_path, self.ntp, self.wall, self.boot = log_path, ntp, wall, boot
         self.disks = disks or disk_checks
+        self.smart = smart or (lambda: disk_health_check() if os.geteuid() == 0 else [])
+        self.last_smart = None
         self.ref = (wall(), boot())
         self.last_ntp_check = None
         self.reported = None          # last NTP state written ('no' or 'yes')
@@ -1871,6 +1964,12 @@ class HealthMonitor:
                 lines.append(self._line("CLOCK_SYNCHRONISED ntp=yes"))
                 self.reported = "yes"
             lines += self._disk_lines()
+        if self.last_smart is None or boot - self.last_smart >= DISK_HEALTH_SEC:
+            self.last_smart = boot
+            try:
+                lines += self.smart()
+            except Exception:  # noqa: BLE001 - a disk that cannot be read must never stop the monitor
+                pass
         if lines:
             os.makedirs(os.path.dirname(self.log_path), mode=0o750, exist_ok=True)
             _append_private(self.log_path, "\n".join(lines) + "\n")
@@ -4652,7 +4751,7 @@ SUBCOMMANDS = {
     ("cite",): ["--cite"], ("findings",): ["--findings"],
     ("host", "analyse"): ["--host-analyse"], ("host", "analyze"): ["--host-analyse"], ("host", "review"): ["--host-review"],
     ("host", "gui"): ["--host-gui"], ("host", "accept"): ["--host-accept"], ("leads", "confirm"): ["--lead-confirm"], ("leads", "reject"): ["--lead-reject"],
-    ("leads",): ["--leads"], ("logs", "review"): ["--log-review"],
+    ("leads",): ["--leads"], ("logs", "review"): ["--log-review"], ("detection", "health"): ["--detection-health"],
 }
 
 
@@ -11228,6 +11327,9 @@ def doctor(cfg, runner=command_output, now=None):
             decoys = honeytokens()
             if decoys:
                 want.append("cs_honeytoken")
+            cdirs = canary_dirs()
+            if cdirs:
+                want.append("cs_canary")
             missing = [k for k in want if k not in loaded]
             add("FAIL" if missing else "OK", "auditd rules",
                 f"missing {', '.join(missing)}: sudo augenrules --load (or reinstall)" if missing
@@ -11235,6 +11337,11 @@ def doctor(cfg, runner=command_output, now=None):
             add("OK" if decoys else "WARN", "Decoy credentials",
                 f"{len(decoys)} watched: " + ", ".join(decoys) if decoys
                 else "none planted (reinstall without --no-honeytokens to add them)")
+            gone = [d for d in cdirs if not os.path.isdir(d)]
+            add("OK" if cdirs and not gone else "WARN", "Ransomware canaries",
+                f"{len(cdirs)} folder(s) watched for changes: " + ", ".join(cdirs) if cdirs and not gone
+                else f"folder(s) missing: {', '.join(gone)} (reinstall to plant them again)" if gone
+                else "none planted (reinstall and answer Y to the canary question, or --canaries)")
         else:
             add("OK", "auditd rules", "auditd installed (run with sudo to check the loaded rules)")
 
@@ -11363,6 +11470,17 @@ def enable_opensnitch_logging(path=None, restart=True):
 
 
 HONEYTOKEN_LIST = "/etc/cybershield/honeytokens.list"
+CANARY_LIST = "/etc/cybershield/canaries.list"       # ransomware canary documents (cs-lin-042), same format
+
+
+def canaries(path=None):
+    """Canary documents the installer planted (root-only list): any write, rename, deletion or attribute change in
+    their folders raises cs-lin-042."""
+    return honeytokens(path or CANARY_LIST)
+
+
+def canary_dirs(path=None):
+    return sorted({os.path.dirname(p) for p in canaries(path)})
 
 
 def honeytokens(path=None):
@@ -11383,7 +11501,7 @@ def honeytoken_entries(path=None):
         return []
 
 
-def decoys_status(cfg, list_path=None, runner=None, deep=False, selfcheck_path=None):
+def decoys_status(cfg, list_path=None, runner=None, deep=False, selfcheck_path=None, canary_path=None):
     """[{path, kind, state, watched, reads, last}] for every decoy: is it still the file we planted, is auditd
     watching it, and how many alerts name it. Without deep, nothing is opened (opening a decoy is what raises the
     alert): unchanged = same size and not modified since it was planted. With deep, the content is hashed, inside a
@@ -11425,6 +11543,20 @@ def decoys_status(cfg, list_path=None, runner=None, deep=False, selfcheck_path=N
                 os.remove(chk)
             except OSError:
                 pass
+    # Canaries are watched for writes, not reads: hashing them is safe and raises nothing.
+    calerts = [a for a in all_alerts(cfg) if a.get("id") == "cs-lin-042"]
+    for digest, path in honeytoken_entries(canary_path or CANARY_LIST):
+        try:
+            state = "intact" if sha256_file(path) == digest else "changed"
+        except FileNotFoundError:
+            state = "missing"
+        except OSError:
+            state = "unreadable"
+        d = os.path.dirname(path)
+        hits = [a for a in calerts if d in json.dumps(a)]
+        out.append({"path": path, "kind": "ransomware canary", "state": state,
+                    "watched": f"-w {d} " in rules or f"dir={d} " in rules, "reads": len(hits),
+                    "last": hits[-1].get("timestamp") if hits else None})
     return out
 
 
@@ -11437,15 +11569,18 @@ def decoy_scanner_config(paths):
 
 
 def decoys_text(rows):
-    out = ["DECOYS (deception) — files no legitimate program needs, watched by auditd: any read raises cs-lin-024", ""]
+    out = ["DECOYS (deception) — files no legitimate program needs, watched by auditd: reading a credential decoy raises "
+           "cs-lin-024; changing, renaming or deleting a ransomware canary raises cs-lin-042", ""]
     if not rows:
         out += ["No decoys planted. Reinstall without --no-honeytokens to plant them (a fake cloud credentials file and",
                 "an unused SSH key in your home folder and in root's)."]
     for r in rows:
         flags = [r["state"], "watched" if r["watched"] else "NOT WATCHED (sudo augenrules --load)"]
         out.append(f"  {r['path']:<45} {r['kind']:<18} {', '.join(flags)}")
-        out.append("    " + (f"read {r['reads']} time(s), last {r['last']}: cybershield --list 50 | grep cs-lin-024"
-                             if r["reads"] else "never read since it was planted"))
+        canary = r["kind"] == "ransomware canary"
+        rid, verb = ("cs-lin-042", "changed") if canary else ("cs-lin-024", "read")
+        out.append("    " + (f"{verb} {r['reads']} time(s), last {r['last']}: cybershield --list 50 | grep {rid}"
+                             if r["reads"] else f"never {verb} since it was planted"))
     out += ["", "Why it works: a decoy has no legitimate user, so a read is almost never a false positive. That turns the",
             "hardest problem of a SOC (noise) around: one decoy alert is worth more than a hundred ordinary ones. Infostealers",
             "and intruders look for exactly these files (ATT&CK T1552.001 credentials in files, T1552.004 private keys).",
@@ -11453,8 +11588,11 @@ def decoys_text(rows):
             "Keep them believable: do not open them yourself.",
             "Reads by AIDE, the Wazuh agent, backup tools (EXP-DECOY-SCANNER) and CyberShield's own --deep check (EXP-DECOY-SELF)",
             "are still recorded and sealed, but marked as explained and kept out of the queue: cybershield --explained shows them.",
-            "A changed decoy is no longer treated as one: the installer leaves it alone and stops watching it."]
-    paths = [r["path"] for r in rows]
+            "A changed decoy is no longer treated as one: the installer leaves it alone and stops watching it.",
+            "Ransomware canaries (folders 00-Archive in your home and in Documents) sort first, so ransomware walking your",
+            "files in order usually changes them before your real documents (ATT&CK T1486): cs-lin-042 is the earliest",
+            "warning. Reading them is harmless; do not edit, move or delete them."]
+    paths = [r["path"] for r in rows if r["kind"] != "ransomware canary"]
     if paths:
         aide, wazuh = decoy_scanner_config(paths)
         out += ["", "Better still, keep scanners away from the decoys (they have no reason to open them):",
@@ -11467,6 +11605,111 @@ def decoys_text(rows):
 def shutil_which(name):
     import shutil
     return shutil.which(name)
+
+
+# --------------------------------------------------------------------------- detection health (v5.6.5)
+# "What can I see, and what can't I?": each log the rules read, whether it is there and still written, which ATT&CK
+# tactics have no rule, and which kinds of evidence (ATT&CK data components) no sensor here collects.
+TACTIC_NAMES = {"TA0043": "Reconnaissance", "TA0042": "Resource Development", "TA0001": "Initial Access",
+                "TA0002": "Execution", "TA0003": "Persistence", "TA0004": "Privilege Escalation", "TA0005": "Stealth",
+                "TA0112": "Defense Impairment", "TA0006": "Credential Access", "TA0007": "Discovery",
+                "TA0008": "Lateral Movement", "TA0009": "Collection", "TA0011": "Command and Control",
+                "TA0010": "Exfiltration", "TA0040": "Impact"}
+OUTSIDE_HOST = {"TA0042": "happens on the attacker's side, before any contact: no host sensor sees it",
+                "TA0008": "moving to other machines: one home computer with no other managed machines shows little of it"}
+SOURCE_COMPONENTS = {
+    "/var/log/auth.log": ("Logon Session Creation", "User Account Authentication", "User Account Modification"),
+    "/var/log/audit/audit.log": ("Process Creation", "Command Execution", "File Access", "File Modification",
+                                 "User Account Modification"),
+    "/var/log/cybershield/fim.log": ("File Modification", "File Creation", "Scheduled Job Creation", "Service Creation"),
+    "/var/log/cybershield/behaviour.log": ("Process Creation",),
+    "/var/log/suricata/fast.log": ("Network Traffic Content",),
+    "/var/log/syslog": ("Network Connection Creation",),
+    "/var/log/cybershield/health.log": (),
+}
+# Kinds of evidence worth having on a home Linux computer, with what would add the ones missing (named, not promised).
+WANTED_COMPONENTS = {
+    "Process Creation": "auditd (installed with CyberShield)",
+    "Command Execution": "auditd",
+    "File Modification": "the file integrity monitor",
+    "File Creation": "the file integrity monitor",
+    "File Access": "auditd watches (decoys, canaries)",
+    "Logon Session Creation": "rsyslog's auth.log",
+    "User Account Authentication": "rsyslog's auth.log",
+    "User Account Modification": "auth.log and auditd",
+    "Scheduled Job Creation": "the file integrity monitor (cron)",
+    "Service Creation": "the file integrity monitor (systemd units)",
+    "Network Traffic Content": "Suricata (sudo apt install suricata)",
+    "Network Connection Creation": "OpenSnitch with logging on (sudo cybershield --opensnitch-logging)",
+    "Kernel Module Load": "no rule yet: an auditd rule on init_module/finit_module would add it",
+    "Drive Creation": "no rule yet: USB devices show only in kern.log (cybershield logs review lists rare lines)",
+    "Firewall Rule Modification": "no rule yet: changes to ufw/nftables are not watched",
+    "Script Execution": "partly: auditd records the interpreter, not the script's content",
+}
+SOURCE_QUIET_SEC = 7 * 86400
+
+
+def detection_health(rules=None, now=None, stat=os.stat):
+    """{sources: [...], tactics: {...}, components: {...}}: what the rules can see on this computer now."""
+    rules = load_sigma_rules("linux") if rules is None else rules
+    now = now or time.time()
+    by_src, tactics = {}, {t: [] for t in TACTIC_NAMES}
+    for r in rules:
+        src = r.get("logsource") or "(any log)"
+        by_src.setdefault(src, []).append(r["id"])
+        t = str(r.get("tactic") or "").split(" ")[0]
+        if t in tactics:
+            tactics[t].append(r["id"])
+    sources = []
+    for src, ids in sorted(by_src.items()):
+        if not src.startswith("/"):
+            sources.append({"path": src, "rules": ids, "state": "n/a", "detail": "rules that apply to any log"})
+            continue
+        try:
+            age = now - stat(src).st_mtime
+            state = "active" if age < 86400 else "quiet" if age < SOURCE_QUIET_SEC else "stale"
+            detail = f"last written {_ago(age)}"
+        except FileNotFoundError:
+            state, detail = "missing", "not on this computer: these rules see nothing"
+        except PermissionError:
+            state, detail = "unknown", "only root can look: sudo cybershield detection health"
+        except OSError as e:
+            state, detail = "unknown", str(e)
+        sources.append({"path": src, "rules": ids, "state": state, "detail": detail})
+    seen = {}
+    for s_ in sources:
+        for c in SOURCE_COMPONENTS.get(s_["path"], ()):
+            if s_["state"] in ("active", "quiet", "stale", "unknown"):
+                seen.setdefault(c, []).append(s_["path"])
+    components = {c: {"seen": bool(seen.get(c)), "by": seen.get(c, []), "how": how} for c, how in WANTED_COMPONENTS.items()}
+    return {"sources": sources, "tactics": tactics, "components": components}
+
+
+def detection_health_text(h):
+    mark = {"active": "OK  ", "quiet": "OK  ", "n/a": "    ", "unknown": "?   ", "stale": "WARN", "missing": "GAP "}
+    out = ["DETECTION HEALTH — what CyberShield can see on this computer, and what it cannot", "",
+           "LOGS THE RULES READ"]
+    for s_ in h["sources"]:
+        out.append(f"  {mark.get(s_['state'], '    ')} {s_['path']:<38} {len(s_['rules']):>2} rule(s)  {s_['detail']}")
+        kind = next((k for k in BLIND_SPOTS if s_["path"].endswith(k)), None)
+        if kind and s_["state"] != "missing":
+            out.append(f"       blind spot: {BLIND_SPOTS[kind]}")
+    out += ["", "ATT&CK TACTICS (Enterprise v20) WITH NO RULE HERE"]
+    empty = [t for t, ids in h["tactics"].items() if not ids]
+    for t in empty:
+        out.append(f"  {t} {TACTIC_NAMES[t]}" + (f": {OUTSIDE_HOST[t]}" if t in OUTSIDE_HOST else ""))
+    if not empty:
+        out.append("  none")
+    covered = sum(1 for ids in h["tactics"].values() if ids)
+    out += [f"  ({covered} of {len(TACTIC_NAMES)} tactics have at least one rule; a rule is not proof of detection: "
+            "cybershield --prove-it tests them)", "", "KINDS OF EVIDENCE (ATT&CK data components)"]
+    for c, v in h["components"].items():
+        out.append(f"  {'seen    ' if v['seen'] else 'NOT SEEN'} {c:<28} " + (", ".join(v["by"]) if v["seen"] else v["how"]))
+    gaps = sum(1 for v in h["components"].values() if not v["seen"])
+    out += ["", f"{gaps} kind(s) of evidence not collected here. Knowing the gaps is the point: an alert's absence means "
+                "'not seen', never 'did not happen'.",
+            "MITRE ATT&CK(R) names used by reference; see NOTICE. MIT License | no warranty."]
+    return "\n".join(out)
 
 
 def doctor_report(results):
@@ -12640,12 +12883,18 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
         button(bottom, t["close"], win.destroy).pack(side="right")
         button(bottom, "Review a script or config…", review).pack(side="right", padx=(0, 8))
         button(bottom, "Review the logs", review_logs_gui).pack(side="right", padx=(0, 8))
+
+        def detection_health_gui():
+            return result_window("Detection health — what CyberShield can and cannot see",
+                                 detection_health_text(detection_health()), wrap="word")
+        button(bottom, "What it can't see", detection_health_gui).pack(side="right", padx=(0, 8))
         button(bottom, "Quick analysis", run_quick, True).pack(side="right", padx=(0, 8))
         label(bottom, "Nothing here changes the computer: you run the fixes. Deep analysis (Lynis, CVE, attack paths): v5.7.",
               8, fg=MUTED).pack(side="left")
         win.host_state = st
         win.run_quick = run_quick
         win.review_logs = review_logs_gui
+        win.detection_health = detection_health_gui
         return win
 
     state["host_window"] = host_window
@@ -13438,6 +13687,8 @@ def main(argv=None):
                    "deep arrives in v5.7")
     g.add_argument("--host-review", nargs="+", metavar="FILE", help="review scripts or configuration files: fixed patterns "
                    "and, with the assistant, the model's proposals that quote a real line (the AI proposes, a tool confirms)")
+    g.add_argument("--detection-health", action="store_true", help="what CyberShield can and cannot see here: the logs "
+                   "the rules read, ATT&CK tactics with no rule, kinds of evidence no sensor collects")
     g.add_argument("--log-review", action="store_true", help="the rare recent log lines that no rule caught (auth.log, "
                    "syslog, kern.log); with the assistant, the model's proposals that quote a real line become AI leads")
     g.add_argument("--host-accept", nargs="+", metavar="FILE", help="programs you trust that no package manager knows: "
@@ -13747,6 +13998,9 @@ def main(argv=None):
         leads, notes = review_paths(a.host_review, progress=(lambda m: print("  " + m, file=sys.stderr, flush=True)) if has_ai else None)
         record_leads(leads)
         print(leads_text(leads, notes))
+        return 0
+    if a.detection_health:
+        print(detection_health_text(detection_health()))
         return 0
     if a.log_review:
         if load_assistant_config().get("model"):
