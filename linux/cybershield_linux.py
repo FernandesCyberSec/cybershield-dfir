@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.0"
+__version__ = "5.6.1"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -4651,7 +4651,7 @@ SUBCOMMANDS = {
     ("content", "rollback"): ["--rollback-content"],
     ("cite",): ["--cite"], ("findings",): ["--findings"],
     ("host", "analyse"): ["--host-analyse"], ("host", "analyze"): ["--host-analyse"], ("host", "review"): ["--host-review"],
-    ("host", "gui"): ["--host-gui"], ("leads", "confirm"): ["--lead-confirm"], ("leads", "reject"): ["--lead-reject"],
+    ("host", "gui"): ["--host-gui"], ("host", "accept"): ["--host-accept"], ("leads", "confirm"): ["--lead-confirm"], ("leads", "reject"): ["--lead-reject"],
     ("leads",): ["--leads"],
 }
 
@@ -4689,6 +4689,7 @@ def subcommands_text():
 HOST_PATHS = ["/etc/cybershield/host.json", os.path.join(os.path.dirname(HERE), "rules", "learn", "host.json")]
 HOST_SEVERITY = {"high": 3, "medium": 2, "low": 1, "info": 0}
 HOST_FILL_RE = re.compile(r"\{(program|unit|path)\}")
+CYBERSHIELD_OWN_FILES = ("/usr/local/bin/cybershield",)   # the installer's wrapper: verified by the vault and --doctor
 EXPOSED_UDP_CLIENT_PORTS = {68, 546}                     # DHCP clients: they receive replies, they do not offer a service
 LEADS_MAX_FILE = 200 * 1024
 LEADS_MAX_LINES = 400
@@ -4827,12 +4828,24 @@ def _unit_of(probe, pid):
     return m.group(1) if m else ""
 
 
+def _ephemeral_range(probe):
+    try:
+        lo, hi = (int(x) for x in (probe.read("/proc/sys/net/ipv4/ip_local_port_range") or "32768 60999").split()[:2])
+    except ValueError:
+        lo, hi = 32768, 60999
+    return lo, hi
+
+
 def _hc_exposed(probe, state):
+    """One finding per program listening outside this computer's own addresses. UDP sockets on the ephemeral port range
+    are the program's own outgoing traffic (browsers, name lookups), not services, and are left out. With a firewall that
+    refuses incoming connections by default the finding is informational."""
     out = probe.run(["ss", "-H", "-tulnp"])
     if not out.strip():
         return [("UNKNOWN", "ss could not be run", {})]
     fw, _ = _ctl_firewall(probe, {})
-    items, seen = [], set()
+    lo, hi = _ephemeral_range(probe)
+    progs = {}
     for line in out.splitlines():
         parts = line.split()
         if len(parts) < 5:
@@ -4841,22 +4854,26 @@ def _hc_exposed(probe, state):
         if (proto == "tcp" and state_ != "LISTEN") or (proto == "udp" and state_ not in ("UNCONN", "LISTEN")):
             continue
         host, port = _addr_port(parts[4])
-        if _is_loopback(host) or (proto == "udp" and port in EXPOSED_UDP_CLIENT_PORTS):
+        if _is_loopback(host) or (proto == "udp" and (port in EXPOSED_UDP_CLIENT_PORTS or lo <= port <= hi or port == 0)):
             continue
         m = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
         prog, pid = (m.group(1), m.group(2)) if m else ("?", "")
-        key = (prog, proto, port)
-        if key in seen:
-            continue
-        seen.add(key)
-        unit = _unit_of(probe, pid) if pid else ""
-        where = "all addresses" if host in ("0.0.0.0", "::", "*", "") else host
-        note = ("; the firewall refuses incoming connections by default, so it is reachable only if a rule allows it"
-                if fw == "PASS" else "; the firewall does not refuse incoming connections by default, so it is reachable")
-        items.append(("FAIL", f"{prog} listens on {proto}/{port} ({where}){' as ' + unit if unit else ''}{note}"
-                              + ("" if prog != "?" else " (run with sudo to see which program)"),
-                      {"program": prog if prog != "?" else "", "unit": unit or (f"{prog}.service" if prog != "?" else ""),
-                       "port": port, "proto": proto, "severity": "low" if fw == "PASS" else "medium"}))
+        e = progs.setdefault(prog, {"ports": [], "unit": "", "where": set()})
+        if f"{proto}/{port}" not in e["ports"]:
+            e["ports"].append(f"{proto}/{port}")
+        e["where"].add("all addresses" if host in ("0.0.0.0", "::", "*", "") else host)
+        if pid and not e["unit"]:
+            e["unit"] = _unit_of(probe, pid)
+    items = []
+    for prog, e in sorted(progs.items()):
+        unit = e["unit"] if e["unit"].endswith(".service") else ""
+        status, sev = ("INFO", "low") if fw == "PASS" else ("FAIL", "medium")
+        note = ("; the firewall refuses incoming connections by default, so it is reachable only if a rule allows it: keep "
+                "it only if you use it" if fw == "PASS" else "; the firewall does not refuse incoming connections by default, "
+                "so it is reachable from the network")
+        items.append((status, f"{prog} listens on {', '.join(e['ports'])} ({', '.join(sorted(e['where']))})"
+                              f"{' as ' + unit if unit else ''}{note}" + ("" if prog != "?" else " (run with sudo to see which program)"),
+                      {"program": prog if prog != "?" else "", "unit": unit, "severity": sev}))
     return items or [("PASS", "no service listens outside this computer's own addresses", {})]
 
 
@@ -4960,6 +4977,23 @@ def _hc_unmanaged(probe, state):
                     files.append((stt.st_mtime, p))
     if not files:
         return [("PASS", "no unmanaged program in /usr/local, /opt or ~/.local/bin", {})]
+    own = {probe.path(p) for p in CYBERSHIELD_OWN_FILES}
+    accepted = state.get("accepted", {})
+    changed = []
+    kept = []
+    for t_, p in files:
+        if p in own:
+            continue
+        rel = p[len(probe.root.rstrip("/")):] if probe.root != "/" else p
+        if rel in accepted:
+            if sha256_file(p) == accepted[rel]:
+                continue
+            changed.append(rel)
+        kept.append((t_, p))
+    files = kept
+    if not files:
+        return [("PASS", "no unmanaged program in /usr/local, /opt or ~/.local/bin"
+                         + (f" ({len(accepted)} accepted by you, unchanged)" if accepted else ""), {})]
     opt = [p for _, p in files if p.startswith(probe.path("/opt"))]
     owned = set()
     if opt:
@@ -4972,13 +5006,36 @@ def _hc_unmanaged(probe, state):
     show = ", ".join(f"{p[len(probe.root.rstrip('/')):] if probe.root != '/' else p} "
                      f"({datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')})" for t, p in rest[:8])
     newest = rest[0][1][len(probe.root.rstrip('/')):] if probe.root != "/" else rest[0][1]
-    return [("FAIL", f"{len(rest)} program(s) no package manager knows, newest first: {show}{', ...' if len(rest) > 8 else ''}",
-             {"path": shlex.quote(newest), "count": len(rest)})]
+    warn = (f" CHANGED since you accepted it: {', '.join(changed)}." if changed else "")
+    return [("FAIL", f"{len(rest)} program(s) no package manager knows, newest first: {show}{', ...' if len(rest) > 8 else ''}."
+                     + warn + " Accept the ones that are yours: cybershield host accept PATH",
+             {"path": shlex.quote(newest), "count": len(rest), "severity": "medium" if changed else None})]
 
 
 HOST_CHECKS = {"secupdates": _hc_secupdates, "aptlists": _hc_aptlists, "reboot": _hc_reboot, "exposed": _hc_exposed,
                "sshroot": _hc_sshroot, "secureboot": _hc_secureboot, "firmware": _hc_firmware, "nonapt": _hc_nonapt,
                "unmanaged": _hc_unmanaged}
+
+
+def host_accept(paths, forget=False, state_path=None):
+    """Remember (or forget) programs you trust: their SHA-256 is kept and the analysis warns again if a file changes."""
+    state_path = state_path or host_state_path()
+    state = _load_json_or(state_path, {})
+    acc = state.setdefault("accepted", {})
+    lines = []
+    for p in paths:
+        p = os.path.abspath(os.path.expanduser(p))
+        if forget:
+            lines.append(f"[OK] forgotten: {p}" if acc.pop(p, None) else f"[--] not accepted: {p}")
+            continue
+        if not os.path.isfile(p):
+            lines.append(f"[ERROR] not a file: {p}")
+            continue
+        acc[p] = sha256_file(p)
+        lines.append(f"[OK] accepted: {p} (sha256 {acc[p][:16]}…; CyberShield warns again if it changes)")
+    _save_private_json(state_path, state)
+    _give_to_sudo_user(state_path)
+    return lines
 
 
 def _fill_steps(steps, values):
@@ -5036,7 +5093,7 @@ def host_analysis(probe=None, data=None, results=None, profile=None, state_path=
         except (OSError, ValueError, KeyError, IndexError) as e:
             items = [("UNKNOWN", f"check failed: {e}", {})]
         for st, ev, extra in items:
-            sev = extra.get("severity", chk["severity"])
+            sev = extra.get("severity") or chk["severity"]
             f = make_finding("host", chk["id"], chk["title"], st, severity=sev, evidence=ev, refs=chk.get("refs", []),
                              attack=chk.get("attack", ""),
                              eur=gains.get(chk.get("control")) if st == "FAIL" and chk.get("worth") else None,
@@ -5083,7 +5140,10 @@ def host_text(rep, detail=None):
         f = next((x for x in rep["findings"] if x["id"] == detail), None)
         if not f:
             return f"No finding {detail} in this analysis."
-        out = [f"{f['id']} — {f['title']} [{f['status']}, {f['severity']}]", "", "WHAT WAS FOUND", "  " + f["evidence"], "",
+        out = [f"{f['id']} — {f['title']} [{f['status']}, {f['severity']}]", "", "WHAT WAS FOUND", "  " + f["evidence"], ""]
+        if f["status"] == "PASS":
+            out += ["NOTHING TO FIX: the steps below are shown for reference and to learn the check.", ""]
+        out += [
                "WHY IT MATTERS", "  " + f.get("why", "")]
         if f.get("eur_per_year"):
             out += ["", f"WORTH: fixing it lowers the expected yearly loss by about {_eur(f['eur_per_year'])} (FAIR, your estimates)"]
@@ -5099,7 +5159,7 @@ def host_text(rep, detail=None):
     out = [f"HOST ANALYSIS (quick) — {rep['when']} — score {rep['score'] if rep['score'] is not None else '?'}/100"
            + ("" if rep["root"] else "  (as your user: run with sudo to name the programs behind listening ports)"), ""]
     if rep["top"]:
-        out.append("DO FIRST (most risk removed first)")
+        out.append("DO FIRST (higher severity first, then the most euros a year)")
         for i, fid in enumerate(rep["top"], 1):
             f = next(x for x in rep["findings"] if x["id"] == fid)
             out.append(f"  {i}. {f['id']:<16} {f['title']}" + (f"  (~{_eur(f['eur_per_year'])}/year)" if f.get("eur_per_year") else ""))
@@ -13039,6 +13099,8 @@ def main(argv=None):
                    "deep arrives in v5.7")
     g.add_argument("--host-review", nargs="+", metavar="FILE", help="review scripts or configuration files: fixed patterns "
                    "and, with the assistant, the model's proposals that quote a real line (the AI proposes, a tool confirms)")
+    g.add_argument("--host-accept", nargs="+", metavar="FILE", help="programs you trust that no package manager knows: "
+                   "their SHA-256 is kept and the analysis warns again if one changes (--forget to undo)")
     g.add_argument("--leads", action="store_true", help="the review leads, their status and how often the model was right")
     g.add_argument("--lead-confirm", metavar="L-ID", help="you checked the lead and it is a real problem (--note why)")
     g.add_argument("--lead-reject", metavar="L-ID", help="you checked the lead and it is not a problem (--note why)")
@@ -13110,6 +13172,7 @@ def main(argv=None):
     ap.add_argument("--mbco", default=None, help="with --bia-set: the minimum that must work first")
     ap.add_argument("--closed", action="store_true", help="with --list: also show closed alerts")
     ap.add_argument("--network", action="store_true", help="with --prove-it: also the exercises that contact the internet")
+    ap.add_argument("--forget", action="store_true", help="with --host-accept: forget the files instead")
     ap.add_argument("--json", action="store_true", help="with --findings: one JSON object per line; with --host-analyse: the report as JSON")
     ap.add_argument("--server", default=None, help="with --assistant-setup: path to llama.cpp's llama-server")
     ap.add_argument("--model", default=None, help="with --assistant-setup: path to the .gguf model file")
@@ -13326,6 +13389,9 @@ def main(argv=None):
         print(host_text(rep_))
         if path:
             print(f"\nSaved: {path} (sha256 {digest[:16]}…)")
+        return 0
+    if a.host_accept:
+        print("\n".join(host_accept(a.host_accept, a.forget)))
         return 0
     if a.host_review:
         leads, notes = review_paths(a.host_review)

@@ -4,3 +4,5 @@ __pycache__/
 evidence/
 *.legacy-*.log
 dist/
+.coverage
+htmlcov/

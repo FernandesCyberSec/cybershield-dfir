@@ -1,10 +1,10 @@
 {
- "version": "2026.12.14.2",
+ "version": "2026.12.14.3",
  "about": "Host analysis (v5.6): what each quick check looks at, why it matters, how to fix it step by step, how to check the fix and how to undo it. The engine runs the check named by 'check'; every command is complete as shown. Provision ids come from rules/references.json; ATT&CK mitigations are MITRE ATT&CK® Enterprise mitigations. 'worth': true when fixing the finding makes its control pass, so the euros the control is worth are shown; other checks only relate to a control.",
  "checks": [
   {
    "id": "HST-SECUPDATES",
-   "title": "Security updates waiting to be installed",
+   "title": "Security updates",
    "check": "secupdates",
    "category": "updates",
    "severity": "high",
@@ -38,7 +38,7 @@
   },
   {
    "id": "HST-APTLISTS",
-   "title": "Package lists not refreshed for over a week",
+   "title": "Package lists up to date",
    "check": "aptlists",
    "category": "updates",
    "severity": "medium",
@@ -66,7 +66,7 @@
   },
   {
    "id": "HST-REBOOT",
-   "title": "A restart is pending after updates",
+   "title": "Restart after updates",
    "check": "reboot",
    "category": "updates",
    "severity": "medium",
@@ -93,14 +93,14 @@
   },
   {
    "id": "HST-EXPOSED",
-   "title": "Service listening on the network",
+   "title": "Service reachable from the network",
    "check": "exposed",
    "category": "exposure",
    "severity": "medium",
    "control": "CTL-FIREWALL",
    "attack": "T1190 Exploit Public-Facing Application; T1133 External Remote Services",
    "mitigation": "M1042 Disable or Remove Feature or Program; M1037 Filter Network Traffic",
-   "why": "A program listening on an address other than this computer's own (127.0.0.1 or ::1) can be reached from the network. Every reachable service is a way in if it has a flaw or a weak setting. Services you do not use should not listen at all; the firewall is the second line.",
+   "why": "A program that listens on an address other than this computer's own (127.0.0.1 or ::1) can be reached from the network, unless the firewall refuses it. Services you do not use should not listen at all; the firewall is the second line. Short-lived UDP ports that programs open for their own outgoing traffic (browsers, name lookups) are not services and are not listed.",
    "refs": [
     "CIS-4.8",
     "CIS-4.5",
@@ -130,7 +130,7 @@
   },
   {
    "id": "HST-SSH-ROOT",
-   "title": "SSH allows the administrator (root) to sign in",
+   "title": "SSH sign-in as root",
    "check": "sshroot",
    "category": "configuration",
    "severity": "high",
@@ -163,7 +163,7 @@
   },
   {
    "id": "HST-SECUREBOOT",
-   "title": "Secure Boot is off",
+   "title": "Secure Boot",
    "check": "secureboot",
    "category": "platform",
    "severity": "low",
@@ -254,7 +254,7 @@
   },
   {
    "id": "HST-UNMANAGED",
-   "title": "Programs no package manager knows about",
+   "title": "Programs no package manager knows",
    "check": "unmanaged",
    "category": "software",
    "severity": "low",
@@ -277,12 +277,16 @@
      "cmd": "cybershield host review {path}"
     },
     {
+     "title": "If it is yours and you trust it, accept it: CyberShield keeps its SHA-256 and warns again only if the file changes",
+     "cmd": "cybershield host accept {path}"
+    },
+    {
      "title": "If you do not need it, move it to CyberShield's quarantine (reversible, hashed and recorded in the vault)",
      "cmd": "sudo cybershield --quarantine {path}"
     }
    ],
    "verify": "cybershield host analyse quick",
-   "undo": "sudo cybershield --quarantine-list, then sudo cybershield --restore with the quarantine id"
+   "undo": "cybershield host accept --forget {path}; to bring back a quarantined file: sudo cybershield --quarantine-list, then sudo cybershield --restore with its id"
   }
  ]
 }

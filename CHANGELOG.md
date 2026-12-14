@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.1] - 2026-12-14 (content 2026.12.14.3)
+Refinements of the host analysis after its first run on a real machine.
+
+### Fixed
+- Services reachable from the network: UDP sockets on the ephemeral port range (a browser's or a resolver's own outgoing traffic) are no longer reported as services; one finding per program, with all its ports; when the firewall refuses incoming connections by default the finding is informational ("keep it only if you use it"); a user session scope is no longer offered as a unit to disable.
+- CyberShield's own wrapper (`/usr/local/bin/cybershield`, checked by the vault and `--doctor`) is no longer listed as a program no package manager knows.
+- Neutral titles for the host checks (no "Secure Boot is off" next to PASS); a finding that passes says "nothing to fix" above its reference steps; the "do first" list says how it is ordered.
+- The coverage data file (`.coverage`) had been committed by mistake; it is removed and ignored.
+
+### Added
+- `cybershield host accept FILE` (and `--forget`): programs you trust that no package manager knows are remembered with their SHA-256 and reported again, at medium severity, if they change.
+
 ## [5.6.0] - 2026-12-14 (content 2026.12.14.2)
 Content 2026.12.14.2 needs engine 5.6.0 (a new content file, host.json).
 

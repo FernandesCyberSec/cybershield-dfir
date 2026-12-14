@@ -21,19 +21,20 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
                    [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
                    [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
-                   [--leads] [--lead-confirm L-ID] [--lead-reject L-ID] [--host-gui] [--cite ID]
-                   [--framing {business,home,nis2}] [--findings] [--commands] [--assistant-setup]
-                   [--assistant-status] [--ask QUESTION] [--assistant-eval [N]] [--insurance]
-                   [--third-parties] [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]]
-                   [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
-                   [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
-                   [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
-                   [--verdict {benign,fp,tp}] [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
+                   [--host-accept FILE [FILE ...]] [--leads] [--lead-confirm L-ID] [--lead-reject L-ID]
+                   [--host-gui] [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
+                   [--assistant-setup] [--assistant-status] [--ask QUESTION] [--assistant-eval [N]]
+                   [--insurance] [--third-parties] [--third-party-set TP-ID] [--risk-standards]
+                   [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan]
+                   [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
+                   [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
+                   [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
+                   [--hours HOURS] [--cert PEM] [--key PEM]
                    [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
                    [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
                    [--level {beginner,practitioner,expert}] [--rto RTO] [--rpo RPO] [--mtpd MTPD]
                    [--achieved-rto ACHIEVED_RTO] [--achieved-rpo ACHIEVED_RPO] [--mbco MBCO] [--closed]
-                   [--network] [--json] [--server SERVER] [--model MODEL] [--threads THREADS]
+                   [--network] [--forget] [--json] [--server SERVER] [--model MODEL] [--threads THREADS]
                    [--about ABOUT] [--tutor] [--lef LEF] [--loss LOSS] [--reset]
                    [--used {yes,partly,no,n/a}] [--mfa {yes,partly,no,n/a}] [--recovery {yes,partly,no,n/a}]
                    [--copy {yes,partly,no,n/a}] [--fallback {yes,partly,no,n/a}] [--before BEFORE] [--deep]
@@ -144,6 +145,9 @@ options:
   --host-review FILE [FILE ...]
                         review scripts or configuration files: fixed patterns and, with the assistant, the
                         model's proposals that quote a real line (the AI proposes, a tool confirms)
+  --host-accept FILE [FILE ...]
+                        programs you trust that no package manager knows: their SHA-256 is kept and the
+                        analysis warns again if one changes (--forget to undo)
   --leads               the review leads, their status and how often the model was right
   --lead-confirm L-ID   you checked the lead and it is a real problem (--note why)
   --lead-reject L-ID    you checked the lead and it is not a problem (--note why)
@@ -234,6 +238,7 @@ options:
   --mbco MBCO           with --bia-set: the minimum that must work first
   --closed              with --list: also show closed alerts
   --network             with --prove-it: also the exercises that contact the internet
+  --forget              with --host-accept: forget the files instead
   --json                with --findings: one JSON object per line; with --host-analyse: the report as JSON
   --server SERVER       with --assistant-setup: path to llama.cpp's llama-server
   --model MODEL         with --assistant-setup: path to the .gguf model file
@@ -301,6 +306,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield host analyze                 = cybershield --host-analyse
   cybershield host review                  = cybershield --host-review
   cybershield host gui                     = cybershield --host-gui
+  cybershield host accept                  = cybershield --host-accept
 
   cybershield detect prove                 = cybershield --prove-it
   cybershield detect proofs                = cybershield --proofs
