@@ -4,6 +4,13 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.15] - 2026-12-16 (content 2026.12.16.3)
+### Fixed (security)
+- **A systemd unit or drop-in made by hand right after an install raised nothing.** Found on a real computer: `/etc/systemd/system/lynis.timer.d/2130.conf`, created with sudo minutes after a CyberShield install, was marked `context=package-manager` (the 3-minute package window) and cs-lin-015 ignored it. An intruder adding a service or timer right after an update would have been ignored the same way. systemd joins APT sources, cron, ld.so.preload and SSH keys: inside the package window a unit counts as the package's only if a package ships it (`dpkg -S`), otherwise it is `context=package-script` and alerts. An enable link (`*.wants/x.service`) counts as the package's when it points to a unit a package ships under /usr/lib/systemd, so enabling a service during an install stays quiet. CyberShield's own three units count as its own inside its installer's window only; outside it, any change to them alerts.
+
+### Fixed
+- cs-lin-019 during an update run from a terminal: Linux Mint's `mint-adjust.py` rewriting `/var/log/mintsystem.log` and VirtualBox's `vboxdrv.sh` rotating `/var/log/vbox-setup.log.N` (setup logs, not records of activity): excluded by file.
+
 ## [5.6.14] - 2026-12-16
 ### Fixed
 - Questions about the alerts: on the real model, "cs-lin-015 hoje" searched the alerts' text for "hoje", because the word is in the question. A word that says when (today, yesterday, hoje, ontem…), how severe (high, alto…), which state (open, abertos…) or which rule (cs-lin-NNN) is no longer searched as text; when the question names rules, the model's tactics are dropped too. Each drop is noted.

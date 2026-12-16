@@ -53,6 +53,7 @@ falsepositives:
     - "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary"
     - "APT's solver dump /var/log/apt/eipp.log.xz, deleted on every update (also by unattended-upgrades): excluded by file"
     - "Lynis rewriting its own log and report (/var/log/lynis.log, /var/log/lynis-report.dat): excluded by file"
+    - "Linux Mint's mintsystem.log and VirtualBox's vbox-setup.log.N rewritten or rotated during an update: excluded by file"
     - "The acct package's savelog compressing pacct.0 and renaming it to pacct.1.gz at once: excluded only when pacct.1.gz was written in the last 5 minutes"
     - "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session"
     - "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
@@ -90,6 +91,11 @@ cybershield:
         # hold Lynis's findings, not activity on the computer.
         - '^/var/log/lynis\.log$'
         - '^/var/log/lynis-report\.dat$'
+        # Linux Mint's mint-adjust.py rewriting its own /var/log/mintsystem.log, and VirtualBox's vboxdrv.sh rotating its
+        # module build log (vbox-setup.log.N), both during an update run from a terminal (seen on 2026-12-16 at 23:14
+        # and 23:15, ses=2). Setup logs, not records of activity.
+        - '^/var/log/mintsystem\.log$'
+        - '^/var/log/vbox-setup\.log(\.[0-9]+)?$'
     # Logs rotated in place with savelog: excluded only when nothing was lost, judged on the disk, not by the program:
     # the deleted file's .gz exists (compressed) or it was replaced by its own .new in the same event. Process
     # accounting's daily job (acct package) does both (gzip pacct.0, mv pacct.new pacct; seen on 2026-12-13).

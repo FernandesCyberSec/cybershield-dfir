@@ -26,7 +26,8 @@ detection:
     condition: selection_fim and selection_cat and selection_event and not filter_pkg
 falsepositives:
     - An administrator enabling a service (systemctl enable)
-    - Package installation or upgrade (lines marked context=package-manager are excluded)
+    - "Package installation or upgrade (lines marked context=package-manager are excluded: files a package ships, or enable links to a unit a package ships)"
+    - "A unit no package ships, created during an install (context=package-script): a package's own script, or someone using the minutes after an update to hide; check it with dpkg -S PATH and who made it in auditd (key cs_persist)"
 level: high
 cybershield:
     id: cs-lin-015

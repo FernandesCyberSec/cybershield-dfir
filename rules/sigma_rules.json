@@ -630,7 +630,8 @@
     "note": "Check ExecStart= of the unit: a binary outside /usr or a shell one-liner is persistence.",
     "falsepositives": [
       "An administrator enabling a service (systemctl enable)",
-      "Package installation or upgrade (lines marked context=package-manager are excluded)"
+      "Package installation or upgrade (lines marked context=package-manager are excluded: files a package ships, or enable links to a unit a package ships)",
+      "A unit no package ships, created during an install (context=package-script): a package's own script, or someone using the minutes after an update to hide; check it with dpkg -S PATH and who made it in auditd (key cs_persist)"
     ],
     "sigma_id": "777b4763-af96-46da-8cb6-925d0cfc4c4c",
     "tags": [
@@ -832,7 +833,9 @@
       "^/var/log/aide/aide-boot\\.log\\.[0-9]+\\.gz$",
       "^/var/log/apt/eipp\\.log\\.xz$",
       "^/var/log/lynis\\.log$",
-      "^/var/log/lynis-report\\.dat$"
+      "^/var/log/lynis-report\\.dat$",
+      "^/var/log/mintsystem\\.log$",
+      "^/var/log/vbox-setup\\.log(\\.[0-9]+)?$"
     ],
     "rotate_logs": [
       "^/var/log/account/pacct(\\.[0-9]+)?$",
@@ -848,6 +851,7 @@
       "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary",
       "APT's solver dump /var/log/apt/eipp.log.xz, deleted on every update (also by unattended-upgrades): excluded by file",
       "Lynis rewriting its own log and report (/var/log/lynis.log, /var/log/lynis-report.dat): excluded by file",
+      "Linux Mint's mintsystem.log and VirtualBox's vbox-setup.log.N rewritten or rotated during an update: excluded by file",
       "The acct package's savelog compressing pacct.0 and renaming it to pacct.1.gz at once: excluded only when pacct.1.gz was written in the last 5 minutes",
       "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session",
       "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"

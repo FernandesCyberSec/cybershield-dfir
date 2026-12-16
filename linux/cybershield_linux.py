@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.14"
+__version__ = "5.6.15"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -803,7 +803,14 @@ PACKAGE_WINDOW_SEC = 180
 # Created or changed during a package run but shipped by no package: still alerts (context=package-script). Packages
 # install their cron jobs, preload entries and keys as files they own; maintainer scripts rarely write these. systemd is
 # left out: packages enable services by creating .wants links that no package owns.
-UNOWNED_ALERT_CATEGORIES = ("apt", "cron", "preload", "ssh_keys")
+UNOWNED_ALERT_CATEGORIES = ("apt", "cron", "preload", "ssh_keys", "systemd")
+# CyberShield's own units, written by its installer (no package ships them): the installer's own window only. Outside it,
+# any change to them still alerts: stopping or rewriting CyberShield's service is what an intruder would do.
+CYBERSHIELD_UNITS = ("/etc/systemd/system/cybershield-dfir.service", "/etc/systemd/system/cybershield-doctor.service",
+                     "/etc/systemd/system/cybershield-doctor.timer")
+# systemd since v5.6.15: a timer drop-in created by hand minutes after an install was marked package-manager and raised
+# nothing (seen on 2026-12-16, /etc/systemd/system/lynis.timer.d/2130.conf); a service or timer an intruder adds right
+# after an update would have done the same.
 
 
 def file_attributes(path):
@@ -1588,8 +1595,10 @@ def changes_text(previous, explained, now=None):
     return "\n".join(out)
 
 
-def dpkg_owns(path):
-    """True if an installed package ships this file (dpkg -S). Files written by maintainer scripts are not owned."""
+def dpkg_owns(path, _follow=True):
+    """True if an installed package ships this file (dpkg -S). Files written by maintainer scripts are not owned, with
+    one exception: a symlink a package's script makes to enable a unit (/etc/systemd/system/*.wants/x.service ->
+    /usr/lib/systemd/system/x.service) counts as the package's when the unit it points to is a packaged file."""
     exe = shutil.which("dpkg-query")
     if not exe:
         return True                                   # not a dpkg system: keep the time-window context
@@ -1597,7 +1606,15 @@ def dpkg_owns(path):
         r = subprocess.run([exe, "-S", path], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return True
-    return r.returncode == 0 and bool(r.stdout.strip())
+    if r.returncode == 0 and bool(r.stdout.strip()):
+        return True
+    if _follow and os.path.islink(path):
+        target = os.path.realpath(path)
+        if target in CYBERSHIELD_UNITS:
+            return True
+        if target != path and target.startswith(("/usr/lib/systemd/", "/lib/systemd/")):
+            return dpkg_owns(target, _follow=False)
+    return path in CYBERSHIELD_UNITS
 
 
 def _owner_name(uid):

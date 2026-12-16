@@ -53,14 +53,18 @@ def test_apt_changes_become_rule_lines_with_their_permissions(tmp_path):
         {"cs-lin-034", "cs-lin-035"}
 
 
-def test_package_window_is_not_enough_only_for_apt(tmp_path):
-    """Other categories keep the time window (systemd enable links are not owned by packages either)."""
+def test_package_window_is_not_enough_for_systemd_either(tmp_path):
+    """Up to 5.6.14 systemd kept the bare time window; a drop-in made by hand right after an install raised nothing
+    (seen on a real computer). Since 5.6.15 a unit no package ships alerts as package-script; enable links to a packaged
+    unit are owned (dpkg_owns follows them)."""
     unit = tmp_path / "x.service"
     targets = (("systemd", (str(tmp_path / "*.service"),)),)
     old = cs.fim_snapshot(targets, attrs=())
     unit.write_text("[Service]\nExecStart=/bin/true\n")
     lines = cs.fim_diff(old, cs.fim_snapshot(targets, attrs=()), package_context=True, owned=lambda p: False)
-    assert lines and all("context=package-manager" in l for l in lines)
+    assert lines and all("context=package-script" in l for l in lines)
+    owned = cs.fim_diff(old, cs.fim_snapshot(targets, attrs=()), package_context=True, owned=lambda p: True)
+    assert owned and all("context=package-manager" in l for l in owned)
 
 
 def test_dpkg_owns(monkeypatch):

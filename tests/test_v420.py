@@ -92,7 +92,7 @@ def test_unowned_cron_job_during_a_package_run_still_alerts():
     lines = cs.fim_diff({}, new, package_context=True, owned=lambda p: p.endswith("/pkg"))
     ctx = {l.split(" path=")[1].split(" ")[0]: l.rsplit("context=", 1)[1] for l in lines}
     assert ctx == {"/etc/cron.d/evil": "package-script", "/etc/cron.d/pkg": "package-manager",
-                   "/etc/systemd/system/x.service": "package-manager"}
+                   "/etc/systemd/system/x.service": "package-script"}          # systemd too since 5.6.15
     rule = next(r for r in cs.load_sigma_rules("linux") if r["id"] == "cs-lin-014")
     assert "context=package-manager" in rule["keywords_exclude"] and "context=package-script" not in rule["keywords_exclude"]
 
