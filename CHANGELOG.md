@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.9] - 2026-12-16
+### Fixed
+- Log origin: cron's first lines at boot were counted as forged (found by `cybershield logs origin` on Linux Mint 22). systemd opens a service's journal stream before it runs the program, so those lines carry the spawner (`_EXE=/usr/lib/systemd/systemd-executor`, `_COMM=(cron)`, transport `stdout`). They are now confirmed as "started by systemd" when all of that holds and the sender is root; any other program, user or transport is still caught. No cs-lin-043 alert had been raised (5.6.8 was installed after the last boot).
+
 ## [5.6.8] - 2026-12-16 (content 2026.12.16.1)
 Text logs trust the name a program gives itself: any user can write `sshd[812]: Failed password for root…` with `logger -t sshd`. journald records, beside each message, fields the sender cannot set. Event-logging guidance from ASD's ACSC, CISA, the FBI and the NSA (2024) asks for log integrity; this is the part a single computer can do on its own.
 

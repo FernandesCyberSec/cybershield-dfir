@@ -202,3 +202,17 @@ def test_real_journald_catches_logger_forging_sshd():
             break
     jw.stop()
     assert any(tag in s and 'comm="logger"' in s for s in spoofs)
+
+
+def test_a_service_started_by_systemd_is_not_forged():
+    """Seen on Linux Mint 22 at boot: cron's first lines arrive through the stream systemd opened before running it."""
+    e = entry("cron", "(CRON) INFO (pidfile fd = 3)", exe="/usr/lib/systemd/systemd-executor", comm="(cron)",
+              transport="stdout")
+    v, why = cs.log_origin(e)
+    assert v == "verified" and "started by systemd" in why
+    long = entry("systemd-logind", "x", exe="/usr/lib/systemd/systemd-executor", comm="(systemd-logind", transport="stdout")
+    assert cs.log_origin(long)[0] == "verified"                                  # 15-character name, no ")"
+    assert cs.log_origin(dict(e, _UID="1000"))[0] == "spoofed"                    # only root's systemd
+    assert cs.log_origin(dict(e, _TRANSPORT="syslog"))[0] == "spoofed"            # only through the start-up stream
+    assert cs.log_origin(dict(e, _COMM="(bash)"))[0] == "spoofed"                 # only for the program claimed
+    assert cs.log_origin(dict(e, _COMM="(c)"))[0] == "spoofed"                    # too short to tell

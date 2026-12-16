@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.8"
+__version__ = "5.6.9"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2144,6 +2144,11 @@ LOG_SENDERS = {
 ROOT_SENDERS = {"sshd", "sshd-session", "sshd-auth", "systemd-logind", "CRON", "cron", "auditd", "useradd", "usermod",
                 "userdel", "groupadd", "groupdel", "groupmod", "chpasswd", "lightdm"}
 KERNEL_TRANSPORTS = {"kernel", "audit"}
+# systemd opens a service's journal stream before it runs the program: lines written at start-up through that stream
+# carry the spawner's executable and the name in brackets, e.g. _EXE=/usr/lib/systemd/systemd-executor, _COMM=(cron)
+# (seen on Linux Mint 22 at boot). Only systemd itself (PID 1, root) can be that sender.
+SYSTEMD_SPAWNERS = {"/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd", "/lib/systemd/systemd-executor",
+                    "/lib/systemd/systemd"}
 JOURNAL_FIELDS = ("MESSAGE", "SYSLOG_IDENTIFIER", "SYSLOG_PID", "_EXE", "_COMM", "_UID", "_PID", "_TRANSPORT",
                   "_SYSTEMD_UNIT", "_HOSTNAME")
 ORIGIN_MEMORY = 2048                    # recent journal entries kept to confirm the origin of file lines
@@ -2173,13 +2178,18 @@ def log_origin(entry):
     if not expected or transport in KERNEL_TRANSPORTS:
         return None, ""
     comm = _jstr(entry.get("_COMM"))
+    names = {os.path.basename(x)[:15] for x in expected}
+    inner = comm[1:].rstrip(")") if comm.startswith("(") else ""      # "(cron)"; a long name loses its ")" at 15
+    if exe in SYSTEMD_SPAWNERS and transport == "stdout" and uid == "0" and len(inner) >= 3 \
+            and any(os.path.basename(x).startswith(inner) for x in expected):
+        return "verified", f"{ident} started by systemd (its log stream opened by {exe} just before the program ran)"
     if exe:
         if exe in expected:
             return "verified", f"{exe} (uid {uid or '?'}, pid {_jstr(entry.get('_PID')) or '?'})"
         return "spoofed", f"claims '{ident}' but was sent by {exe} (comm {comm or '?'}, uid {uid or '?'})"
     # A short-lived sender (logger) is gone before journald reads its executable, but its process name is kept
     # (seen on a real journald: _EXE empty, _COMM=logger). The kernel limits the name to 15 characters.
-    if comm and comm not in {os.path.basename(x)[:15] for x in expected}:
+    if comm and comm not in names:
         return "spoofed", f"claims '{ident}' but was sent by the process '{comm}' (uid {uid or '?'}; it had already exited)"
     if uid and uid != "0" and ident in ROOT_SENDERS:
         return "spoofed", f"claims '{ident}', which logs only as root, but was sent by uid {uid} (comm {_jstr(entry.get('_COMM')) or '?'})"
