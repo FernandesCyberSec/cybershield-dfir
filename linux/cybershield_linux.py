@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.6"
+__version__ = "5.6.7"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -5875,7 +5875,11 @@ def assistant_chat(conf, msgs, http=None, max_tokens=700, temperature=0.2, json_
             "chat_template_kwargs": {"enable_thinking": False}}
     if json_object:
         body["response_format"] = {"type": "json_object"}
-    resp = (http or assistant_http)(conf.get("url") or ASSISTANT_URL, "/v1/chat/completions", body)
+    url = conf.get("url") or ASSISTANT_URL
+    if http is None or http is assistant_http:
+        resp = assistant_http(url, "/v1/chat/completions", body, timeout=timeout)
+    else:
+        resp = http(url, "/v1/chat/completions", body)
     choice = resp["choices"][0]
     content = re.sub(r"(?s)<think>.*?(</think>|$)", "", str(choice["message"].get("content") or "")).strip()
     return content, choice.get("finish_reason") or ""
@@ -6187,6 +6191,27 @@ def ask_assistant(cfg, question, about=None, hypothesis=None, http=None, conf=No
             + (f"; {removed} command line(s) removed" if removed else "")
             + (f"; {refs_removed} unverified reference(s) removed" if refs_removed else ""))
     return True, text, rec
+
+
+def assistant_input_problem(question, tutor=False, hypothesis=""):
+    """What is missing before a question can go to the model (shown in the GUI), or None."""
+    q, h = str(question or "").strip(), str(hypothesis or "").strip()
+    if not q:
+        return "Write a question first, or press one of the quick questions above."
+    if tutor:
+        if len(h) < 10:
+            return ("Tutor mode is on: first write YOUR hypothesis in the box beside 'Tutor' (what you think happened, "
+                    "and why; at least 10 characters). The model then shows what the sources support. Or untick Tutor.")
+        if h.lower().rstrip(" .?!") == q.lower().rstrip(" .?!"):
+            return ("Tutor mode: the hypothesis box holds the question itself. Write what YOU think happened and why "
+                    "(for example 'a script in Downloads was run by me while testing'), or untick Tutor.")
+    return None
+
+
+def assistant_wait_text(seconds):
+    return (f"Asking the local model on this computer… {int(seconds)} s\n\nOn a CPU an answer usually takes 1 to 2 minutes "
+            "(the model first reads the alert, its rule card, the risks and the standards, then writes). Nothing leaves "
+            "this computer.")
 
 
 def assistant_eval(cfg, n=20, http=None, conf=None, alerts=None, states=None):
@@ -12433,18 +12458,20 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
         aabout = ttk.Combobox(abar, textvariable=av["about"], width=20, state="readonly")
         aabout.grid(row=0, column=1, sticky="w", padx=6)
         label(abar, "Question", bg=CARD).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        tk.Entry(abar, textvariable=av["q"], width=90, bg=CODE, fg=FG, insertbackground=FG, relief="flat").grid(
-            row=1, column=1, columnspan=3, sticky="we", pady=(6, 0))
+        aq_entry = tk.Entry(abar, textvariable=av["q"], width=90, bg=CODE, fg=FG, insertbackground=FG, relief="flat")
+        aq_entry.grid(row=1, column=1, columnspan=3, sticky="we", pady=(6, 0))
+        aq_entry.bind("<Return>", lambda _e: ai_ask())
         tk.Checkbutton(abar, text="Tutor: my hypothesis first", variable=av["tutor"], bg=CARD, fg=FG, selectcolor=CODE,
                        activebackground=CARD, activeforeground=FG, highlightthickness=0).grid(row=2, column=0, sticky="w", pady=(6, 0))
-        tk.Entry(abar, textvariable=av["hyp"], width=90, bg=CODE, fg=FG, insertbackground=FG, relief="flat").grid(
-            row=2, column=1, columnspan=3, sticky="we", pady=(6, 0))
+        ahyp_entry = tk.Entry(abar, textvariable=av["hyp"], width=90, bg=CODE, fg=FG, insertbackground=FG, relief="flat")
+        ahyp_entry.grid(row=2, column=1, columnspan=3, sticky="we", pady=(6, 0))
+        ahyp_entry.bind("<Return>", lambda _e: ai_ask())
         astate = label(abar, assistant_status()[1] if load_assistant_config().get("model") else
                        "Not set up yet: cybershield --assistant-setup --server PATH --model FILE.gguf (see the README)", 8, fg=MUTED, bg=CARD)
         astate.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ai_box = text_box(tk.Frame(tabs["ai"], bg=BG))
         ai_box.master.pack(fill="both", expand=True, padx=4, pady=(0, 4))
-        aout = []
+        aout, abusy = [], []
 
         def ai_show(txt):
             ai_box.configure(state="normal")
@@ -12456,24 +12483,34 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
             if not win.winfo_exists():
                 return
             if not aout:
-                rk_after_gui.append(win.after(300, ai_poll))
+                ai_show(assistant_wait_text(time.monotonic() - abusy[0]))
+                rk_after_gui.append(win.after(1000, ai_poll))
                 return
             ai_show(aout.pop())
+            abusy.clear()
 
         def ai_ask():
-            q = av["q"].get().strip()
-            hyp = av["hyp"].get().strip() if av["tutor"].get() else None
-            if not q or (av["tutor"].get() and len(hyp or "") < 10):
-                ai_show("Write a question (and, in tutor mode, your hypothesis first).")
+            if abusy:                                       # one question at a time
                 return
+            q, tutor, hyp_text = av["q"].get().strip(), av["tutor"].get(), av["hyp"].get().strip()
+            problem = assistant_input_problem(q, tutor, hyp_text)
+            if problem:
+                ai_show(problem)
+                (ahyp_entry if q else aq_entry).focus_set()
+                return
+            hyp = hyp_text if tutor else None
             about = av["about"].get().split()[0] if av["about"].get().startswith(("RSK-", "CTL-", "TP-")) else None
-            ai_show("Asking the local model on this computer… (up to a minute on the CPU)")
+            abusy[:] = [time.monotonic()]
+            ai_show(assistant_wait_text(0))
 
             def work_ai():                                  # no Tk calls here
-                aout.append(ask_assistant(cfg, q, about, hyp)[1])
+                try:
+                    aout.append(ask_assistant(cfg, q, about, hyp)[1])
+                except Exception as e:  # noqa: BLE001 - shown in the tab, never a hang
+                    aout.append(f"The assistant failed: {e}")
             gc.collect()
             threading.Thread(target=work_ai, daemon=True).start()
-            rk_after_gui.append(win.after(300, ai_poll))
+            rk_after_gui.append(win.after(1000, ai_poll))
         button(abar, "Ask", ai_ask, True).grid(row=0, column=3, sticky="e")
         ins_box = text_box(tk.Frame(tabs["ins"], bg=BG))
         ins_box.master.pack(fill="both", expand=True, padx=4, pady=6)
@@ -13366,16 +13403,20 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
                          ("Attacker's next step?", "What would an attacker do next, and what would I see?"),
                          ("Rule card for a beginner", "Explain the rule card to a beginner.")):
         tk.Button(quick, text=short, bg=BTN_SEC, fg=FG_TEXT, relief="flat", padx=8, pady=2,
-                  font=("Sans", 8), command=lambda q=qtext: ai_q.set(q)).pack(side="left", padx=(0, 6))
+                  font=("Sans", 8), command=lambda q=qtext: (ai_q.set(q), ai_ask())).pack(side="left", padx=(0, 6))
     row1 = tk.Frame(ai_top, bg=BG_MAIN)
     row1.pack(fill="x", pady=2)
     tk.Label(row1, text="Question", bg=BG_MAIN, fg=FG_TEXT, font=("Sans", 9), width=10, anchor="w").pack(side="left")
-    tk.Entry(row1, textvariable=ai_q, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat").pack(side="left", fill="x", expand=True)
+    ai_q_entry = tk.Entry(row1, textvariable=ai_q, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat")
+    ai_q_entry.pack(side="left", fill="x", expand=True)
+    ai_q_entry.bind("<Return>", lambda _e: ai_ask())
     row2 = tk.Frame(ai_top, bg=BG_MAIN)
     row2.pack(fill="x", pady=2)
     tk.Checkbutton(row2, text="Tutor: my hypothesis", variable=ai_tutor, bg=BG_MAIN, fg=FG_TEXT, selectcolor=BG_CODE,
                    activebackground=BG_MAIN, activeforeground=FG_TEXT, highlightthickness=0).pack(side="left")
-    tk.Entry(row2, textvariable=ai_hyp, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat").pack(side="left", fill="x", expand=True)
+    ai_hyp_entry = tk.Entry(row2, textvariable=ai_hyp, bg=BG_CODE, fg=FG_TEXT, insertbackground=FG_TEXT, relief="flat")
+    ai_hyp_entry.pack(side="left", fill="x", expand=True)
+    ai_hyp_entry.bind("<Return>", lambda _e: ai_ask())
     ai_box = tk.Text(tabs[7], bg=BG_CODE, fg=FG_TEXT, relief="flat", wrap="word", font=("Sans", 9), padx=10, pady=8,
                      insertbackground=FG_TEXT)
     ai_scroll = tk.Scrollbar(tabs[7], command=ai_box.yview)
@@ -13386,23 +13427,31 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
         ai_box.delete("1.0", "end")
         ai_box.insert("1.0", txt)
         ai_box.configure(state="disabled")
-    ai_out, ai_after = [], []
+    ai_out, ai_after, ai_busy = [], [], []
 
     def ai_poll():
         if not ai_box.winfo_exists():
             return
         if not ai_out:
-            ai_after[:] = [ai_box.after(300, ai_poll)]
+            ai_show(assistant_wait_text(time.monotonic() - ai_busy[0]))
+            ai_after[:] = [ai_box.after(1000, ai_poll)]
             return
         ai_show(ai_out.pop())
+        ai_busy.clear()
         ai_btn.configure(state="normal")
 
     def ai_ask():
-        q, hyp = ai_q.get().strip(), ai_hyp.get().strip() if ai_tutor.get() else None
-        if not q or (ai_tutor.get() and len(hyp or "") < 10):
-            ai_show("Write a question (and, in tutor mode, your hypothesis first: what do you think happened, and why?).")
+        if ai_busy:                                         # one question at a time
             return
-        ai_show("Asking the local model on this computer… (up to a minute on the CPU). Nothing leaves the computer.")
+        q, tutor, hyp_text = ai_q.get().strip(), ai_tutor.get(), ai_hyp.get().strip()
+        problem = assistant_input_problem(q, tutor, hyp_text)
+        if problem:
+            ai_show(problem)
+            (ai_hyp_entry if q else ai_q_entry).focus_set()
+            return
+        hyp = hyp_text if tutor else None
+        ai_busy[:] = [time.monotonic()]
+        ai_show(assistant_wait_text(0))
         ai_btn.configure(state="disabled")
         snapshot = dict(alert_data)
 
@@ -13413,7 +13462,7 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
                 ai_out.append(f"The assistant failed: {e}")
         gc.collect()
         threading.Thread(target=work, daemon=True).start()
-        ai_after[:] = [ai_box.after(300, ai_poll)]
+        ai_after[:] = [ai_box.after(1000, ai_poll)]
     ai_bar = tk.Frame(tabs[7], bg=BG_MAIN)
     ai_bar.pack(side="bottom", fill="x", pady=(6, 0))
     ai_btn = tk.Button(ai_bar, text="Ask the assistant", bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=4,
@@ -13423,7 +13472,7 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
              font=("Sans", 8)).pack(side="left", padx=10)
     ai_scroll.pack(side="right", fill="y")
     ai_box.pack(fill="both", expand=True, pady=(4, 0))
-    ai_show("Pick or write a question about this alert and press 'Ask the assistant'.\n\nThe model is given this alert (as data, "
+    ai_show("Press a quick question above, or write one and press Enter or 'Ask the assistant'.\n\nThe model is given this alert (as data, "
             "never as instructions), its rule card, the risk scenarios the rule watches with their euro figures (FAIR), the "
             "controls not passing, insurance readiness and third parties. It cites them as [S1], [S2]…, gives no verdict and "
             "writes no command that CyberShield did not vet. Your verdict stays yours.")

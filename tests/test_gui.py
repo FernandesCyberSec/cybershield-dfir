@@ -342,6 +342,51 @@ def test_console_assistant_tab_asks_about_this_alert(capture, tmp_path, monkeypa
     assert asked and asked[0][2] == "cd" * 32 and asked[0][1] is None
 
 
+def test_console_quick_question_asks_at_once_and_tutor_says_what_is_missing(capture, tmp_path, monkeypatch):
+    asked = []
+
+    def fake(cfg, q, about=None, hyp=None, alert=None, **k):
+        asked.append((q, hyp))
+        return True, cs.ASSISTANT_LABEL + "\n\nAnswer for " + q, {}
+    monkeypatch.setattr(cs, "ask_assistant", fake)
+    monkeypatch.setattr(cs, "load_assistant_config", lambda *a: {"model": "/m/qwen.gguf"})
+
+    def look(root):
+        import time
+        tab = console_tabs(root)[7]
+        buttons = {w.cget("text"): w for w in walk(tab) if w.winfo_class() == "Button"}
+        entries = [w for w in walk(tab) if w.winfo_class() == "Entry"]
+        tutor = [w for w in walk(tab) if w.winfo_class() == "Checkbutton"][0]
+        box = [w for w in walk(tab) if w.winfo_class() == "Text"][0]
+
+        def wait_for(text):
+            for _ in range(100):
+                root.update()
+                if text in box.get("1.0", "end"):
+                    return True
+                time.sleep(0.05)
+            return False
+        buttons["Rule card for a beginner"].invoke()           # a quick question is asked at once
+        first = wait_for("Answer for Explain the rule card to a beginner.")
+        tutor.invoke()
+        entries[1].insert(0, entries[0].get())                 # the question pasted as the hypothesis (as seen)
+        buttons["Ask the assistant"].invoke()
+        root.update()
+        told = box.get("1.0", "end")
+        entries[1].delete(0, "end")
+        entries[1].insert(0, "I ran a test script from Downloads myself")
+        entries[1].event_generate("<Return>")                   # Enter asks too
+        second = wait_for("Answer for")
+        return first, told, second
+    seen = capture(look)
+    cs.launch_triage_gui({"id": "cs-lin-037", "title": "Program Run From Downloads", "details": "x", "evidence": "x",
+                          "cvss": 6.0, "severity": "MEDIUM", "entry_digest": "cd" * 32}, _cfg(tmp_path), start_tab=8)
+    first, told, second = seen["result"]
+    assert first and second and "holds the question itself" in told
+    assert asked == [("Explain the rule card to a beginner.", None),
+                     ("Explain the rule card to a beginner.", "I ran a test script from Downloads myself")]
+
+
 def test_dashboard_host_window_shows_findings_with_steps_and_leads(capture, tmp_path, monkeypatch):
     finding = cs.make_finding("host", "HST-SECUPDATES", "Security updates waiting to be installed", "FAIL", severity="high",
                               evidence="2 security update(s) waiting", refs=["ISO27001-A.8.8"], eur=191.0,

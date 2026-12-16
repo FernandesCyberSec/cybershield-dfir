@@ -4,6 +4,14 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.7] - 2026-12-16
+### Fixed
+- Assistant tabs (triage console tab 8 and the risk centre): the quick questions only filled in the question box and looked like they did nothing; they now ask at once. Enter in the question or hypothesis box asks too.
+- Tutor mode said only "Write a question…" when the hypothesis was missing; it now says which box is missing and why (and when the hypothesis box holds the question itself), and puts the cursor there.
+- While the model works, the tab counts the seconds and says what to expect on a CPU (usually 1 to 2 minutes), instead of "up to a minute".
+- The risk centre's assistant could stay on "Asking…" for ever if the question failed with an unexpected error; the error is now shown. One question at a time in both tabs.
+- `assistant_chat` took a time limit but did not pass it to the HTTP call (the default of 240 s applied).
+
 ## [5.6.6] - 2026-12-14
 ### Fixed
 - Ransomware canaries were not planted: the installer runs under `set -o pipefail`, and each document was written with `yes … | head -c`; when head stopped reading, yes ended with SIGPIPE and pipefail failed the line, so planting gave up at the first document. The text is now written without a pipe. What the failed attempt left (a `00-Archive` folder holding only canary text, or empty) is recognised and planted again; a folder of yours with the same name is still left alone. A failure part-way now removes what it wrote. The test runs the installer's functions under `set -euo pipefail`.
