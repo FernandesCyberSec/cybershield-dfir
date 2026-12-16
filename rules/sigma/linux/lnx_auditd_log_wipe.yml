@@ -51,6 +51,9 @@ falsepositives:
     - "sysstat deleting performance data past its retention (/var/log/sysstat/saDD, sarDD): excluded by file"
     - "AIDE's daily check rotating its own report (/var/log/aide/aide.log*) with savelog: excluded by file"
     - "APT and the Update Manager (aptkit) recreating APT's own logs during an update: filtered by binary"
+    - "APT's solver dump /var/log/apt/eipp.log.xz, deleted on every update (also by unattended-upgrades): excluded by file"
+    - "Lynis rewriting its own log and report (/var/log/lynis.log, /var/log/lynis-report.dat): excluded by file"
+    - "The acct package's savelog compressing pacct.0 and renaming it to pacct.1.gz at once: excluded only when pacct.1.gz was written in the last 5 minutes"
     - "dnscrypt-proxy rotating its own DNS query log: filtered by binary, only outside a login session"
     - "Boot and shutdown jobs that recreate their own log (gpu-manager, Xorg, mintsystem, ubuntu-system-adjustments): filtered by program name and binary, only outside a login session"
 level: high
@@ -78,6 +81,14 @@ cybershield:
         - '^/var/log/sysstat/sar?[0-9]{2}$'
         # logrotate shifting and expiring compressed archives of logs it rotates (name.N.gz)
         - '^/var/log/aide/aide-boot\.log\.[0-9]+\.gz$'
+        # APT's solver dump (External Installation Planner Protocol), rewritten by every apt run and deleted by APT,
+        # the Update Manager and unattended-upgrades (seen on 2026-12-16: 7 alerts in one automatic update). It is not
+        # a record of what was installed: /var/log/apt/history.log and term.log are, and they are still watched.
+        - '^/var/log/apt/eipp\.log\.xz$'
+        # Lynis rewrites its own audit log and report on every run (seen on 2026-12-15 at 00:04, run by a timer). They
+        # hold Lynis's findings, not activity on the computer.
+        - '^/var/log/lynis\.log$'
+        - '^/var/log/lynis-report\.dat$'
     # Logs rotated in place with savelog: excluded only when nothing was lost, judged on the disk, not by the program:
     # the deleted file's .gz exists (compressed) or it was replaced by its own .new in the same event. Process
     # accounting's daily job (acct package) does both (gzip pacct.0, mv pacct.new pacct; seen on 2026-12-13).

@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.12"
+__version__ = "5.6.13"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -205,6 +205,12 @@ def append_tamper_evident_log(cfg, cvss, severity, mitre, title, alert=None, que
         warn(f"SIEM export failed: {e}")
     if alert is not None and queue:
         queued = {k: v for k, v in alert.items() if isinstance(v, (str, int, float, bool))}
+        # Two structured fields only (the rule's own lists and settings stay out): auditd's named fields and the files
+        # of the event, so exceptions and questions need no parsing of a line that may be cut.
+        if isinstance(alert.get("fields"), dict):
+            queued["fields"] = {str(k)[:20]: sanitize_field(v, 200) for k, v in list(alert["fields"].items())[:20]}
+        if isinstance(alert.get("files"), list):
+            queued["files"] = [sanitize_field(x, 300) for x in alert["files"][:8]]
         queued.update({"timestamp": ts, "host": host, "entry_digest": digest})
         try:
             _append_private(p["alerts"], json.dumps(queued) + "\n")
@@ -496,8 +502,10 @@ def evaluate_sigma_line(line, rules, source=None):
         return None
     al = dict(best)
     al["details"] = sanitize_field(line, 240)
-    if best.get("threshold") or best.get("group_by"):
-        al["_line"] = line[:4096]                   # full line for the correlator (session, executable); never stored
+    # The whole line travels with the alert (popped before storing): the correlator and the process tree need it, and
+    # the daemon keeps it as the alert's evidence. Up to 5.6.12 only rules with a threshold carried it, so an auditd
+    # alert kept 240 characters and lost comm=, exe= and key= at the end of the record (seen on cs-lin-019).
+    al["_line"] = line[:4096]
     return al
 
 
@@ -2008,6 +2016,20 @@ def _audit_value(raw):
     return raw
 
 
+AUDIT_NAMED = ("syscall", "success", "exit", "pid", "ppid", "auid", "uid", "euid", "tty", "ses", "comm", "exe", "key")
+AUDIT_ANY_FIELD_RE = re.compile(r'\b([a-z_]+)=("[^"]*"|\S+)')
+
+
+def audit_fields(line):
+    """The fields of an auditd SYSCALL record that say who did what: program, binary, user, session, terminal, rule key."""
+    out = {}
+    for k, v in AUDIT_ANY_FIELD_RE.findall(line or ""):
+        if k in AUDIT_NAMED and k not in out:
+            # comm, exe and key are quoted, or hex when they hold a space; the other fields are plain numbers or words
+            out[k] = sanitize_field(_audit_value(v) if k in ("comm", "exe", "key") else v, 200)
+    return out
+
+
 class AuditEventAssembler:
     """Holds an auditd alert until the event's other records (CWD, PATH) have been read, so a rule with
     `path_exclude` can judge the files the event touched. Records of one event are written together and end with
@@ -2102,14 +2124,32 @@ class AuditEventAssembler:
                 continue                                   # every file of the event is a routine rotation
             if paths:
                 al["details"] = sanitize_field(f"{al.get('details', '')} | files: {', '.join(paths[:4])}", 400)
+                al["files"] = [sanitize_field(x, 300) for x in paths[:8]]
             out.append(al)
         return out
 
 
-def _rotated(path, paths, rots, exists=None):
-    """A rotated log (rotate_logs) that lost nothing: compressed (its .gz exists now), replaced by its own .new file in
-    the same event (savelog's last step) or renamed to its .1 in the same event (logrotate). Deleting or emptying it any
-    other way still alerts."""
+ROTATION_FRESH_SEC = 300                  # savelog renames file.0.gz to file.1.gz within seconds of compressing it
+
+
+def _fresh_archive(path, stat=None):
+    """True when the next archive of a numbered log (pacct.0 -> pacct.1.gz) was written in the last few minutes. savelog
+    compresses file.0 (gzip deletes it) and at once renames file.0.gz to file.1.gz, so by the time the event is judged
+    file.0.gz is gone. file.1.gz exists every day, so only a freshly changed one counts (its ctime, which a rename sets)."""
+    m = re.match(r"^(.*)\.(\d+)$", path)
+    if not m:
+        return False
+    try:
+        st = (stat or os.stat)(f"{m.group(1)}.{int(m.group(2)) + 1}.gz")
+    except OSError:
+        return False
+    return abs(time.time() - st.st_ctime) <= ROTATION_FRESH_SEC
+
+
+def _rotated(path, paths, rots, exists=None, stat=None):
+    """A rotated log (rotate_logs) that lost nothing: compressed (its .gz exists now, or the next .N.gz was just
+    written), replaced by its own .new file in the same event (savelog's last step) or renamed to its .1 in the same
+    event (logrotate). Deleting or emptying it any other way still alerts."""
     if path.endswith(".new"):
         live = path[:-4]
         return any(r.search(live) for r in rots) and live in paths
@@ -2118,7 +2158,8 @@ def _rotated(path, paths, rots, exists=None):
     m = re.match(r"^(.*)\.1$", path)
     if m and m.group(1) in paths:                          # logrotate: the live log renamed to .1 in the same event
         return True
-    return path + ".new" in paths or path + ".1" in paths or (exists or os.path.exists)(path + ".gz")
+    return (path + ".new" in paths or path + ".1" in paths or (exists or os.path.exists)(path + ".gz")
+            or _fresh_archive(path, stat))
 
 
 # --------------------------------------------------------------------------- log origin from journald (v5.6.8)
@@ -2441,6 +2482,8 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                         al["origin"] = sanitize_field(origin, 300)
                 if al and full and not al.get("occurrences"):
                     al["evidence"] = sanitize_field(full, 2000)        # the whole log line, for the lesson on this alert
+                if al and full and full.startswith("type="):
+                    al["fields"] = audit_fields(full)                   # named fields: exceptions and questions use them
                 if al and al.get("skip_during_shutdown") and system_shutting_down():
                     return                                       # every service stops when the machine shuts down
                 if al:

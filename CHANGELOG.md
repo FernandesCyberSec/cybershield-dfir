@@ -4,6 +4,17 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.13] - 2026-12-16 (content 2026.12.16.2)
+Found by the daily summary on a real computer: three cs-lin-019 alerts ("System Log Deleted or Truncated", 8.6) a day, all routine, and the stored alerts did not say which program had acted.
+
+### Fixed
+- **Every alert keeps its whole log line** as its evidence. Up to 5.6.12 only rules with a threshold carried it; an auditd alert kept 240 characters and lost `comm=`, `exe=` and `key=` at the end of the record.
+- **Named fields** on auditd alerts (`fields`: syscall, success, exit, pid, ppid, auid, uid, euid, tty, ses, comm, exe, key; hex-encoded names decoded) and the **files of the event** (`files`), kept in the queue so exceptions and questions need no parsing of a line.
+- cs-lin-019, three routine causes seen on Linux Mint 22 (each judged by the files touched, never by the program: rm, mv and gzip are what an attacker would use too):
+  - the acct package's savelog compresses `pacct.0` and at once renames `pacct.0.gz` to `pacct.1.gz`, so `pacct.0.gz` was gone when the event was judged: now accepted only when `pacct.1.gz` was written in the last 5 minutes (it exists every day, so an old one does not count);
+  - APT's solver dump `/var/log/apt/eipp.log.xz`, deleted on every update, also by unattended-upgrades (7 alerts in one update): excluded by file; `history.log` and `term.log`, the record of what was installed, are still watched;
+  - Lynis rewriting its own `/var/log/lynis.log` and `/var/log/lynis-report.dat` on every run: excluded by file.
+
 ## [5.6.12] - 2026-12-16
 ### Fixed
 - Questions about the alerts: on the real model, "cs-lin-019 ontem" became "last night, 20:00-07:00" with the word "System Log" and the state "open" added, and found nothing. The program checked that every field was valid, not that it came from the question. Now each part of the model's filter must come from the question, as quotes must in reviews: a period word the fixed reader understands (yesterday, today, last N hours…), explicit rule ids and an explicit state win over the model; a word not in the question, a state or a minimum score the question does not ask for, and a period when the question names no time are dropped, each with a note. A minimum score of 0 is no longer shown. The instructions to the model now say that "yesterday" is the whole day and never to add a word, state or score.
