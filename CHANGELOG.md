@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.16] - 2026-12-16
+### Fixed
+- cs-lin-040 "Security Layer Not Working" raised by CyberShield's own install (seen on 2026-12-16 at 10:48:26: "cybershield-dfir.service is inactive", less than a second after the service had started). The daily check's timer catches up a missed run at once (Persistent=true), and the installer enabled it while the service was stopped for the upgrade. The installer now enables the timer only once the service is running, and the daily check waits up to 15 seconds while the service is starting or restarting (an install, needrestart after a package upgrade); a service that stays down is still reported.
+
 ## [5.6.15] - 2026-12-16 (content 2026.12.16.3)
 ### Fixed (security)
 - **A systemd unit or drop-in made by hand right after an install raised nothing.** Found on a real computer: `/etc/systemd/system/lynis.timer.d/2130.conf`, created with sudo minutes after a CyberShield install, was marked `context=package-manager` (the 3-minute package window) and cs-lin-015 ignored it. An intruder adding a service or timer right after an update would have been ignored the same way. systemd joins APT sources, cron, ld.so.preload and SSH keys: inside the package window a unit counts as the package's only if a package ships it (`dpkg -S`), otherwise it is `context=package-script` and alerts. An enable link (`*.wants/x.service`) counts as the package's when it points to a unit a package ships under /usr/lib/systemd, so enabling a service during an install stays quiet. CyberShield's own three units count as its own inside its installer's window only; outside it, any change to them alerts.

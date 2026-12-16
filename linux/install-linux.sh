@@ -608,7 +608,6 @@ WantedBy=timers.target
 EOF_DOT
 chmod 0644 /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
 systemctl daemon-reload
-systemctl enable --now cybershield-doctor.timer >/dev/null 2>&1 && echo "[OK] Daily check of the security layers scheduled (cybershield-doctor.timer)."
 # Changes made by this installer (its own unit file, rules) are a package-style change, not an intrusion: the integrity
 # monitor treats changes within 3 minutes of this line as context=package-manager, like dpkg/apt.
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) installed CyberShield DFIR by ${SUDO_USER:-root}" >> /var/log/cybershield/installer.log
@@ -617,6 +616,9 @@ systemctl enable cybershield-dfir.service >/dev/null
 systemctl restart cybershield-dfir.service
 sleep 1
 if systemctl is-active --quiet cybershield-dfir.service; then
+    # The daily check's timer catches up a missed run at once (Persistent=true): enabled only now that the service is up,
+    # or it reported the service down during every install (seen on 2026-12-16 at 10:48, cs-lin-040).
+    systemctl enable --now cybershield-doctor.timer >/dev/null 2>&1 && echo "[OK] Daily check of the security layers scheduled (cybershield-doctor.timer)."
     echo "[OK] Service running."
 else
     echo "[ERROR] Service failed to start:"

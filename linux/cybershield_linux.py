@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.15"
+__version__ = "5.6.16"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -11999,6 +11999,23 @@ def doctor_health_lines(results, host=None):
             f"detail=\"{sanitize_field(detail, 200)}\"" for st, name, detail in results if st == "FAIL"]
 
 
+DAILY_SETTLE_SEC = 15
+
+
+def wait_for_service(runner=command_output, sleep=time.sleep, limit=DAILY_SETTLE_SEC):
+    """The daily check can start while the detection service is restarting (an install, a package upgrade restarting
+    it with needrestart): seen on 2026-12-16 at 10:48, a FAIL less than a second after the service started. Waits up to
+    `limit` seconds while it is activating or just stopped; a service that stays down is still reported. Returns the
+    last state."""
+    state = runner(["systemctl", "is-active", "cybershield-dfir.service"]).strip()
+    waited = 0
+    while state != "active" and waited < limit:
+        sleep(1)
+        waited += 1
+        state = runner(["systemctl", "is-active", "cybershield-dfir.service"]).strip()
+    return state
+
+
 def doctor(cfg, runner=command_output, now=None):
     """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
     now = now or time.time()
@@ -14759,6 +14776,7 @@ def main(argv=None):
         print(controls_text(results, jurisdiction(cfg), a.controls or None))
         return 0
     if a.doctor_daily:                                # the daily timer: every layer not OK becomes an alert (cs-lin-040)
+        wait_for_service()
         results = doctor(cfg)
         lines = doctor_health_lines(results)
         if lines:
