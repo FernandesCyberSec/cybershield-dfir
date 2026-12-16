@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.12] - 2026-12-16
+### Fixed
+- Questions about the alerts: on the real model, "cs-lin-019 ontem" became "last night, 20:00-07:00" with the word "System Log" and the state "open" added, and found nothing. The program checked that every field was valid, not that it came from the question. Now each part of the model's filter must come from the question, as quotes must in reviews: a period word the fixed reader understands (yesterday, today, last N hours…), explicit rule ids and an explicit state win over the model; a word not in the question, a state or a minimum score the question does not ask for, and a period when the question names no time are dropped, each with a note. A minimum score of 0 is no longer shown. The instructions to the model now say that "yesterday" is the whole day and never to add a word, state or score.
+
 ## [5.6.11] - 2026-12-16
 ### Added
 - **Questions about the alerts in your own words** (`cybershield alerts ask "what happened last night?"`, `--alerts-ask`, and Alerts ▾ → Ask about the alerts… on the dashboard). The local model only turns the question into a filter (period, minimum score, rules, ATT&CK tactics, a word, the triage state); the program checks every field (rules and tactics must exist, dates must be dates and in order, the score 0-10, the word stripped of symbols), says what it dropped, runs the search on every recorded detection (also below the queue threshold) and shows how it understood the question. Without the model, or when it does not answer, a fixed reader understands the common phrasings (today, yesterday, last night, this week, last N minutes/hours/days, high/critical, open/closed, cs-lin-NNN, ssh/sudo/usb…), in English and Portuguese.
