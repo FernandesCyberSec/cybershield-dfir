@@ -37,7 +37,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
 try:
@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.7"
+__version__ = "5.6.8"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2121,6 +2121,223 @@ def _rotated(path, paths, rots, exists=None):
     return path + ".new" in paths or path + ".1" in paths or (exists or os.path.exists)(path + ".gz")
 
 
+# --------------------------------------------------------------------------- log origin from journald (v5.6.8)
+# rsyslog's text files say which program a line claims to come from ("sshd[812]: …"), and any user can write such a line
+# with `logger -t sshd`. journald records, beside each message, fields the sending program cannot set: the executable
+# (_EXE), its user (_UID) and PID (_PID, from the kernel's socket credentials) and how it arrived (_TRANSPORT). The
+# alerts still come from the files (the path proven on this computer); journald is read beside them to confirm who
+# wrote each line that claims to be a system program, and to say so on every auth.log / syslog alert.
+_SSHD = {"/usr/sbin/sshd", "/usr/lib/openssh/sshd-session", "/usr/lib/openssh/sshd-auth",
+         "/usr/libexec/openssh/sshd-session", "/usr/libexec/openssh/sshd-auth"}
+LOG_SENDERS = {
+    "sshd": _SSHD, "sshd-session": _SSHD, "sshd-auth": _SSHD,
+    "sudo": {"/usr/bin/sudo"}, "su": {"/usr/bin/su"}, "pkexec": {"/usr/bin/pkexec"},
+    "login": {"/usr/bin/login"}, "systemd-logind": {"/usr/lib/systemd/systemd-logind"},
+    "polkitd": {"/usr/lib/polkit-1/polkitd"}, "CRON": {"/usr/sbin/cron"}, "cron": {"/usr/sbin/cron"},
+    "auditd": {"/usr/sbin/auditd"}, "opensnitchd": {"/usr/bin/opensnitchd", "/usr/local/bin/opensnitchd"},
+    "lightdm": {"/usr/sbin/lightdm"},
+    **{n: {f"/usr/sbin/{n}", f"/usr/bin/{n}"} for n in ("useradd", "usermod", "userdel", "groupadd", "groupdel",
+                                                        "groupmod", "gpasswd", "passwd", "chpasswd", "chage", "chsh")},
+}
+# Programs that only ever log as root: when journald could not read the sender's executable (it exited at once, as
+# `logger` does), a non-root sender is enough to know the line is not theirs.
+ROOT_SENDERS = {"sshd", "sshd-session", "sshd-auth", "systemd-logind", "CRON", "cron", "auditd", "useradd", "usermod",
+                "userdel", "groupadd", "groupdel", "groupmod", "chpasswd", "lightdm"}
+KERNEL_TRANSPORTS = {"kernel", "audit"}
+JOURNAL_FIELDS = ("MESSAGE", "SYSLOG_IDENTIFIER", "SYSLOG_PID", "_EXE", "_COMM", "_UID", "_PID", "_TRANSPORT",
+                  "_SYSTEMD_UNIT", "_HOSTNAME")
+ORIGIN_MEMORY = 2048                    # recent journal entries kept to confirm the origin of file lines
+
+
+def _jstr(v):
+    """journald JSON gives a string, a list of byte values (binary-safe), or null."""
+    if isinstance(v, list):
+        try:
+            return bytes(v).decode("utf-8", "replace")
+        except (TypeError, ValueError):
+            return ""
+    return "" if v is None else str(v)
+
+
+def log_origin(entry):
+    """(verdict, why) for one journald entry: 'spoofed' when the message claims a system program that did not send it,
+    'verified' when it did, 'unverified' when journald could not tell, None when it claims no program we check."""
+    ident = _jstr(entry.get("SYSLOG_IDENTIFIER"))
+    transport = _jstr(entry.get("_TRANSPORT"))
+    exe, uid = _jstr(entry.get("_EXE")), _jstr(entry.get("_UID"))
+    if ident == "kernel":
+        if transport in KERNEL_TRANSPORTS:
+            return "verified", "kernel (journald transport 'kernel')"
+        return "spoofed", f"claims to be the kernel but arrived as '{transport or '?'}' from {exe or '?'} (uid {uid or '?'})"
+    expected = LOG_SENDERS.get(ident)
+    if not expected or transport in KERNEL_TRANSPORTS:
+        return None, ""
+    comm = _jstr(entry.get("_COMM"))
+    if exe:
+        if exe in expected:
+            return "verified", f"{exe} (uid {uid or '?'}, pid {_jstr(entry.get('_PID')) or '?'})"
+        return "spoofed", f"claims '{ident}' but was sent by {exe} (comm {comm or '?'}, uid {uid or '?'})"
+    # A short-lived sender (logger) is gone before journald reads its executable, but its process name is kept
+    # (seen on a real journald: _EXE empty, _COMM=logger). The kernel limits the name to 15 characters.
+    if comm and comm not in {os.path.basename(x)[:15] for x in expected}:
+        return "spoofed", f"claims '{ident}' but was sent by the process '{comm}' (uid {uid or '?'}; it had already exited)"
+    if uid and uid != "0" and ident in ROOT_SENDERS:
+        return "spoofed", f"claims '{ident}', which logs only as root, but was sent by uid {uid} (comm {_jstr(entry.get('_COMM')) or '?'})"
+    return "unverified", f"journald could not read the sender's program (uid {uid or '?'})"
+
+
+def log_spoof_line(entry, why, host=None):
+    host = host or sanitize_field(os.uname().nodename, 64)
+    return (f"{iso_utc()} {host} cybershield-behaviour: LOG_SPOOF claimed=\"{sanitize_field(_jstr(entry.get('SYSLOG_IDENTIFIER')), 40)}\" "
+            f"exe=\"{sanitize_field(_jstr(entry.get('_EXE')) or '?', 120)}\" comm=\"{sanitize_field(_jstr(entry.get('_COMM')) or '?', 40)}\" "
+            f"uid={sanitize_field(_jstr(entry.get('_UID')) or '?', 12)} pid={sanitize_field(_jstr(entry.get('_PID')) or '?', 12)} "
+            f"why=\"{sanitize_field(why, 200)}\" message=\"{sanitize_field(_jstr(entry.get('MESSAGE')), 300)}\"")
+
+
+def _origin_key(ident, pid, message):
+    return (ident, str(pid or ""), hashlib.sha256(str(message).strip().encode("utf-8", "replace")).hexdigest()[:20])
+
+
+SYSLOG_LINE_RE = re.compile(r"^(?:\d{4}-\d\d-\d\dT\S+|[A-Z][a-z]{2}\s+\d{1,2}\s+[\d:]{8})\s+\S+\s+([^\s:\[]+)(?:\[(\d+)\])?:\s?(.*)$")
+
+
+class JournalWatch:
+    """Follows journald (`journalctl -f -o json`) without ever blocking the daemon: returns the LOG_SPOOF lines for the
+    behaviour log, and remembers the origin of recent messages so an alert from auth.log or syslog can say whether
+    journald confirms it. Without journalctl, or when it cannot be read, it stays off and says so once."""
+
+    def __init__(self, cmd=None, popen=None):
+        self.cmd = cmd or ["journalctl", "-f", "-n", "0", "-o", "json", "--no-pager"]
+        self.popen = popen or subprocess.Popen
+        self.proc, self.buf, self.started = None, b"", 0.0
+        self.origins = OrderedDict()
+        self.state = "off"
+
+    def _start(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return True
+        if time.monotonic() - self.started < 60 and self.state != "off":
+            return False                                     # restarted less than a minute ago: wait
+        self.started = time.monotonic()
+        try:
+            self.proc = self.popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            os.set_blocking(self.proc.stdout.fileno(), False)
+            self.state = "on"
+            return True
+        except (OSError, ValueError, AttributeError) as e:
+            if self.state != "unavailable":
+                warn(f"journald origin check off: {e}")
+            self.proc, self.state = None, "unavailable"
+            return False
+
+    def read(self, max_bytes=4 * 1024 * 1024):
+        if not self._start():
+            return []
+        chunks = []
+        try:
+            while sum(map(len, chunks)) < max_bytes:
+                part = self.proc.stdout.read(65536)
+                if not part:
+                    break
+                chunks.append(part)
+        except (BlockingIOError, InterruptedError):
+            pass
+        except (OSError, ValueError):
+            return []
+        lines = (self.buf + b"".join(chunks)).split(b"\n")
+        self.buf = lines.pop()[-MAX_PARTIAL:]
+        out = []
+        for raw in lines:
+            try:
+                e = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(e, dict):
+                out.append(e)
+        return out
+
+    def poll(self):
+        """LOG_SPOOF lines for the entries read since the last call."""
+        spoofs = []
+        for e in self.read():
+            verdict, why = log_origin(e)
+            if verdict is None:
+                continue
+            ident, msg = _jstr(e.get("SYSLOG_IDENTIFIER")), _jstr(e.get("MESSAGE"))
+            pid = _jstr(e.get("SYSLOG_PID")) or _jstr(e.get("_PID"))
+            self.origins[_origin_key(ident, pid, msg)] = (verdict, why)
+            self.origins[_origin_key(ident, "", msg)] = (verdict, why)       # lines written without a [pid]
+            while len(self.origins) > ORIGIN_MEMORY:
+                self.origins.popitem(last=False)
+            if verdict == "spoofed":
+                spoofs.append(log_spoof_line(e, why))
+        return spoofs
+
+    def origin_of(self, line):
+        """'verified by journald: …' / 'NOT from …' / None for a syslog-format line from auth.log or syslog."""
+        m = SYSLOG_LINE_RE.match(line or "")
+        if not m:
+            return None
+        ident, pid, msg = m.group(1), m.group(2) or "", m.group(3)
+        hit = self.origins.get(_origin_key(ident, pid, msg)) or self.origins.get(_origin_key(ident, "", msg))
+        if not hit:
+            return None if ident not in LOG_SENDERS and ident != "kernel" else (
+                "not confirmed: journald has no matching entry yet" if self.state == "on" else None)
+        verdict, why = hit
+        return {"verified": f"verified by journald: {why}", "spoofed": f"NOT GENUINE (journald): {why}",
+                "unverified": f"not confirmed: {why}"}[verdict]
+
+    def stop(self):
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.terminate()
+
+
+def journal_origin_summary(hours=24, runner=None):
+    """(rows, notes): per program a message claimed, how many journald confirmed, found forged or could not tell, over
+    the last hours; plus up to 5 forged examples. Reads only; run before trusting cs-lin-043 on a new computer."""
+    def _run(cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    runner = runner or _run
+    raw = runner(["journalctl", "--since", f"-{int(hours)}h", "-o", "json", "--no-pager",
+                  "--output-fields=" + ",".join(JOURNAL_FIELDS)])
+    rows, examples, read = {}, [], 0
+    for line in (raw or "").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        read += 1
+        verdict, why = log_origin(e)
+        if verdict is None:
+            continue
+        ident = _jstr(e.get("SYSLOG_IDENTIFIER"))
+        r = rows.setdefault(ident, {"verified": 0, "spoofed": 0, "unverified": 0})
+        r[verdict] += 1
+        if verdict == "spoofed" and len(examples) < 5:
+            examples.append(f"{ident}: {why} — {_jstr(e.get('MESSAGE'))[:120]}")
+    notes = [f"{read} journal entries read (last {int(hours)} h)"]
+    if not read:
+        notes.append("nothing read: run with sudo, or as a member of the 'adm' or 'systemd-journal' group")
+    return rows, notes + examples
+
+
+def journal_origin_text(rows, notes):
+    out = ["LOG ORIGIN — who really wrote the lines that claim a system program (journald's own fields)", "",
+           f"  {'program claimed':<18} {'confirmed':>9} {'FORGED':>7} {'could not tell':>15}"]
+    for ident, r in sorted(rows.items()):
+        out.append(f"  {ident:<18} {r['verified']:>9} {r['spoofed']:>7} {r['unverified']:>15}")
+    if not rows:
+        out.append("  (no message claimed one of the programs checked)")
+    out += ["", *[f"  {n}" for n in notes], "",
+            "FORGED = sent by another program or user (cs-lin-043). If a program of yours shows up there, it logs under a "
+            "system program's name: rename its tag. 'could not tell' = the sender exited before journald could read it.",
+            "MIT License | no warranty."]
+    return "\n".join(out)
+
+
 class LineDeduper:
     """rsyslog can write the same OpenSnitch event twice (from journald and from the socket): count it once."""
 
@@ -2160,6 +2377,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     deduper = LineDeduper()
     assembler = AuditEventAssembler()
     lineage = ProcessLineage()
+    journal = JournalWatch()
     last_reload = time.monotonic()
     last_beat = None
     last_drift = time.monotonic() - DRIFT_INTERVAL_SEC + 600          # first snapshot 10 min after start, not at boot
@@ -2207,6 +2425,10 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 al = correlator.submit(al)
                 if al and tree:
                     al["lineage"] = sanitize_field(tree, 400)
+                if al and full and source.endswith(("/auth.log", "/syslog")):
+                    origin = journal.origin_of(full)
+                    if origin:
+                        al["origin"] = sanitize_field(origin, 300)
                 if al and full and not al.get("occurrences"):
                     al["evidence"] = sanitize_field(full, 2000)        # the whole log line, for the lesson on this alert
                 if al and al.get("skip_during_shutdown") and system_shutting_down():
@@ -2214,6 +2436,10 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                 if al:
                     al["source"] = source
                     process_alert(cfg, al)
+            try:
+                write_behaviour(journal.poll())          # LOG_SPOOF lines: read back from behaviour.log next poll
+            except OSError as e:
+                warn(f"journald origin check: {e}")
             for source, line in follower.poll():
                 if deduper.duplicate(line):
                     continue
@@ -2522,7 +2748,7 @@ REPORT_TEXT = {
         "no_technique": "No ATT&CK technique (context rule)",
         "sys_clock_events": "Clock events (last 24 h)", "clock_events_none": "None recorded by the health monitor",
         "k_clock": "Clock", "k_vault": "Audit vault at export", "k_detected": "Alert time (as logged)",
-        "k_logsource": "Log source", "k_lineage": "Process tree (parent > child)", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
+        "k_logsource": "Log source", "k_lineage": "Process tree (parent > child)", "k_origin": "Origin of the log line (journald)", "k_sla": "Response SLA (rule)", "k_finding": "Key fact", "k_conclusion": "Conclusion",
         "score_note": "{score}/10, {band} (CVSS v3.1 band; risk score assigned by the rule, not a CVSS assessment)",
         "sys_hostname": "Host name", "sys_fqdn": "Fully qualified name", "sys_os": "Operating system", "sys_kernel": "Kernel",
         "sys_arch": "Architecture", "sys_machine_id": "Machine ID (/etc/machine-id)", "sys_hw": "Hardware (vendor / model)",
@@ -2980,7 +3206,8 @@ def build_report_model(action, alert_data, cfg, ev):
                   (t["k_detected"], str(alert_data.get("timestamp", "—"))),
                   (t["k_logsource"], str(alert_data.get("source", alert_data.get("logsource", "n/a")))),
                   (t["k_sla"], str(alert_data.get("sla", "n/a")))]
-                 + ([(t["k_lineage"], str(alert_data["lineage"]))] if alert_data.get("lineage") else []),
+                 + ([(t["k_lineage"], str(alert_data["lineage"]))] if alert_data.get("lineage") else [])
+                 + ([(t["k_origin"], str(alert_data["origin"]))] if alert_data.get("origin") else []),
         "system": [(t["sys_hostname"], system["hostname"]), (t["sys_fqdn"], system["fqdn"]), (t["sys_os"], system["os"]),
                    (t["sys_kernel"], system["kernel"]), (t["sys_arch"], system["arch"]),
                    (t["sys_machine_id"], system["machine_id"] or t["unknown"]), (t["sys_hw"], system["hw"] or t["unknown"]),
@@ -4751,7 +4978,7 @@ SUBCOMMANDS = {
     ("cite",): ["--cite"], ("findings",): ["--findings"],
     ("host", "analyse"): ["--host-analyse"], ("host", "analyze"): ["--host-analyse"], ("host", "review"): ["--host-review"],
     ("host", "gui"): ["--host-gui"], ("host", "accept"): ["--host-accept"], ("leads", "confirm"): ["--lead-confirm"], ("leads", "reject"): ["--lead-reject"],
-    ("leads",): ["--leads"], ("logs", "review"): ["--log-review"], ("detection", "health"): ["--detection-health"],
+    ("leads",): ["--leads"], ("logs", "review"): ["--log-review"], ("logs", "origin"): ["--log-origin"], ("detection", "health"): ["--detection-health"],
 }
 
 
@@ -6067,7 +6294,9 @@ def assistant_sources(cfg, about=None, results=None, profile=None, data=None, al
             except OSError:
                 state = {}
             src.append((f"Alert {about[:12]}", f"Rule {rid} {a.get('title', '')}, score {a.get('cvss')}, at {a.get('timestamp')}, "
-                        f"state {state.get('state', 'new')}.\nWhat the sensor recorded:\n" + _data(a.get("details", ""))))
+                        f"state {state.get('state', 'new')}."
+                        + (f"\nOrigin of the log line: {a['origin']}" if a.get("origin") else "")
+                        + "\nWhat the sensor recorded:\n" + _data(a.get("details", ""))))
             card = load_learn().get(rid) or {}
             if card:
                 src.append((f"Teaching card {rid}", "\n".join(f"{k}: {card[k] if isinstance(card[k], str) else json.dumps(card[k])[:600]}"
@@ -7462,6 +7691,9 @@ def learn_blocks(alert, juris="EU", data=None, card=None, books=None, level=None
                 txt += [f"  {value}", f"      {meaning}"]
     if alert.get("lineage"):
         txt += ["", "Who started what (process tree, newest last):", "  " + str(alert["lineage"])]
+    if alert.get("origin"):
+        txt += ["", "Who really wrote the log line (journald's own fields, which the sender cannot set):",
+                "  " + str(alert["origin"])]
     blocks.append(("card", "\n".join(txt)))
 
     txt = ["2. WHAT IS IT?", card.get("what") or rule.get("note", "")]
@@ -11370,6 +11602,17 @@ def doctor(cfg, runner=command_output, now=None):
         else:
             add("OK", "auditd rules", "auditd installed (run with sudo to check the loaded rules)")
 
+    if os.geteuid() == 0 and shutil_which("journalctl"):    # journald's trusted fields: who really wrote a log line
+        try:
+            j = json.loads((runner(["journalctl", "-n", "1", "-o", "json", "--no-pager"]) or "").splitlines()[-1])
+        except (ValueError, IndexError):
+            j = None
+        if isinstance(j, dict) and j.get("_TRANSPORT"):
+            add("OK", "Log origin check", "journald readable with its trusted fields (_EXE, _UID, _TRANSPORT): forged "
+                                          "lines raise cs-lin-043 and alerts say whether journald confirms them")
+        else:
+            add("WARN", "Log origin check", "journald could not be read: forged log lines (logger -t sshd …) go unnoticed")
+
     osn = opensnitch_logging()
     if osn != "absent":
         add("OK" if osn == "on" else "WARN", "OpenSnitch events", "connection events logged to syslog (cs-lin-027/028)"
@@ -11707,7 +11950,7 @@ def detection_health(rules=None, now=None, stat=os.stat):
             if s_["state"] in ("active", "quiet", "stale", "unknown"):
                 seen.setdefault(c, []).append(s_["path"])
     components = {c: {"seen": bool(seen.get(c)), "by": seen.get(c, []), "how": how} for c, how in WANTED_COMPONENTS.items()}
-    return {"sources": sources, "tactics": tactics, "components": components}
+    return {"sources": sources, "tactics": tactics, "components": components, "journald": bool(shutil.which("journalctl"))}
 
 
 def detection_health_text(h):
@@ -11730,6 +11973,9 @@ def detection_health_text(h):
             "cybershield --prove-it tests them)", "", "KINDS OF EVIDENCE (ATT&CK data components)"]
     for c, v in h["components"].items():
         out.append(f"  {'seen    ' if v['seen'] else 'NOT SEEN'} {c:<28} " + (", ".join(v["by"]) if v["seen"] else v["how"]))
+    out += ["", "LOG ORIGIN", "  " + ("journald is checked for who really wrote each line that claims a system program "
+                                       "(cs-lin-043); text logs alone cannot tell" if h.get("journald") else
+                                       "journalctl not found: a forged line (logger -t sshd …) looks genuine")]
     gaps = sum(1 for v in h["components"].values() if not v["seen"])
     out += ["", f"{gaps} kind(s) of evidence not collected here. Knowing the gaps is the point: an alert's absence means "
                 "'not seen', never 'did not happen'.",
@@ -12923,7 +13169,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
 
         def detection_health_gui():
             return result_window("Detection health — what CyberShield can and cannot see",
-                                 detection_health_text(detection_health()), wrap="word")
+                                 detection_health_text(detection_health()) + "\n\n"
+                                 + journal_origin_text(*journal_origin_summary(24)), wrap="word")
         button(bottom, "What it can't see", detection_health_gui).pack(side="right", padx=(0, 8))
         button(bottom, "Quick analysis", run_quick, True).pack(side="right", padx=(0, 8))
         label(bottom, "Nothing here changes the computer: you run the fixes. Deep analysis (Lynis, CVE, attack paths): v5.7.",
@@ -13195,6 +13442,7 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
                    f"Source: {src} | Acting user: {actor} -> Target account: {tgt}\nLog source: {alert_data.get('source', alert_data.get('logsource', 'n/a'))}\n"
                    f"Related provisions: {alert_data.get('compliance', 'n/a')}"
                    + (f"\nProcess tree: {alert_data['lineage']}" if alert_data.get("lineage") else "")
+                   + (f"\nOrigin of the log line: {alert_data['origin']}" if alert_data.get("origin") else "")
                    + (f"\nKnown false positives: {known_false_positives(alert_data)}" if known_false_positives(alert_data) else "")
                    + (f"\nAnalyst note: {alert_data['note']}" if alert_data.get("note") else "")), mono=True)
     code_step(tabs[0], t["s1"], "who -a")
@@ -13738,6 +13986,8 @@ def main(argv=None):
                    "and, with the assistant, the model's proposals that quote a real line (the AI proposes, a tool confirms)")
     g.add_argument("--detection-health", action="store_true", help="what CyberShield can and cannot see here: the logs "
                    "the rules read, ATT&CK tactics with no rule, kinds of evidence no sensor collects")
+    g.add_argument("--log-origin", nargs="?", const=24, type=int, metavar="HOURS",
+                   help="who really wrote the log lines that claim a system program, over the last HOURS (default 24)")
     g.add_argument("--log-review", action="store_true", help="the rare recent log lines that no rule caught (auth.log, "
                    "syslog, kern.log); with the assistant, the model's proposals that quote a real line become AI leads")
     g.add_argument("--host-accept", nargs="+", metavar="FILE", help="programs you trust that no package manager knows: "
@@ -14050,6 +14300,9 @@ def main(argv=None):
         return 0
     if a.detection_health:
         print(detection_health_text(detection_health()))
+        return 0
+    if a.log_origin is not None:
+        print(journal_origin_text(*journal_origin_summary(a.log_origin)))
         return 0
     if a.log_review:
         if load_assistant_config().get("model"):

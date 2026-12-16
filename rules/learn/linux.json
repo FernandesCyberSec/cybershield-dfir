@@ -877,5 +877,34 @@
    "https://attack.mitre.org/techniques/T1486/",
    "https://www.cisa.gov/stopransomware/ransomware-guide"
   ]
+ },
+ "cs-lin-043": {
+  "what": "A log message claims to come from a system program (sshd, sudo, the kernel…) but journald shows another program or user sent it.",
+  "why": "Text logs trust the name a program gives itself; any user can write 'sshd[812]: Failed password…' with logger. Forged lines can raise false alerts, bury real ones, or plant a false trail. journald records the real sender in fields the sender cannot set.",
+  "attacker": "Masquerading (T1036): making activity look like it came from a trusted program, here inside the logs.",
+  "steps": [
+   {
+    "title": "The forged messages CyberShield saw",
+    "cmd": "sudo grep LOG_SPOOF /var/log/cybershield/behaviour.log | tail -5"
+   },
+   {
+    "title": "Which program sent them, and is it from a package",
+    "cmd": "ls -l {exe}; dpkg -S {exe} 2>/dev/null || echo 'not from a package'",
+    "without": "sudo grep LOG_SPOOF /var/log/cybershield/behaviour.log | grep -oE 'exe=\"[^\"]+\"|uid=[0-9]+' | sort | uniq -c"
+   },
+   {
+    "title": "Messages sent with logger in the last hour, with journald's own fields",
+    "cmd": "journalctl --since -1h -o verbose _COMM=logger | grep -E '_EXE=|_UID=|SYSLOG_IDENTIFIER=|MESSAGE=' | tail -20"
+   }
+  ],
+  "lab": {
+   "cmd": "logger -t sshd 'CyberShield lab: this line is forged on purpose'",
+   "expect": "cs-lin-043",
+   "cleanup": ""
+  },
+  "refs": [
+   "https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html",
+   "https://attack.mitre.org/techniques/T1036/"
+  ]
  }
 }

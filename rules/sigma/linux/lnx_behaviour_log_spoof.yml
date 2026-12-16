@@ -1,0 +1,34 @@
+title: Log Line Claims a System Program That Did Not Write It (Log Spoofing)
+id: 3c7f1a92-6d4e-4b58-a0c3-9e2b5f81d4a6
+status: experimental
+description: "A message in the system log claims to come from a system program (sshd, sudo, su, the kernel, cron, account tools, polkit, OpenSnitch) but journald's own fields, which the sender cannot set, show it came from another program or user, for example `logger -t sshd \"Failed password …\"`. Forged lines can raise false alerts, hide real ones in noise or plant a false trail in the evidence (CyberShield behaviour monitor, from journald's _EXE, _UID and _TRANSPORT fields)."
+references:
+    - https://www.freedesktop.org/software/systemd/man/latest/systemd.journal-fields.html
+    - https://attack.mitre.org/techniques/T1036/
+author: Joao Fernandes
+date: 2026-12-16
+tags:
+    - attack.stealth
+    - attack.t1036
+logsource:
+    product: linux
+    service: cybershield_behaviour
+detection:
+    selection:
+        - 'cybershield-behaviour: LOG_SPOOF'
+    condition: selection
+falsepositives:
+    - "A script of yours that logs under a system program's name (logger -t sshd …): rename its tag"
+    - "A system program installed in an unusual place (a self-built sshd in /usr/local): the line names the real path"
+level: medium
+cybershield:
+    id: cs-lin-043
+    cvss: 5.5
+    sla: 4 h
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:N
+    tactic: TA0005 Stealth
+    mitre: 'T1036 Masquerading'
+    cwe: CWE-117 (Improper Output Neutralization for Logs)
+    sensor: CyberShield behaviour monitor (journald trusted fields)
+    references: [ISO27001-A.8.15, CIS-8.2, CSF-DE.CM-09, NIS2-21-2-b]
+    note: "The line names the program the message claimed (claimed=), the one that really sent it (exe=, comm=) and its user (uid=). An alert from auth.log or syslog that the same forged line raised is marked NOT GENUINE in its origin."

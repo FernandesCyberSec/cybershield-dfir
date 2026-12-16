@@ -27,6 +27,25 @@
   "hideDisabled": false,
   "techniques": [
     {
+      "techniqueID": "T1036",
+      "tactic": "stealth",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Masquerading | rules: cs-lin-043 | Linux: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-043"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1053.003",
       "tactic": "execution",
       "score": 2,

@@ -1813,6 +1813,42 @@
     ]
   },
   {
+    "id": "cs-lin-043",
+    "title": "Log Line Claims a System Program That Did Not Write It (Log Spoofing)",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/behaviour.log",
+    "keyword_groups": [
+      [
+        "cybershield-behaviour: LOG_SPOOF"
+      ]
+    ],
+    "cvss": 5.5,
+    "severity": "MEDIUM",
+    "sla": "4 h",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:N",
+    "tactic": "TA0005 Stealth",
+    "mitre": "T1036 Masquerading",
+    "cwe": "CWE-117 (Improper Output Neutralization for Logs)",
+    "sensor": "CyberShield behaviour monitor (journald trusted fields)",
+    "compliance": "ISO/IEC 27001:2022 A.8.15 | CIS Controls v8.1 8.2 | NIST CSF 2.0 DE.CM-09 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "ISO27001-A.8.15",
+      "CIS-8.2",
+      "CSF-DE.CM-09",
+      "NIS2-21-2-b"
+    ],
+    "note": "The line names the program the message claimed (claimed=), the one that really sent it (exe=, comm=) and its user (uid=). An alert from auth.log or syslog that the same forged line raised is marked NOT GENUINE in its origin.",
+    "falsepositives": [
+      "A script of yours that logs under a system program's name (logger -t sshd …): rename its tag",
+      "A system program installed in an unusual place (a self-built sshd in /usr/local): the line names the real path"
+    ],
+    "sigma_id": "3c7f1a92-6d4e-4b58-a0c3-9e2b5f81d4a6",
+    "tags": [
+      "attack.stealth",
+      "attack.t1036"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

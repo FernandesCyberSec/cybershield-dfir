@@ -4,6 +4,18 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.8] - 2026-12-16 (content 2026.12.16.1)
+Text logs trust the name a program gives itself: any user can write `sshd[812]: Failed password for root…` with `logger -t sshd`. journald records, beside each message, fields the sender cannot set. Event-logging guidance from ASD's ACSC, CISA, the FBI and the NSA (2024) asks for log integrity; this is the part a single computer can do on its own.
+
+### Added
+- **Log origin** (rule cs-lin-043, ATT&CK T1036 Masquerading, the closest technique): the daemon follows journald (`journalctl -f -o json`, never blocking) beside the log files and checks every message that claims a system program (sshd, sudo, su, the kernel, cron, systemd-logind, polkit, account tools, auditd, OpenSnitch, lightdm) against journald's `_EXE`, `_COMM`, `_UID` and `_TRANSPORT`. A message from another program or user is written to the behaviour log as `LOG_SPOOF` and raises cs-lin-043, naming the program claimed and the real sender. Tested on a real journald: `logger` exits before journald reads its executable, so its process name (`_COMM=logger`) is used too; a kernel line must arrive by the kernel transport.
+- **Origin on every auth.log / syslog alert**: "verified by journald: /usr/sbin/sshd (uid 0, pid …)", "NOT GENUINE (journald): …" or "not confirmed"; shown in the triage console, the report, the lesson and given to the assistant.
+- `cybershield logs origin [HOURS]` (`--log-origin`): over the last 24 h, per program, how many messages journald confirmed, found forged or could not tell, with examples. Run it once before trusting cs-lin-043 on a computer. Also in the host window ("What it can't see").
+- `--doctor`: "Log origin check" (journald readable with its trusted fields). `detection health`: a LOG ORIGIN section.
+
+### Unchanged on purpose
+- Alerts still come from the log files, the path proven on this computer; journald is read beside them. Logs sent to a NAS come later.
+
 ## [5.6.7] - 2026-12-16
 ### Fixed
 - Assistant tabs (triage console tab 8 and the risk centre): the quick questions only filled in the question box and looked like they did nothing; they now ask at once. Enter in the question or hypothesis box asks too.

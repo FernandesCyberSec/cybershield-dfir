@@ -21,13 +21,13 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
                    [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
                    [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
-                   [--detection-health] [--log-review] [--host-accept FILE [FILE ...]] [--leads]
-                   [--lead-confirm L-ID] [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui]
-                   [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
-                   [--assistant-setup] [--assistant-status] [--ask QUESTION] [--assistant-eval [N]]
-                   [--insurance] [--third-parties] [--third-party-set TP-ID] [--risk-standards]
-                   [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan]
-                   [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
+                   [--detection-health] [--log-origin [HOURS]] [--log-review]
+                   [--host-accept FILE [FILE ...]] [--leads] [--lead-confirm L-ID] [--lead-reject L-ID]
+                   [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID] [--framing {business,home,nis2}]
+                   [--findings] [--commands] [--assistant-setup] [--assistant-status] [--ask QUESTION]
+                   [--assistant-eval [N]] [--insurance] [--third-parties] [--third-party-set TP-ID]
+                   [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}]
+                   [--privacy-scan] [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
                    [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
                    [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
                    [--hours HOURS] [--cert PEM] [--key PEM]
@@ -148,6 +148,8 @@ options:
                         model's proposals that quote a real line (the AI proposes, a tool confirms)
   --detection-health    what CyberShield can and cannot see here: the logs the rules read, ATT&CK tactics
                         with no rule, kinds of evidence no sensor collects
+  --log-origin [HOURS]  who really wrote the log lines that claim a system program, over the last HOURS
+                        (default 24)
   --log-review          the rare recent log lines that no rule caught (auth.log, syslog, kern.log); with the
                         assistant, the model's proposals that quote a real line become AI leads
   --host-accept FILE [FILE ...]
@@ -347,6 +349,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield leads                        = cybershield --leads
 
   cybershield logs review                  = cybershield --log-review
+  cybershield logs origin                  = cybershield --log-origin
 
   cybershield detection health             = cybershield --detection-health
 ```

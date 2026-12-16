@@ -444,6 +444,16 @@
     <group>linux,sigma,high,</group>
   </rule>
 
+  <rule id="100257" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-043$</field>
+    <description>CyberShield cs-lin-043: Log Line Claims a System Program That Did Not Write It (Log Spoofing) on $(host) (score 5.5)</description>
+    <mitre>
+      <id>T1036</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>
