@@ -85,7 +85,8 @@ cybershield:
         # the Update Manager and unattended-upgrades (seen on 2026-12-16: 7 alerts in one automatic update). It is not
         # a record of what was installed: /var/log/apt/history.log and term.log are, and they are still watched.
         - '^/var/log/apt/eipp\.log\.xz$'
-        # Lynis rewrites its own audit log and report on every run (seen on 2026-12-15 at 00:04, run by a timer). They
+        # Lynis rewrites its own audit log and report on every run (seen on 2026-12-15 at 00:04, run by the lynis
+        # package's lynis.timer). They
         # hold Lynis's findings, not activity on the computer.
         - '^/var/log/lynis\.log$'
         - '^/var/log/lynis-report\.dat$'

@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.13"
+__version__ = "5.6.14"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -4760,8 +4760,17 @@ def ground_query(question, f, fixed):
         f["since"] = f["until"] = None
     if fixed["rules"]:
         f["rules"] = fixed["rules"]
+        if f["tactics"]:                                  # the rules named already say what to look for
+            notes.append("rules named in the question: the model's tactics dropped")
+            f["tactics"] = []
     if f["text"] and f["text"].lower() not in q.lower():
         notes.append(f"the model added the word '{f['text']}', which is not in the question: dropped")
+        f["text"] = None
+    elif f["text"] and (TIME_WORDS_RE.fullmatch(f["text"]) or TIME_WORDS_RE.search(f["text"]) and len(f["text"]) <= 12
+                        or STATE_WORDS_RE.search(f["text"]) or SCORE_WORDS_RE.fullmatch(f["text"])
+                        or re.fullmatch(r"cs-(?:lin|win)-\d{3}", f["text"].strip().lower())):
+        # seen on the real model: "cs-lin-015 hoje" searched the alerts' text for "hoje"
+        notes.append(f"'{f['text']}' says when, how severe or which rule, not what to look for: not searched as text")
         f["text"] = None
     if f["state"] != "any" and fixed["state"] == "any" and not STATE_WORDS_RE.search(q):
         notes.append(f"the model added the state '{f['state']}', which the question does not ask for: dropped")

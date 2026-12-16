@@ -224,3 +224,22 @@ def test_grounding_keeps_what_the_question_does_say():
     g, _ = cs.ground_query("ransomware since monday", dict(fixed, since=since, until=None, state="any", min_score=None,
                                                            text=None), cs.fixed_query("ransomware since monday", NOW))
     assert g["since"] == since                      # a period word the fixed reader does not know: the model's is kept
+
+
+def test_a_time_state_or_rule_word_is_never_searched_as_text(tmp_path):
+    """Seen on the real model: 'cs-lin-015 hoje' became rule cs-lin-015, tactic TA0003 and the text 'hoje'."""
+    cfg = make_vault(tmp_path, ROWS + [rec("cs-lin-015", 6.5, "Systemd Unit Created or Changed", at(minutes=30), "a7" * 32)])
+
+    def http(url, path, body=None, timeout=0):
+        return {"choices": [{"message": {"content": json.dumps({"rules": ["cs-lin-015"], "tactics": ["TA0003"],
+                                                                "text": "hoje", "state": "open"})},
+                             "finish_reason": "stop"}]}
+    f, how, notes, hits = cs.ask_alerts(cfg, "cs-lin-015 hoje", http=http, conf={"model": "/m"}, now=NOW, rules=RULES)
+    assert [a["id"] for a in hits] == ["cs-lin-015"] and f["text"] is None and f["tactics"] == []
+    joined = " | ".join(notes)
+    assert "'hoje' says when" in joined and "tactics dropped" in joined
+    for word in ("yesterday", "today", "open", "high", "cs-lin-003", "ontem", "abertos"):
+        g, _ = cs.ground_query(f"x {word}", dict(cs.fixed_query("x", NOW), text=word), cs.fixed_query("x", NOW))
+        assert g["text"] is None, word
+    g, _ = cs.ground_query("ssh today", dict(cs.fixed_query("ssh today", NOW), text="ssh"), cs.fixed_query("ssh today", NOW))
+    assert g["text"] == "ssh"

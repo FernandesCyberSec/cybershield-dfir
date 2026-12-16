@@ -4,6 +4,11 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.14] - 2026-12-16
+### Fixed
+- Questions about the alerts: on the real model, "cs-lin-015 hoje" searched the alerts' text for "hoje", because the word is in the question. A word that says when (today, yesterday, hoje, ontem…), how severe (high, alto…), which state (open, abertos…) or which rule (cs-lin-NNN) is no longer searched as text; when the question names rules, the model's tactics are dropped too. Each drop is noted.
+- cs-lin-019: the comment now says Lynis runs from the lynis package's `lynis.timer` (confirmed on the computer).
+
 ## [5.6.13] - 2026-12-16 (content 2026.12.16.2)
 Found by the daily summary on a real computer: three cs-lin-019 alerts ("System Log Deleted or Truncated", 8.6) a day, all routine, and the stored alerts did not say which program had acted.
 
