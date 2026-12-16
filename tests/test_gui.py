@@ -157,6 +157,36 @@ def _walk(w):
         yield from _walk(c)
 
 
+def test_dashboard_alerts_menu_summary_and_a_question(capture, tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "ask_alerts", lambda cfg, q, **k: (
+        {"since": None, "until": None, "min_score": 7.0, "rules": [], "tactics": [], "text": None, "state": "any",
+         "limit": 50}, "fixed reader (no model)", [], [{"id": "cs-lin-042", "cvss": 8.4, "title": "Canary Document Changed",
+                                                       "timestamp": "2026-12-16T01:00:00Z", "state": "new"}]))
+
+    def look(root):
+        import time
+        mb = next(w for w in _walk(root) if w.winfo_class() == "Menubutton" and "Alerts" in str(w.cget("text")))
+        menu = root.nametowidget(mb.cget("menu"))
+        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+        before = set(str(w) for w in root.winfo_children())
+        menu.invoke(0)
+        root.update()
+        win = root.ask_alerts("high alerts last night?")
+        for _ in range(100):
+            root.update()
+            if "cs-lin-042" in "\n".join(texts(win)):
+                break
+            time.sleep(0.05)
+        new = [w for w in root.winfo_children() if str(w) not in before and w.winfo_class() == "Toplevel"]
+        return labels, ["\n".join(texts(w)) for w in new]
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    labels, windows = seen["result"]
+    assert labels == ["Daily summary (yesterday)", "Today so far", "Ask about the alerts…"]
+    assert "DAILY SUMMARY" in windows[0]
+    assert "UNDERSTOOD AS: score 7 or more" in windows[1] and "cs-lin-042" in windows[1]
+
+
 def test_dashboard_risk_menu_questions_and_assessment(capture, tmp_path, monkeypatch):
     path = str(tmp_path / "risk-profile.json")
     monkeypatch.setattr(cs, "risk_profile_path", lambda user=None: path)

@@ -39,6 +39,8 @@ FEATURES = [
     ("Review of the rare log lines no rule caught: AI leads that quote a real log line", "--log-review", None),
     ("Detection health: logs the rules read, ATT&CK tactics with no rule, evidence not collected", "--detection-health", None),
     ("Log origin: who really wrote the lines that claim a system program (journald trusted fields)", "--log-origin", None),
+    ("Questions about the alerts in your words: the model writes the filter, the program checks and searches", "--alerts-ask", None),
+    ("Daily summary of the detections, also on the desktop once a day", "--summary", None),
     ("Risk register, business impact analysis and treatment", "--risks", None),
     ("Risk in euros (FAIR Monte Carlo)", "--fair", None),
     ("Insurance readiness and third parties", "--insurance", None),

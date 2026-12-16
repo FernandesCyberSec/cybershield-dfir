@@ -4,6 +4,12 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.11] - 2026-12-16
+### Added
+- **Questions about the alerts in your own words** (`cybershield alerts ask "what happened last night?"`, `--alerts-ask`, and Alerts ▾ → Ask about the alerts… on the dashboard). The local model only turns the question into a filter (period, minimum score, rules, ATT&CK tactics, a word, the triage state); the program checks every field (rules and tactics must exist, dates must be dates and in order, the score 0-10, the word stripped of symbols), says what it dropped, runs the search on every recorded detection (also below the queue threshold) and shows how it understood the question. Without the model, or when it does not answer, a fixed reader understands the common phrasings (today, yesterday, last night, this week, last N minutes/hours/days, high/critical, open/closed, cs-lin-NNN, ssh/sudo/usb…), in English and Portuguese.
+- **Daily summary** (`cybershield summary [yesterday|today|YYYY-MM-DD]`, and Alerts ▾ on the dashboard): detections by severity and by rule, the rules seen for the first time ever, what to look at (score 7 or more, decoys, canaries, disk health, forged log lines, and any alert whose origin journald says is not genuine), and the alerts still open. Every number is counted by the program.
+- The desktop notifier shows yesterday's summary once a day, at the first check after 09:00 (`"daily_summary": false` in the configuration turns it off).
+
 ## [5.6.10] - 2026-12-16
 ### Fixed
 - Log origin: 5.6.9 still counted cron's first lines at boot as forged, because it required them to arrive through the service's stdout stream; on Linux Mint 22 they arrive as syslog messages that journald tagged with the details it had cached for that PID while systemd-executor was starting cron. The check no longer depends on the transport: root, systemd's spawner as the executable, and the claimed program's name in brackets. `cybershield logs origin` after installing shows the real fields of those lines.

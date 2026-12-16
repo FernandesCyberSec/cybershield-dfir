@@ -25,6 +25,8 @@
 | Review of the rare log lines no rule caught: AI leads that quote a real log line | yes (`--log-review`) | — | |
 | Detection health: logs the rules read, ATT&CK tactics with no rule, evidence not collected | yes (`--detection-health`) | — | |
 | Log origin: who really wrote the lines that claim a system program (journald trusted fields) | yes (`--log-origin`) | — | |
+| Questions about the alerts in your words: the model writes the filter, the program checks and searches | yes (`--alerts-ask`) | — | |
+| Daily summary of the detections, also on the desktop once a day | yes (`--summary`) | — | |
 | Risk register, business impact analysis and treatment | yes (`--risks`) | — | |
 | Risk in euros (FAIR Monte Carlo) | yes (`--fair`) | — | |
 | Insurance readiness and third parties | yes (`--insurance`) | — | |

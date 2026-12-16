@@ -22,12 +22,13 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
                    [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
                    [--detection-health] [--log-origin [HOURS]] [--log-review]
-                   [--host-accept FILE [FILE ...]] [--leads] [--lead-confirm L-ID] [--lead-reject L-ID]
-                   [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID] [--framing {business,home,nis2}]
-                   [--findings] [--commands] [--assistant-setup] [--assistant-status] [--ask QUESTION]
-                   [--assistant-eval [N]] [--insurance] [--third-parties] [--third-party-set TP-ID]
-                   [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}]
-                   [--privacy-scan] [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
+                   [--host-accept FILE [FILE ...]] [--alerts-ask QUESTION] [--summary [DAY]] [--leads]
+                   [--lead-confirm L-ID] [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui]
+                   [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
+                   [--assistant-setup] [--assistant-status] [--ask QUESTION] [--assistant-eval [N]]
+                   [--insurance] [--third-parties] [--third-party-set TP-ID] [--risk-standards]
+                   [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan]
+                   [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
                    [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
                    [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
                    [--hours HOURS] [--cert PEM] [--key PEM]
@@ -155,6 +156,11 @@ options:
   --host-accept FILE [FILE ...]
                         programs you trust that no package manager knows: their SHA-256 is kept and the
                         analysis warns again if one changes (--forget to undo)
+  --alerts-ask QUESTION
+                        a question about the alerts in your words (what happened last night?): the local
+                        model only writes the filter, the program checks it and searches
+  --summary [DAY]       daily summary of the detections: yesterday (default), today or YYYY-MM-DD (local
+                        time)
   --leads               the review leads, their status and how often the model was right
   --lead-confirm L-ID   you checked the lead and it is a real problem (--note why)
   --lead-reject L-ID    you checked the lead and it is not a problem (--note why)
@@ -292,6 +298,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield alerts explain               = cybershield --explain
   cybershield alerts metrics               = cybershield --metrics
   cybershield alerts explained             = cybershield --explained
+  cybershield alerts ask                   = cybershield --alerts-ask
 
   cybershield risk register                = cybershield --risks
   cybershield risk centre                  = cybershield --risk-centre
@@ -350,6 +357,8 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
 
   cybershield logs review                  = cybershield --log-review
   cybershield logs origin                  = cybershield --log-origin
+
+  cybershield summary                      = cybershield --summary
 
   cybershield detection health             = cybershield --detection-health
 ```
