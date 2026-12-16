@@ -4,6 +4,10 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [5.6.10] - 2026-12-16
+### Fixed
+- Log origin: 5.6.9 still counted cron's first lines at boot as forged, because it required them to arrive through the service's stdout stream; on Linux Mint 22 they arrive as syslog messages that journald tagged with the details it had cached for that PID while systemd-executor was starting cron. The check no longer depends on the transport: root, systemd's spawner as the executable, and the claimed program's name in brackets. `cybershield logs origin` after installing shows the real fields of those lines.
+
 ## [5.6.9] - 2026-12-16
 ### Fixed
 - Log origin: cron's first lines at boot were counted as forged (found by `cybershield logs origin` on Linux Mint 22). systemd opens a service's journal stream before it runs the program, so those lines carry the spawner (`_EXE=/usr/lib/systemd/systemd-executor`, `_COMM=(cron)`, transport `stdout`). They are now confirmed as "started by systemd" when all of that holds and the sender is root; any other program, user or transport is still caught. No cs-lin-043 alert had been raised (5.6.8 was installed after the last boot).

@@ -220,11 +220,11 @@ def test_subcommands_and_content():
     assert cs.expand_subcommand(["host", "review", "x.sh"]) == ["--host-review", "x.sh"]
     assert cs.expand_subcommand(["leads", "confirm", "L-1"]) == ["--lead-confirm", "L-1"]
     assert cs.expand_subcommand(["leads"]) == ["--leads"]
-    assert "host.json" in cs.CONTENT_NAMES and cs.__version__ >= "5.6.0"
+    assert "host.json" in cs.CONTENT_NAMES and cs._version_tuple(cs.__version__) >= cs._version_tuple("5.6.0")
     for f in ("tools/content_pack.py", "tools/build_linux_installer.sh", "linux/install-linux.sh"):
         assert "host.json" in open(os.path.join(ROOT, f), encoding="utf-8").read(), f
     meta = json.load(open(os.path.join(ROOT, "rules", "content.json")))
-    assert meta["engine_min"] >= "5.6.0"
+    assert cs._version_tuple(meta["engine_min"]) >= cs._version_tuple("5.6.0")
     assert stat.S_IMODE(0o600) == 0o600
 
 

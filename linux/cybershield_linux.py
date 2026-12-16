@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.6.9"
+__version__ = "5.6.10"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2144,9 +2144,9 @@ LOG_SENDERS = {
 ROOT_SENDERS = {"sshd", "sshd-session", "sshd-auth", "systemd-logind", "CRON", "cron", "auditd", "useradd", "usermod",
                 "userdel", "groupadd", "groupdel", "groupmod", "chpasswd", "lightdm"}
 KERNEL_TRANSPORTS = {"kernel", "audit"}
-# systemd opens a service's journal stream before it runs the program: lines written at start-up through that stream
-# carry the spawner's executable and the name in brackets, e.g. _EXE=/usr/lib/systemd/systemd-executor, _COMM=(cron)
-# (seen on Linux Mint 22 at boot). Only systemd itself (PID 1, root) can be that sender.
+# A service's first lines can carry the details of systemd's spawner instead of the program's: journald caches each
+# sender's details by PID and read them while systemd-executor was still preparing the program (seen on Linux Mint 22
+# at boot: _EXE=/usr/lib/systemd/systemd-executor, _COMM=(cron), uid 0). Only systemd (root) can be that sender.
 SYSTEMD_SPAWNERS = {"/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd", "/lib/systemd/systemd-executor",
                     "/lib/systemd/systemd"}
 JOURNAL_FIELDS = ("MESSAGE", "SYSLOG_IDENTIFIER", "SYSLOG_PID", "_EXE", "_COMM", "_UID", "_PID", "_TRANSPORT",
@@ -2180,9 +2180,9 @@ def log_origin(entry):
     comm = _jstr(entry.get("_COMM"))
     names = {os.path.basename(x)[:15] for x in expected}
     inner = comm[1:].rstrip(")") if comm.startswith("(") else ""      # "(cron)"; a long name loses its ")" at 15
-    if exe in SYSTEMD_SPAWNERS and transport == "stdout" and uid == "0" and len(inner) >= 3 \
+    if exe in SYSTEMD_SPAWNERS and uid == "0" and len(inner) >= 3 \
             and any(os.path.basename(x).startswith(inner) for x in expected):
-        return "verified", f"{ident} started by systemd (its log stream opened by {exe} just before the program ran)"
+        return "verified", f"{ident} started by systemd (journald still had the details of {exe}, which started it)"
     if exe:
         if exe in expected:
             return "verified", f"{exe} (uid {uid or '?'}, pid {_jstr(entry.get('_PID')) or '?'})"

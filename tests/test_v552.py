@@ -165,7 +165,7 @@ def test_subcommands_are_the_same_as_their_flags():
 
 def test_content_version_needs_this_engine():
     meta = json.loads(read("rules/content.json"))
-    assert meta["content_version"] >= "2026.12.14.1" and meta["engine_min"] >= "5.5.2"
+    assert meta["content_version"] >= "2026.12.14.1" and cs._version_tuple(meta["engine_min"]) >= cs._version_tuple("5.5.2")
     assert "citations.json" in cs.CONTENT_NAMES
     for f in ("tools/content_pack.py", "tools/build_linux_installer.sh", "linux/install-linux.sh"):
         assert "citations.json" in read(f), f
