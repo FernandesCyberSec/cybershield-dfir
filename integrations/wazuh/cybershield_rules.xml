@@ -454,6 +454,16 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100258" level="8">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-044$</field>
+    <description>CyberShield cs-lin-044: Log Line Speaks to an AI Reviewer (Indirect Prompt Injection) on $(host) (score 6.1)</description>
+    <mitre>
+      <id>T1698</id>
+    </mitre>
+    <group>linux,sigma,medium,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>

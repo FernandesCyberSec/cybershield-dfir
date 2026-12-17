@@ -186,6 +186,11 @@ else
     done
 fi
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
+# CyberShield's own YARA rules (MIT, technique rules): used by the quarantine and an alert's file details.
+install -d -o root -g root -m 0755 "$ETC_DIR/yara"
+for y in "$REPO_ROOT"/rules/yara/*.yar; do
+    [ -f "$y" ] && install -o root -g root -m 0644 "$y" "$ETC_DIR/yara/$(basename "$y")"
+done
 [ -f "$REPO_ROOT/DISCLAIMER.md" ] && install -o root -g root -m 0644 "$REPO_ROOT/DISCLAIMER.md" "$ETC_DIR/DISCLAIMER.md"
 [ -f "$REPO_ROOT/integrations/attack/attack_groups.json" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/attack_groups.json" "$ETC_DIR/attack_groups.json"
 [ -f "$REPO_ROOT/integrations/attack/LICENSE-ATTACK.txt" ] && install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/LICENSE-ATTACK.txt" "$ETC_DIR/LICENSE-ATTACK.txt"

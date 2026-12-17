@@ -52,6 +52,6 @@ def build(outdir, root=ROOT):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):      # '--help' or '--check' is not an output folder
         sys.exit(__doc__)
     print(build(sys.argv[1]))

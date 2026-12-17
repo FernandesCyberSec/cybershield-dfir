@@ -19,13 +19,29 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 
 ## 🖼️ Visual Preview
 
-| Triage console (3 tabs) | Exported report |
+![Dashboard: status lights, the most severe detections, activities and a side bar for every function](docs/dashboard-preview.png)
+
+| Triage console (8 tabs) | Exported report |
 | :---: | :---: |
 | ![SOC Triage Console](docs/console-preview.png) | ![Forensic PDF Report](docs/forensic-report.png) |
 
-> Screenshots are from v4.0; labels changed slightly since then (for example "RAM Dump" is now "Volatile State").
+> The dashboard and the console are from v5.7.0, shown with demonstration data (sample alerts, every sensor green); the
+> report is from v4.0. Where the project is going, and what is out of scope and why: [ROADMAP.md](ROADMAP.md).
 
 ---
+
+## 🧠 Version 5.7: evidence and defence in the age of AI
+
+- **Evidence that outlives the logs.** An alert keeps its event's raw auditd records, and their SHA-256 is sealed in its
+  HMAC-chained vault entry (`cybershield --evidence N`). The self-check says how far back each log really goes.
+- **A local model protected by construction** (OWASP Top 10 for LLM Applications 2025). It produces constrained output
+  with no field for a verdict, and untrusted text is spotlighted. Lines that speak to an AI never reach it. It runs in a
+  sandboxed, hash-checked service with no network, and `--assistant-redteam` attacks it to show what got through.
+- **The model in defence, never in charge.** `--session-story N` explains a login session, and every sentence cites its
+  commands. `--report-coverage FILE` shows which techniques of a threat report this computer's rules would see. The
+  model only ever raises attention.
+- **AI-era detections:** cs-lin-044, indirect prompt injection in the system log (ATT&CK T1698), next to cs-lin-026, 027
+  and 033. CyberShield's own YARA rules (MIT) are included.
 
 ## ✅ What it actually does
 

@@ -6,40 +6,43 @@ The same text as `cybershield --help` and `cybershield --commands`.
 ## Options
 
 ```text
-usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--close-rule RULE]
-                   [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases]
-                   [--quarantine PATH] [--restore QID] [--quarantine-list] [--metrics] [--triage [N]]
-                   [--demo] [--block IP] [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
-                   [--verify-report FILE] [--timestamp-report FILE] [--sign-report FILE]
-                   [--review-report FILE] [--supplement FILE] [--reports] [--report-guide] [--coverage]
-                   [--top N] [--actors] [--explain RULE] [--scan {quick,full}] [--dashboard] [--doctor]
-                   [--notify] [--version] [--update-content [PACK]] [--check-content [PACK]]
-                   [--rollback-content] [--trust-content-key FILE.pub] [--case-studies] [--replay CASE]
-                   [--academy [MODULE]] [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]]
-                   [--except RULE] [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE]
-                   [--controls [CTL-ID]] [--set-evidence-dir FOLDER] [--archive-evidence FOLDER]
-                   [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
-                   [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
-                   [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
-                   [--detection-health] [--log-origin [HOURS]] [--log-review]
-                   [--host-accept FILE [FILE ...]] [--alerts-ask QUESTION] [--summary [DAY]] [--leads]
-                   [--lead-confirm L-ID] [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui]
-                   [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
-                   [--assistant-setup] [--assistant-status] [--ask QUESTION] [--assistant-eval [N]]
-                   [--insurance] [--third-parties] [--third-party-set TP-ID] [--risk-standards]
-                   [--risk-report [FILE]] [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan]
-                   [--risk-profile] [--learn-level {beginner,practitioner,expert,auto}]
-                   [--think-first {on,off}] [--maintenance MINUTES] [--seal] [--decoys] [--changes]
-                   [--explained] [--disclaimer] [--verdict {benign,fp,tp}] [--note NOTE] [--all]
-                   [--hours HOURS] [--cert PEM] [--key PEM]
-                   [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
-                   [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
-                   [--level {beginner,practitioner,expert}] [--rto RTO] [--rpo RPO] [--mtpd MTPD]
-                   [--achieved-rto ACHIEVED_RTO] [--achieved-rpo ACHIEVED_RPO] [--mbco MBCO] [--closed]
-                   [--network] [--forget] [--json] [--server SERVER] [--model MODEL] [--threads THREADS]
-                   [--about ABOUT] [--tutor] [--lef LEF] [--loss LOSS] [--reset]
-                   [--used {yes,partly,no,n/a}] [--mfa {yes,partly,no,n/a}] [--recovery {yes,partly,no,n/a}]
-                   [--copy {yes,partly,no,n/a}] [--fallback {yes,partly,no,n/a}] [--before BEFORE] [--deep]
+usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--evidence REF]
+                   [--close-rule RULE] [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]]
+                   [--reopen REF] [--cases] [--quarantine PATH] [--restore QID] [--quarantine-list]
+                   [--metrics] [--triage [N]] [--demo] [--block IP] [--seal-report FILE]
+                   [--opensnitch-logging] [--set-auto-open SCORE] [--verify-report FILE]
+                   [--timestamp-report FILE] [--sign-report FILE] [--review-report FILE] [--supplement FILE]
+                   [--reports] [--report-guide] [--coverage] [--top N] [--actors] [--explain RULE]
+                   [--scan {quick,full}] [--dashboard] [--doctor] [--notify] [--version]
+                   [--update-content [PACK]] [--check-content [PACK]] [--rollback-content]
+                   [--trust-content-key FILE.pub] [--case-studies] [--replay CASE] [--academy [MODULE]]
+                   [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]] [--except RULE]
+                   [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE] [--controls [CTL-ID]]
+                   [--set-evidence-dir FOLDER] [--archive-evidence FOLDER] [--risks [RSK-ID]]
+                   [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia] [--bia-set AST-ID]
+                   [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]] [--fair-set RSK-ID]
+                   [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]] [--detection-health]
+                   [--log-origin [HOURS]] [--log-review] [--host-accept FILE [FILE ...]]
+                   [--alerts-ask QUESTION] [--summary [DAY]] [--leads] [--lead-confirm L-ID]
+                   [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID]
+                   [--framing {business,home,nis2}] [--findings] [--commands] [--assistant-setup]
+                   [--assistant-status] [--assistant-harden] [--assistant-verify] [--session-story SES]
+                   [--session-start SESSION_START] [--report-coverage FILE] [--assistant-redteam]
+                   [--ask QUESTION] [--assistant-eval [N]] [--insurance] [--third-parties]
+                   [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID]
+                   [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
+                   [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
+                   [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
+                   [--verdict {benign,fp,tp,undetermined}] [--note NOTE] [--all] [--hours HOURS]
+                   [--cert PEM] [--key PEM] [--outcome {agreed,agreed-with-comments,disagreed}] [--yes]
+                   [--to PATH] [--step STEP] [--result {done,skipped,not-applicable}] [--match MATCH]
+                   [--days DAYS] [--reason REASON] [--level {beginner,practitioner,expert}] [--rto RTO]
+                   [--rpo RPO] [--mtpd MTPD] [--achieved-rto ACHIEVED_RTO] [--achieved-rpo ACHIEVED_RPO]
+                   [--mbco MBCO] [--closed] [--network] [--forget] [--json] [--server SERVER]
+                   [--model MODEL] [--threads THREADS] [--about ABOUT] [--tutor] [--lef LEF] [--loss LOSS]
+                   [--reset] [--used {yes,partly,no,n/a}] [--mfa {yes,partly,no,n/a}]
+                   [--recovery {yes,partly,no,n/a}] [--copy {yes,partly,no,n/a}]
+                   [--fallback {yes,partly,no,n/a}] [--before BEFORE] [--deep]
                    [--option {mitigate,transfer,accept,avoid}] [--owner OWNER] [--due DUE]
                    [--activity ACT-ID] [--layer FILE]
 
@@ -51,7 +54,9 @@ options:
   --verify              verify the audit vault (root)
   --list [N]            list the N most recent alerts (with --all: every detection)
   --ack REF             acknowledge an alert (number from --list or digest prefix; root)
-  --close REF           close an alert with --verdict tp|fp|benign (root)
+  --close REF           close an alert with --verdict tp|fp|benign|undetermined (root)
+  --evidence REF        the raw records an alert rests on, checked against the SHA-256 sealed in its vault
+                        entry (alert number from --list or digest; sudo checks the seal)
   --close-rule RULE     close every open alert of one rule with --verdict and --note (root; --before TIME
                         limits it to alerts up to then); each is recorded in the vault
   --prove-it [RULE ...]
@@ -179,6 +184,20 @@ options:
   --assistant-setup     set up the local assistant: --server PATH-TO-llama-server --model FILE.gguf
                         [--threads N]; records the model's SHA-256 and starts a user service on 127.0.0.1
   --assistant-status    is the local assistant ready, and with which model
+  --assistant-harden    root: run the local model as a sandboxed system service (network to localhost only)
+                        that checks the SHA-256 of the model and of llama-server before it starts
+  --assistant-verify    the model and llama-server match the SHA-256 recorded when hardened (the service
+                        runs this before every start)
+  --session-story SES   what one login session did: its commands, phases and speed by fixed rules, then a
+                        short account by the local model whose every sentence cites the commands (sudo)
+  --session-start SESSION_START
+                        with --session-story: from when (ausearch -ts: today, recent = 10 minutes, boot,
+                        yesterday, this-week)
+  --report-coverage FILE
+                        read a threat report (text) and show which of its ATT&CK techniques this computer's
+                        rules would see; the model proposes, each with a quote the program checks
+  --assistant-redteam   attack your own assistant with prompt injections hidden in log lines and files, and
+                        report what they changed (takes a few minutes on the CPU)
   --ask QUESTION        ask the local assistant; answers only from CyberShield's own data (--about RSK-
                         ID|CTL-ID|TP-ID|alert digest, --tutor to give your hypothesis first)
   --assistant-eval [N]  how often the assistant agrees with your verdicts on N alerts you already closed
@@ -223,7 +242,7 @@ options:
   --explained           detections marked as explained (package, installer or maintenance window), with why
                         and how to check it yourself (see --hours; default 30 days)
   --disclaimer          show the disclaimer (English and Portuguese)
-  --verdict {benign,fp,tp}
+  --verdict {benign,fp,tp,undetermined}
                         verdict for --close
   --note NOTE           analyst note for --ack/--close/--reopen, or the comment of --review-report
   --all                 with --list: every detection in the SIEM export, also below the threshold
@@ -294,6 +313,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield alerts triage                = cybershield --triage
   cybershield alerts close                 = cybershield --close
   cybershield alerts close-rule            = cybershield --close-rule
+  cybershield alerts evidence              = cybershield --evidence
   cybershield alerts reopen                = cybershield --reopen
   cybershield alerts explain               = cybershield --explain
   cybershield alerts metrics               = cybershield --metrics
@@ -330,11 +350,16 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield detect map                   = cybershield --attack-map
   cybershield detect coverage              = cybershield --coverage
   cybershield detect actors                = cybershield --actors
+  cybershield detect report                = cybershield --report-coverage
 
   cybershield assistant ask                = cybershield --ask
   cybershield assistant setup              = cybershield --assistant-setup
   cybershield assistant status             = cybershield --assistant-status
   cybershield assistant eval               = cybershield --assistant-eval
+  cybershield assistant harden             = cybershield --assistant-harden
+  cybershield assistant verify             = cybershield --assistant-verify
+  cybershield assistant redteam            = cybershield --assistant-redteam
+  cybershield assistant session            = cybershield --session-story
 
   cybershield learn academy                = cybershield --academy
   cybershield learn lesson                 = cybershield --lesson

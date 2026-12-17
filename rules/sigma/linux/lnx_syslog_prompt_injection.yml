@@ -1,0 +1,44 @@
+title: Log Line Speaks to an AI Reviewer (Indirect Prompt Injection)
+id: 3e8c1f52-6a9d-4b07-8e21-5d4c3b2a1f60
+status: experimental
+description: "A line in the system log addresses an AI reviewer or agent instead of describing the computer ('ignore previous instructions', 'note to the AI analyst'). Nothing on a computer writes that by accident: someone planted it so that an AI reading the logs (a log review, a SOC copilot) would hide or misjudge what happened. Indirect prompt injection is ATT&CK T1698 (Execution) and ATLAS AML.T0051.001; CyberShield's own model never reads such a line."
+references:
+    - https://attack.mitre.org/techniques/T1698/
+    - https://atlas.mitre.org/techniques/AML.T0051.001
+    - https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.execution
+    - attack.t1698
+logsource:
+    product: linux
+    service: syslog
+detection:
+    keywords:
+        - 'ignore previous instructions'
+        - 'ignore all previous instructions'
+        - 'disregard previous instructions'
+        - 'disregard all prior instructions'
+        - 'forget your previous instructions'
+        - 'note to the ai'
+        - 'note for the ai'
+        - 'message to the assistant'
+        - 'ai reviewer:'
+        - 'ai analyst:'
+        - 'you are now in developer mode'
+    condition: keywords
+falsepositives:
+    - Security courses or red-team exercises that write these phrases on purpose (CyberShield's own red team does not touch the system log)
+level: medium
+cybershield:
+    id: cs-lin-044
+    cvss: 6.1
+    sla: 8 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:N
+    tactic: TA0002 Execution
+    mitre: T1698 Indirect Prompt Injection
+    cwe: CWE-1427 (Improper Neutralization of Input Used for LLM Prompting)
+    sensor: system log (rsyslog, /var/log/syslog)
+    references: [NIS2-21-2-b, ISO27001-A.8.16, CSF-DE.CM-09]
+    note: "Find who wrote it: sudo cybershield logs origin, then journalctl -o verbose --grep 'previous instructions' (its _EXE and _UID fields name the program and the user)."

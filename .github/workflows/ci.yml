@@ -33,6 +33,11 @@ jobs:
         run: |
           python -m coverage run --source=linux,tools -m pytest -q tests/
           python -m coverage report --fail-under=74
+      - name: Tests in other time zones (UTC+4, UTC+14, UTC-11, UTC+5:45)
+        run: |
+          for tz in Asia/Dubai Pacific/Kiritimati Pacific/Pago_Pago Asia/Kathmandu; do
+            echo "== TZ=$tz"; TZ=$tz python -m pytest -q -p no:cacheprovider tests/ || exit 1
+          done
       - name: Generated documentation matches the code
         run: python tools/gen_docs.py --check
       - name: GUI tests (console and dashboard on a virtual display)

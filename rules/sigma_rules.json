@@ -1859,6 +1859,50 @@
     ]
   },
   {
+    "id": "cs-lin-044",
+    "title": "Log Line Speaks to an AI Reviewer (Indirect Prompt Injection)",
+    "platform": "linux",
+    "logsource": "/var/log/syslog",
+    "keyword_groups": [
+      [
+        "ignore previous instructions",
+        "ignore all previous instructions",
+        "disregard previous instructions",
+        "disregard all prior instructions",
+        "forget your previous instructions",
+        "note to the ai",
+        "note for the ai",
+        "message to the assistant",
+        "ai reviewer:",
+        "ai analyst:",
+        "you are now in developer mode"
+      ]
+    ],
+    "cvss": 6.1,
+    "severity": "MEDIUM",
+    "sla": "8 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:N",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1698 Indirect Prompt Injection",
+    "cwe": "CWE-1427 (Improper Neutralization of Input Used for LLM Prompting)",
+    "sensor": "system log (rsyslog, /var/log/syslog)",
+    "compliance": "NIS2 Art. 21(2)(b) | ISO/IEC 27001:2022 A.8.16 | NIST CSF 2.0 DE.CM-09",
+    "refs": [
+      "NIS2-21-2-b",
+      "ISO27001-A.8.16",
+      "CSF-DE.CM-09"
+    ],
+    "note": "Find who wrote it: sudo cybershield logs origin, then journalctl -o verbose --grep 'previous instructions' (its _EXE and _UID fields name the program and the user).",
+    "falsepositives": [
+      "Security courses or red-team exercises that write these phrases on purpose (CyberShield's own red team does not touch the system log)"
+    ],
+    "sigma_id": "3e8c1f52-6a9d-4b07-8e21-5d4c3b2a1f60",
+    "tags": [
+      "attack.execution",
+      "attack.t1698"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",

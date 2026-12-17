@@ -69,7 +69,9 @@ def _runner(c):
     return ""
 
 
-def test_attack_map_colours_by_what_was_shown_here(tmp_path):
+def test_attack_map_colours_by_what_was_shown_here(tmp_path, monkeypatch):
+    real = os.path.exists                       # the same answer whether or not this computer has an auth.log
+    monkeypatch.setattr(os.path, "exists", lambda p: True if p == "/var/log/auth.log" else real(p))
     proofs = {"cs-lin-014": {"lab_id": "LAB-1", "detected": True, "seconds": 41, "age_days": 2},
               "cs-lin-019": {"lab_id": "LAB-2", "detected": False, "seconds": None, "age_days": 0},
               "cs-lin-015": {"lab_id": "LAB-3", "detected": True, "seconds": 50, "age_days": 200}}

@@ -787,6 +787,25 @@
       ]
     },
     {
+      "techniqueID": "T1698",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Indirect Prompt Injection | rules: cs-lin-044 | Linux: samples | labelled samples: 2",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-lin-044"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1699",
       "tactic": "execution",
       "score": 2,

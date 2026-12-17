@@ -469,3 +469,74 @@ def test_dashboard_host_window_shows_findings_with_steps_and_leads(capture, tmp_
     for part in ("Score 40/100", "How to fix it, step by step", "sudo apt upgrade", "Check the fix", "Undo", "For you:",
                  "Copy the fix commands", "Review a script or config", "Review the logs", "Quick analysis"):
         assert part in text, part
+
+
+# ---- v5.7.0: every function visible at any width, and readable colours (WCAG 2.2) -----------------------------------------
+def test_palette_meets_wcag_contrast():
+    for a, b in cs.GUI_TEXT_PAIRS:
+        assert cs.gui_contrast(a, b) >= 4.5, (a, b, round(cs.gui_contrast(a, b), 2))       # SC 1.4.3
+    for a, b in cs.GUI_EDGE_PAIRS:
+        assert cs.gui_contrast(a, b) >= 3.0, (a, b, round(cs.gui_contrast(a, b), 2))       # SC 1.4.11
+    for colour in cs.DASH_STATUS_COLOURS.values():
+        assert cs.gui_contrast(colour, "card") >= 3.0
+    for _, _, bg, fg in cs.SEVERITY_BANDS:
+        assert cs.gui_contrast(fg, bg) >= 4.5
+
+
+def test_light_names_are_never_cut_in_the_middle():
+    assert cs.light_name("Layer network intrusion detection (Suricata)") == "Suricata"
+    assert cs.light_name("Log /var/log/suricata/fast.log") == "Log fast.log"
+    assert cs.light_name("Audit vault") == "Audit vault"
+    assert cs.light_name("Layer Wazuh agent (central logs)") == "Wazuh agent"
+    assert cs.light_name("Content (rules, playbooks, Academy)") == "Content"
+    assert cs.light_name("Layer kernel audit (auditd)") == "auditd" and cs.light_name("Clock (NTP)") == "Clock (NTP)"
+    assert cs.light_name("Layer daily file integrity check (AIDE)") == "AIDE"
+
+
+def test_dashboard_side_bar_fits_a_small_window(capture, tmp_path):
+    def look(root):
+        root.geometry("1000x620")
+        root.update()
+        rw, rh = root.winfo_width(), root.winfo_height()
+        out = []
+        for b in root.side_buttons:
+            x, y = b.winfo_rootx() - root.winfo_rootx(), b.winfo_rooty() - root.winfo_rooty()
+            out.append((str(b.cget("text")), b.winfo_ismapped(), x >= 0 and y >= 0 and x + b.winfo_width() <= rw
+                        and y + b.winfo_height() <= rh, b.winfo_reqwidth() <= b.winfo_width()))
+        return out
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    names = [n for n, *_ in seen["result"]]
+    assert any("Learn" in n for n in names) and any("Alerts" in n for n in names) and any("Risk" in n for n in names)
+    assert all(m and inside and whole for _, m, inside, whole in seen["result"]), seen["result"]
+
+
+def test_every_window_uses_the_dark_theme(capture, tmp_path):
+    def look(root):
+        from tkinter import ttk
+        st = ttk.Style(root)
+        return (st.lookup("TNotebook.Tab", "background"), st.lookup("TCombobox", "fieldbackground", ["readonly"]),
+                st.lookup("TCombobox", "foreground", ["readonly"]), st.lookup("TCheckbutton", "background"))
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    tab, field, text, check = seen["result"]
+    P = cs.GUI_PALETTE
+    assert tab == P["tab"] and field == P["card"] and text == P["fg"] and check == P["bg"]
+    assert cs.gui_contrast(text, field) >= 4.5
+
+
+def test_dashboard_system_menu_runs_the_self_check(capture, tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(cs.threading.Thread, "start", lambda self: started.append(self))   # the work itself is not run here
+
+    def look(root):
+        mb = next(w for w in _walk(root) if w.winfo_class() == "Menubutton" and "System" in str(w.cget("text")))
+        menu = root.nametowidget(mb.cget("menu"))
+        labels = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+        menu.invoke(2)                                    # the self-check: the side bar waits while it runs
+        root.update()
+        return labels, [str(b.cget("state")) for b in root.side_buttons]
+    seen = capture(look)
+    cs.launch_dashboard(_cfg(tmp_path), refresh_ms=3_600_000)
+    labels, states = seen["result"]
+    assert len(labels) == 4 and "Self-check (root)" in labels and set(states) == {"disabled"} and started

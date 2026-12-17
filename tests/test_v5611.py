@@ -194,11 +194,13 @@ def test_cli(tmp_path):
 def test_the_models_filter_must_come_from_the_question(tmp_path):
     """Seen on the real model: 'cs-lin-019 ontem' became last night 20:00-07:00, plus the word 'System Log' and the
     state 'open' that nobody asked for, and nothing was found. Every part must come from the question."""
-    cfg = make_vault(tmp_path, ROWS + [rec("cs-lin-019", 8.6, "System Log Deleted or Truncated", at(hours=25), "f6" * 32)])
+    noon = (NOW.astimezone() - timedelta(days=1)).replace(hour=12, minute=0)          # yesterday at noon, local time
+    when = noon.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cfg = make_vault(tmp_path, ROWS + [rec("cs-lin-019", 8.6, "System Log Deleted or Truncated", when, "f6" * 32)])
 
     def http(url, path, body=None, timeout=0):
         return {"choices": [{"message": {"content": json.dumps({
-            "since": (NOW - timedelta(hours=14)).astimezone().strftime("%Y-%m-%dT20:00"),
+            "since": (NOW.astimezone() - timedelta(days=1)).strftime("%Y-%m-%dT20:00"),   # last night, in any time zone
             "until": NOW.astimezone().strftime("%Y-%m-%dT07:00"), "min_score": 0, "rules": ["cs-lin-019"],
             "tactics": [], "text": "System Log", "state": "open", "limit": 50})}, "finish_reason": "stop"}]}
     f, how, notes, hits = cs.ask_alerts(cfg, "cs-lin-019 ontem", http=http, conf={"model": "/m"}, now=NOW, rules=RULES)

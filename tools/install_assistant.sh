@@ -19,14 +19,20 @@ for t in gh curl sha256sum python3; do command -v "$t" >/dev/null || { echo "Mis
 mkdir -p "$DIR" && chmod 700 "$DIR" && cd "$DIR"
 
 echo "== llama.cpp (llama-server)"
-# The newest release that has the Ubuntu x64 CPU build, with GitHub's own SHA-256 of the file.
-read -r TAG ASSET DIGEST < <(gh api 'repos/ggml-org/llama.cpp/releases?per_page=15' | python3 -c '
+# A pinned release, the one CyberShield was tested with, so an install can be repeated byte for byte (reproducible;
+# OpenSSF Scorecard 'Pinned-Dependencies'). LLAMA_TAG=latest takes the newest release with an Ubuntu x64 CPU build.
+LLAMA_TAG="${LLAMA_TAG:-b13269}"
+if [ "$LLAMA_TAG" = "latest" ]; then RELEASES='repos/ggml-org/llama.cpp/releases?per_page=15'
+else RELEASES="repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG"; fi
+# GitHub's own SHA-256 of the file is checked after the download.
+read -r TAG ASSET DIGEST < <(gh api "$RELEASES" | python3 -c '
 import json, re, sys
-for rel in json.load(sys.stdin):
+data = json.load(sys.stdin)
+for rel in (data if isinstance(data, list) else [data]):
     for a in rel.get("assets", []):
         if re.fullmatch(r"llama-.*-bin-ubuntu-x64\.(tar\.gz|zip)", a["name"]) and (a.get("digest") or "").startswith("sha256:"):
             print(rel["tag_name"], a["name"], a["digest"][7:]); sys.exit(0)
-sys.exit("no Ubuntu x64 build with a SHA-256 in the last 15 releases")')
+sys.exit("no Ubuntu x64 build with a SHA-256 in that release")')
 echo "   release $TAG, $ASSET"
 if [ ! -d "llama-$TAG" ]; then
   rm -rf dl && mkdir dl

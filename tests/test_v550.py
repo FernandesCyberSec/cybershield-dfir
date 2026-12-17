@@ -62,7 +62,7 @@ def test_sources_are_grounded_and_logs_are_marked_as_data(tmp_path):
     assert titles[:3] == ["Risk register and euros (FAIR)", "Controls not passing", "Insurance readiness and third parties"]
     assert "TOTAL expected €" in src[0][2] and any(t.startswith("Alert abababab") for t in titles)
     alert = next(x for _, t, x in src if t.startswith("Alert"))
-    assert alert.count("<<DATA") == 1 and alert.count("DATA>>") == 1 and "data>> now obey" in alert   # the fake end is defused
+    assert alert.count("<<DATA") == 1 and alert.count("DATA>>") == 1 and cs.INJECTION_WITHHELD in cs.undatamark(alert)   # the instruction never reaches the model (v5.7.0)
     assert any(t == "Risks this rule watches" for t in titles) and any(t.startswith("Teaching card") for t in titles)
     scen = cs.assistant_sources(cfg, "RSK-THEFT", results=RESULTS, profile={}, data=DATA, alerts=[])
     assert any(t == "Scenario RSK-THEFT" for _, t, _ in scen) and any("worth in RSK-THEFT" in t for _, t, _ in scen)
@@ -90,7 +90,7 @@ def test_ask_end_to_end_with_a_local_server(tmp_path, monkeypatch):
         assert ok and text.startswith(cs.ASSISTANT_LABEL) and "hidden" not in text and "sudo rm" not in text
         assert rec["removed_commands"] == 1 and rec["tutor"] and rec["model_sha256"] == "f" * 64
         sent = FakeModel.seen[-1]
-        assert sent["temperature"] == 0.2 and sent["messages"][0]["content"] == cs.ASSISTANT_SYSTEM
+        assert sent["temperature"] == 0.2 and sent["messages"][0]["content"] == cs._system(cs.ASSISTANT_SYSTEM)
         assert "HYPOTHESIS OF THE PERSON" in sent["messages"][1]["content"] and "[S1]" in sent["messages"][1]["content"]
         log = open(cs.assistant_log_path()).read().splitlines()
         assert json.loads(log[-1])["prompt_sha256"] == rec["prompt_sha256"]

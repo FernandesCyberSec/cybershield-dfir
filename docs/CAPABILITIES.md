@@ -5,7 +5,7 @@
 
 | Capability | Linux | Windows | Source |
 |---|---|---|---|
-| Detection rules (Sigma, compiled) | 43 | 5 | `rules/sigma_rules.json` |
+| Detection rules (Sigma, compiled) | 44 | 5 | `rules/sigma_rules.json` |
 | Tamper-evident audit vault (HMAC-chained log, head file, mirror) | yes (`--verify`) | yes (`Test-CsVault`) | |
 | Triage console (graphical) | yes (`--triage`) | yes (`Show-TriageConsole`) | |
 | Containment: block an IP address in the firewall | yes (`--block`) | yes (`Block-AttackerIP`) | |

@@ -130,7 +130,7 @@ def test_compiler_rejects_what_engines_cannot_evaluate(tmp_path, detection, mess
 def test_compiler_escapes_and_unknown_logsource(tmp_path):
     rules = sc.compile_rules(write_rule(tmp_path, BASE + "detection:\n    a: ['lit\\*eral']\n    condition: a\n"))
     assert rules[0]["keyword_groups"] == [["lit*eral"]]
-    bad = BASE.replace("service: auth", "service: syslog") + "detection:\n    a: ['x']\n    condition: a\n"
+    bad = BASE.replace("service: auth", "service: kernel") + "detection:\n    a: ['x']\n    condition: a\n"
     with pytest.raises(sc.CompileError, match="unsupported logsource"):
         sc.compile_rules(write_rule(tmp_path, bad))
 
