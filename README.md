@@ -4,6 +4,7 @@
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
 ![Purpose](https://img.shields.io/badge/purpose-education%20%26%20lab-orange)
 ![AI-assisted](https://img.shields.io/badge/built%20with-AI%20assistance-blueviolet)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/FernandesCyberSec/cybershield-dfir/badge)](https://scorecard.dev/viewer/?uri=github.com/FernandesCyberSec/cybershield-dfir)
 
 **CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows**, in international English. It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
 
@@ -29,6 +30,22 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 > report is from v4.0. Where the project is going, and what is out of scope and why: [ROADMAP.md](ROADMAP.md).
 
 ---
+
+## 🧭 Version 6.0: from one computer's monitor to a case
+
+- **Evidence that outlives the logs.** A black box copies every log line the service reads outside /var/log,
+  append-only, with hourly checkpoints in the vault (`--blackbox-verify`). `--offline-copy DIR` puts the vault and the
+  black box on a disk you plug in only for the copy. Every acquisition is timestamped by an independent authority
+  (RFC 3161) and sealed the moment it ends.
+- **Memory images.** `sudo cybershield --memory-image DIR` uses AVML (Microsoft, MIT, SHA-256 pinned) and writes the
+  image to another disk, as a case that is hashed, timestamped and sealed at once.
+- **One timeline.** `--timeline` puts the vault, every program run (as process trees), logins and sudo, file integrity,
+  Suricata and the self-check on one UTC clock, and `--timeline-csv` exports it for Timesketch. `--import-logs DIR` runs
+  another computer's logs through the same rules, without changing them.
+- **The host in context.** `--host-analyse deep` reads Lynis's nightly report, shows what changed since the last one, and
+  says when this computer explains a finding. Alerts raised during a maintenance window say so and keep their score.
+- **Quality you can check:** fuzzing of every log parser, OpenSSF Scorecard, every GitHub Action pinned by SHA, and the
+  engine's source in 51 reviewable parts joined into the one file that is installed.
 
 ## 🧠 Version 5.7: evidence and defence in the age of AI
 
@@ -57,7 +74,7 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 | **Mapping** | Every rule tagged with **MITRE ATT&CK®** v20 (tactic + technique); coverage layer for the ATT&CK Navigator and `--coverage` | Same rules and layer, `-Coverage` |
 | **Reports** | Forensic PDF (summary page + annexes A–K) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
 
-**Not included (manual steps shown in the console):** full-RAM or process memory acquisition (use AVML/LiME, `gcore`, ProcDump or WinPmem), disk imaging, legal-grade chain of custody.
+**Not included (manual steps shown in the console):** process memory dumps (`gcore`, ProcDump), memory images on Windows (WinPmem), disk imaging, legal-grade chain of custody. Full-RAM images on Linux: `sudo cybershield --memory-image DIR` (AVML).
 
 **About the scores:** each rule assigns a 0–10 severity on the CVSS scale and an illustrative vector. These are *rule-level risk scores*, not CVSS assessments of a vulnerability, and alerts no longer cite unrelated CVEs.
 
@@ -68,7 +85,8 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 ```text
 cybershield-dfir/
 ├── linux/
-│   ├── cybershield_linux.py   # daemon, vault, rules engine, triage console, reports
+│   ├── cybershield_linux.py   # daemon, vault, rules engine, triage console, reports (joined from src/)
+│   ├── src/                   # the same engine in 51 parts, one per section (tools/join_source.py)
 │   ├── install-linux.sh       # installer (interactive or --yes), systemd unit, group & key
 │   └── uninstall-linux.sh     # removes the service; keeps the vault unless you say otherwise
 ├── windows/
@@ -83,6 +101,7 @@ cybershield-dfir/
 ├── tools/wazuh_rules.py       # engine JSON → Wazuh rules
 ├── tools/attack_layer.py      # engine JSON + validation evidence → ATT&CK Navigator layer and coverage picture
 ├── tools/build_linux_installer.sh  # single-file Linux installer (dist/*.run)
+├── tools/join_source.py       # joins linux/src into linux/cybershield_linux.py, byte for byte (--check in CI)
 ├── emulation/                 # Atomic Red Team plan, harness (run_emulation.py) and results
 ├── integrations/wazuh/        # Wazuh rules (generated), agent config, wazuh-logtest validation, guide
 ├── integrations/attack/       # ATT&CK Navigator layer (generated)

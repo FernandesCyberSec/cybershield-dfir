@@ -241,7 +241,8 @@ def test_command_line_paths(tmp_path, monkeypatch, capsys):
     assert cs.main(["host", "analyse", "quick"]) == 0
     out = capsys.readouterr().out
     assert "score 50/100" in out and "DO FIRST" in out and "Saved:" in out
-    assert cs.main(["host", "analyse", "deep"]) == 0 and "arrives in v5.7" in capsys.readouterr().out
+    monkeypatch.setattr(cs, "lynis_analysis", lambda save=True: (["LYNIS 3.0.9 report of test"], None))
+    assert cs.main(["host", "analyse", "deep"]) == 0 and "LYNIS 3.0.9 report of test" in capsys.readouterr().out
     assert cs.main(["host", "analyse", "quick", "--about", "HST-REBOOT"]) == 0 and "UNDO" in capsys.readouterr().out
     assert cs.main(["host", "analyse", "quick", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["score"] == 50

@@ -1,4 +1,4 @@
-# CyberShield DFIR v5.7 — Architecture, threat model and decisions
+# CyberShield DFIR v6.0 — Architecture, threat model and decisions
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 
@@ -108,3 +108,4 @@ MITRE ATT&CK® data (v20.1) is used under the ATT&CK Terms of Use with MITRE's c
 | ADR-10 | An alert seals its own evidence: the event's raw records travel with it and their SHA-256 sits in the chained vault entry | auditd rotates its logs (about 40 minutes during an upgrade on a real computer), and an alert without its records cannot be explained later (RFC 3227, section 2.1) | The queue grows by up to 16 records per alert |
 | ADR-11 | The model is protected by construction, not by asking it: a grammar with no word for a verdict, datamarked data, lines that address an AI withheld, verdict and echo filters, a sandboxed system service with no network and hash-checked files | Prompt injection is the first risk of an LLM application (OWASP LLM01); a model that cannot express "close" or "benign" cannot be talked into them (CaMeL, 2025) | A system service needs root once to set up; the red team measures what a given model still follows |
 | ADR-12 | The model sits after the sensors, the rules and the vault, and can only raise attention | If the model stops or is fooled, detection and evidence are unchanged; tested by checking that detection and the vault never call it | The model cannot speed up or suppress anything, by design |
+| ADR-13 | The source is kept in parts (linux/src), one per section, and joined byte for byte into the one file that is installed | Reviewing a 17 000-line file is hard; splitting it into importable modules would change what is installed and how it is audited (one file, one SHA-256, one signature) | The parts are fragments, not modules: a name defined in one part is used in others; CI checks the join |

@@ -19,6 +19,7 @@ import gc
 import getpass
 import random
 import math
+import calendar
 import gzip
 import hashlib
 import hmac
@@ -45,7 +46,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "5.7.0"
+__version__ = "6.0.0"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -737,6 +738,10 @@ def process_alert(cfg, alert):
             queue = False
             alert["explained"] = exp["id"]
             title = f"{title} [explained: {exp['id']} {exp['title']}; {seen}]"
+    win = active_maintenance(cfg)
+    if win:                                   # context only: the alert keeps its score and its place in the queue
+        alert["maintenance"] = f"{win.get('by', '?')}: {win.get('reason', '')}"
+        title = f"{title} [during maintenance by {sanitize_field(win.get('by', '?'), 40)} until {win.get('end', '?')}]"
     alert.pop("_line", None)
     return append_tamper_evident_log(cfg, alert.get("cvss", 0), alert.get("severity", "INFO"),
                                      alert.get("mitre", ""), title, alert=alert, queue=queue)
@@ -841,7 +846,8 @@ UNOWNED_ALERT_CATEGORIES = ("apt", "cron", "preload", "ssh_keys", "systemd")
 # CyberShield's own units, written by its installer (no package ships them): the installer's own window only. Outside it,
 # any change to them still alerts: stopping or rewriting CyberShield's service is what an intruder would do.
 CYBERSHIELD_UNITS = ("/etc/systemd/system/cybershield-dfir.service", "/etc/systemd/system/cybershield-doctor.service",
-                     "/etc/systemd/system/cybershield-doctor.timer")
+                     "/etc/systemd/system/cybershield-doctor.timer", "/etc/systemd/system/cybershield-blackbox.service",
+                     "/etc/systemd/system/cybershield-blackbox.timer")
 # systemd since v5.6.15: a timer drop-in created by hand minutes after an install was marked package-manager and raised
 # nothing (seen on 2026-12-16, /etc/systemd/system/lynis.timer.d/2130.conf); a service or timer an intruder adds right
 # after an update would have done the same.
@@ -2560,6 +2566,11 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     assembler = AuditEventAssembler()
     lineage = ProcessLineage()
     journal = JournalWatch()
+    try:
+        blackbox = BlackBox(cfg)
+    except OSError as e:
+        blackbox = None
+        warn(f"black box: {e}")
     last_reload = time.monotonic()
     last_beat = None
     last_drift = time.monotonic() - DRIFT_INTERVAL_SEC + 600          # first snapshot 10 min after start, not at boot
@@ -2625,6 +2636,11 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
             except OSError as e:
                 warn(f"journald origin check: {e}")
             for source, line in follower.poll():
+                if blackbox is not None:
+                    try:
+                        blackbox.write(source, line)             # every line, before anything else decides about it
+                    except OSError as e:
+                        warn(f"black box: {e}")
                 if deduper.duplicate(line):
                     continue
                 if source == AUDIT_LOG:
@@ -2645,6 +2661,11 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                     emit(al, source)
             for al in assembler.tick():
                 emit(al, AUDIT_LOG)
+            if blackbox is not None:
+                try:
+                    blackbox.tick()
+                except OSError as e:
+                    warn(f"black box: {e}")
             if persist_change:
                 try:
                     fim.scan(force=True)                 # its lines go to fim.log, read on the next poll (3 s)
@@ -3241,7 +3262,21 @@ EXHIBIT_DESCRIPTIONS = {
     "volatile_network_sockets.txt": "Network sockets with owning processes (ss -tunap)",
     "volatile_processes.txt": "Running processes with full command lines (ps auxww)",
     "volatile_sessions.txt": "Login sessions, boot time and run level (who -a)",
+    "memory.lime.compressed": "Physical memory (RAM) image, AVML compressed LiME format (avml acquire --compress)",
+    "memory_kernel.txt": "Running kernel: version and build (uname -a); memory analysis needs symbols for this exact kernel",
+    "memory_cmdline.txt": "Kernel boot parameters (/proc/cmdline)",
+    "memory_lockdown.txt": "Kernel lockdown state at acquisition (/sys/kernel/security/lockdown)",
 }
+
+# Memory acquisition (v6.0) with AVML, Microsoft's portable acquisition tool (MIT licence): a static binary that reads
+# /proc/kcore, /dev/crash or /dev/mem with no kernel module, so nothing is loaded into the kernel being examined.
+# Microsoft publishes no checksums or signatures for the binaries, so the SHA-256 measured from the release is pinned
+# here and checked before every download and every run.
+AVML_VERSION = "0.21.0"
+AVML_URL = f"https://github.com/microsoft/avml/releases/download/v{AVML_VERSION}/avml"
+AVML_SHA256 = "e75597dcdcaaa8475fdc61643effb050f72aaa9cff677c7271386a9781bf4460"
+AVML_PATH = "/usr/local/lib/cybershield/avml"
+LOCKDOWN_FILE = "/sys/kernel/security/lockdown"
 
 
 def file_digest(path, algo):
@@ -3250,6 +3285,24 @@ def file_digest(path, algo):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def digests_with_progress(path, algos=("sha256",), show=None, interval=5.0):
+    """{algo: hex} for every algorithm in one read of the file, showing progress every few seconds (a memory image of
+    tens of GiB on a USB disk takes minutes to hash)."""
+    hs = {a: hashlib.new(a) for a in algos}
+    total, done, last = os.path.getsize(path), 0, time.monotonic()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8 << 20), b""):
+            for h in hs.values():
+                h.update(chunk)
+            done += len(chunk)
+            if show and time.monotonic() - last >= interval:
+                last = time.monotonic()
+                show(f"\r  hashing: {done / 2**30:5.1f} of {total / 2**30:.1f} GiB   ")
+    if show and total >= 1 << 30:
+        show("\n")
+    return {a: h.hexdigest() for a, h in hs.items()}
 
 
 def extra_hashes(cfg):
@@ -3268,14 +3321,21 @@ class Acquisition:
 
     def take(self, filename, cmd, description=None):
         content = run_safe(cmd)
+        _write_private(os.path.join(self.master, filename), content)
+        self.add(filename, cmd, description)
+        return content
+
+    def add(self, filename, cmd, description=None, utc=None, digests=None):
+        """Records an exhibit already written to the master folder (by take, or by a tool such as AVML). `digests`, when
+        given, are the file's hashes already computed in one pass ({algo: hex})."""
         path = os.path.join(self.master, filename)
-        _write_private(path, content)
-        row = {"exhibit": f"EX-{len(self.rows) + 1:02d}", "utc": iso_utc(), "file": filename,
+        digests = digests or {}
+        row = {"exhibit": f"EX-{len(self.rows) + 1:02d}", "utc": utc or iso_utc(), "file": filename,
                "description": description or EXHIBIT_DESCRIPTIONS.get(filename, filename),
-               "bytes": os.path.getsize(path), "sha256": sha256_file(path),
+               "bytes": os.path.getsize(path), "sha256": digests.get("sha256") or sha256_file(path),
                "command": shlex.join(cmd), "collector": self.collector}
         for algo in self.extra:
-            row[algo] = file_digest(path, algo)
+            row[algo] = digests.get(algo) or file_digest(path, algo)
         self.rows.append(row)
         log = os.path.join(self.master, "ACQUISITION.log")
         new = not os.path.exists(log)
@@ -3290,7 +3350,7 @@ class Acquisition:
             fd = os.open(os.path.join(self.master, f"ACQUISITION.{algo}"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as f:
                 f.write(f"{row[algo]}  {filename}\n")
-        return content
+        return row
 
 
 def _write_private(path, text):
@@ -3366,6 +3426,9 @@ def build_report_model(action, alert_data, cfg, ev):
         captured = capture_volatile(ev["master"], acq)
         facts += [_excerpt(t, fn, captured[fn], exhibit=_exhibit_of(acq, fn)) for fn, _ in VOLATILE_COMMANDS]
     t_end = iso_utc()
+    acq_notes = seal_acquisition(ev["master"], cfg, ev.get("case_id", "manual"), system.get("ntp", "unknown"))
+    if acq_notes:
+        facts.insert(0, ("Acquisition manifest: timestamp and seal", "\n".join(acq_notes)))
 
     if kind == "custody":
         manifest, verif, ok = [], [], 0
@@ -3972,11 +4035,55 @@ def tsa_reply_info(tsr_path):
     return info
 
 
+def tsa_urls(cfg):
+    """The configured timestamp authorities, in order: 'tsa_url' may hold several, separated by spaces or commas."""
+    return [u for u in re.split(r"[\s,]+", str((cfg or {}).get("tsa_url") or "")) if u.startswith(("https://", "http://"))]
+
+
+def seal_acquisition(master, cfg, case_id, ntp="unknown", post=None):
+    """Right after the last exhibit is taken, before any report: the acquisition manifest (one SHA-256 per exhibit) gets
+    an RFC 3161 token from an independent timestamp authority (only its SHA-256 leaves the computer), and, as root, its
+    digest goes into the HMAC-chained vault with the state of the clock. The host clock alone proves nothing to a third
+    party (RFC 3227 §2.1 asks to note its offset from UTC; ISO/IEC 27037:2012 §5.4 asks that each step be recorded).
+    Returns the messages for the report."""
+    man = os.path.join(master, "ACQUISITION.sha256")
+    if not os.path.isfile(man):
+        return []
+    digest = sha256_file(man)
+    with open(man, encoding="utf-8") as f:
+        n = sum(1 for line in f if line.strip())
+    notes, host = [], "none"
+    if tsa_urls(cfg):
+        ok, msg = timestamp_report(man, cfg, post=post, record=False)
+        notes.append(msg)
+        if ok:
+            host = sanitize_field(msg.split(" timestamped by ")[-1].split(" ")[0], 80)
+    else:
+        notes.append("No timestamp authority configured: the exhibits' times come from this computer's clock only "
+                     "(reinstall with --tsa URL; only a SHA-256 is sent).")
+    if os.geteuid() == 0:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Acquisition sealed: {sanitize_field(case_id, 80)} "
+                                  f"SHA256:{digest} EXHIBITS:{n} CLOCK_NTP:{ntp} TSA:{host}", queue=False)
+        notes.append(f"Acquisition manifest ({n} exhibits, SHA-256 {digest}) sealed in the vault.")
+    else:
+        notes.append("Acquisition manifest not yet in the vault: it is sealed with the report (the vault key is root-only).")
+    return notes
+
+
 def timestamp_report(path, cfg, post=None, record=True):
     """Gets an RFC 3161 timestamp for a report from the configured TSA ('tsa_url'), saves it as <report>.tsr and,
     as root, records it in the vault. The token proves to a third party that these exact bytes existed at that time,
     which the host's own clock cannot. Returns (ok, message)."""
-    url = str((cfg or {}).get("tsa_url") or "").strip()
+    urls = tsa_urls(cfg)
+    if len(urls) > 1:                                    # a second authority when the first is down (eIDAS practice)
+        tried = []
+        for u in urls:
+            ok, msg = timestamp_report(path, dict(cfg, tsa_url=u), post=post, record=record)
+            if ok:
+                return ok, msg + (f" ({'; '.join(tried)})" if tried else "")
+            tried.append(f"{re.sub(r'^https?://', '', u).split('/')[0]} failed")
+        return False, msg
+    url = urls[0] if urls else ""
     if not url:
         return False, ("No timestamp authority configured. Reinstall with --tsa URL (for example "
                        "--tsa https://freetsa.org/tsr); only the report's SHA-256 is sent.")
@@ -4217,7 +4324,7 @@ def finish_report(model, path, cfg):
     notes = []
     if os.geteuid() == 0:
         notes.append(seal_report(path, cfg)[1])
-    if str(cfg.get("tsa_url") or "").strip():
+    if tsa_urls(cfg):
         notes.append(timestamp_report(path, cfg)[1])
     return notes
 
@@ -5583,7 +5690,7 @@ def findings(cfg, results=None, alerts=None, states=None, fr=None):
 # Subcommands: "cybershield risk fair RSK-THEFT" is "cybershield --fair RSK-THEFT". The flags keep working.
 SUBCOMMANDS = {
     ("alerts", "list"): ["--list"], ("alerts", "triage"): ["--triage"], ("alerts", "close"): ["--close"],
-    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("alerts", "reopen"): ["--reopen"], ("alerts", "explain"): ["--explain"],
+    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("logs", "blackbox"): ["--blackbox-verify"], ("logs", "offline-copy"): ["--offline-copy"], ("host", "memory"): ["--memory-image"], ("host", "timeline"): ["--timeline"], ("host", "import"): ["--import-logs"], ("host", "install-avml"): ["--install-avml"], ("alerts", "reopen"): ["--reopen"], ("alerts", "explain"): ["--explain"],
     ("alerts", "metrics"): ["--metrics"], ("alerts", "explained"): ["--explained"], ("alerts", "ask"): ["--alerts-ask"],
     ("risk", "register"): ["--risks"], ("risk", "centre"): ["--risk-centre"], ("risk", "fair"): ["--fair"],
     ("risk", "fair-set"): ["--fair-set"], ("risk", "insurance"): ["--insurance"], ("risk", "third-parties"): ["--third-parties"],
@@ -6157,6 +6264,128 @@ def host_analysis(probe=None, data=None, results=None, profile=None, state_path=
                   key=lambda f: (-HOST_SEVERITY.get(f["severity"] or "low", 1), -(f["eur_per_year"] or 0)))
     return {"schema": "cybershield.host/1", "mode": "quick", "when": utc_stamp(), "score": score, "findings": out,
             "top": [f["id"] for f in todo[:5]], "root": probe.euid == 0}
+
+
+# Deep host analysis (v6.0) from the report Lynis writes on its nightly run (/var/log/lynis-report.dat). Lynis (CISOfy,
+# GPLv3) is run as its own program; CyberShield only reads its report, so no GPL code is part of CyberShield. Each finding
+# keeps Lynis's own test id, text and solution, with the control's page and the command that shows the details; what
+# appeared or went away since the previous report is the drift to look at first.
+LYNIS_REPORT = "/var/log/lynis-report.dat"
+LYNIS_STATE = "/var/lib/cybershield-vault/lynis-last.json"
+LYNIS_MAX_AGE_H = 48
+
+
+def lynis_report(path=LYNIS_REPORT):
+    """{'version', 'start', 'end', 'index', 'tests', 'warnings': [(id, text, detail, solution)], 'suggestions': [...]}
+    or None when there is no readable report."""
+    rep = {"version": "", "start": "", "end": "", "index": None, "tests": 0, "warnings": [], "suggestions": []}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                key, sep, val = line.rstrip("\n").partition("=")
+                if not sep:
+                    continue
+                if key in ("warning[]", "suggestion[]"):
+                    parts = (val.split("|") + ["", "", "", ""])[:4]
+                    item = tuple(sanitize_field(x, 300) for x in parts)
+                    if item[0] and item[0] != "-":
+                        rep["warnings" if key == "warning[]" else "suggestions"].append(item)
+                elif key == "lynis_version":
+                    rep["version"] = val
+                elif key == "report_datetime_start":
+                    rep["start"] = val
+                elif key == "report_datetime_end":
+                    rep["end"] = val
+                elif key == "hardening_index":
+                    rep["index"] = int(val) if val.isdigit() else None
+                elif key == "lynis_tests_done":
+                    rep["tests"] = int(val) if val.isdigit() else 0
+    except OSError:
+        return None
+    return rep
+
+
+def lynis_context(tid, detail, runner=None, files=("/etc/suricata/suricata.yaml", "/etc/default/suricata")):
+    """What this computer already says about a Lynis finding, when it is known; None otherwise."""
+    run = runner or command_output
+    active = lambda unit: (run(["systemctl", "is-active", unit]) or "").strip() == "active"  # noqa: E731
+    if tid == "NETW-3015" and detail and active("suricata"):
+        iface = detail.strip()
+        seen = False
+        for f in files:
+            try:
+                seen = seen or re.search(rf"\b{re.escape(iface)}\b", open(f, encoding="utf-8", errors="replace").read()) is not None
+            except OSError:
+                pass
+        if seen:
+            return (f"Expected here: Suricata captures on {iface} and needs promiscuous mode. Lynis's own way to accept it "
+                    f"(its FAQ): add 'if_promisc:{iface}:Suricata IDS capture:' to /etc/lynis/custom.prf.")
+    if tid == "LOGG-2154" and active("wazuh-agent"):
+        return ("The Wazuh agent already sends events off this computer; Lynis looks only at syslog's own remote targets, "
+                "so this stays until syslog forwards too (the NAS step in ROADMAP.md).")
+    return None
+
+
+def lynis_analysis(path=LYNIS_REPORT, state_path=LYNIS_STATE, now=None, save=True, runner=None):
+    """(lines, data): the Lynis report read, with what is new or gone since the last time it was read."""
+    rep = lynis_report(path)
+    if rep is None and os.path.exists(path):
+        return [f"The Lynis report {path} is readable by root only: sudo cybershield --host-analyse deep"], None
+    if rep is None:
+        return [f"No Lynis report at {path}: install Lynis (sudo apt install lynis) and run sudo lynis audit system, "
+                "or wait for its nightly run."], None
+    keyset = lambda items: {f"{i[0]}|{i[1]}" for i in items}  # noqa: E731
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            prev = json.load(f)
+    except (OSError, ValueError):
+        prev = None
+    now_w, now_s = keyset(rep["warnings"]), keyset(rep["suggestions"])
+    out = [f"LYNIS {rep['version']} report of {rep['end'] or rep['start'] or '?'}: hardening index "
+           f"{rep['index'] if rep['index'] is not None else '?'} / 100, {rep['tests']} tests, {len(rep['warnings'])} warning(s), "
+           f"{len(rep['suggestions'])} suggestion(s)."]
+    try:
+        age_h = ((now or time.time()) - datetime.strptime(rep["end"] or rep["start"], "%Y-%m-%d %H:%M:%S").timestamp()) / 3600
+    except ValueError:
+        age_h = None
+    if age_h is not None and age_h > LYNIS_MAX_AGE_H:
+        out.append(f"[WARN] The report is {age_h / 24:.0f} day(s) old: its nightly run has stopped "
+                   "(systemctl status lynis.timer).")
+    if prev and prev.get("end") != rep["end"]:
+        pw, ps = set(prev.get("warnings", [])), set(prev.get("suggestions", []))
+        new = sorted((now_w - pw) | (now_s - ps))
+        gone = sorted((pw - now_w) | (ps - now_s))
+        delta = (rep["index"] or 0) - (prev.get("index") or 0)
+        out.append(f"Since the report of {prev.get('end', '?')}: index {delta:+d}, {len(new)} new finding(s), "
+                   f"{len(gone)} resolved.")
+        out += [f"  NEW      {k.replace('|', '  ', 1)}" for k in new[:20]]
+        out += [f"  RESOLVED {k.replace('|', '  ', 1)}" for k in gone[:20]]
+    for title, items in (("Warnings (fix these first)", rep["warnings"]), ("Suggestions", rep["suggestions"])):
+        if not items:
+            continue
+        out += ["", f"{title}:"]
+        by_group = {}
+        for tid, text, detail, sol in items:
+            by_group.setdefault(tid.split("-")[0], []).append((tid, text, detail, sol))
+        for grp in sorted(by_group):
+            for tid, text, detail, sol in by_group[grp]:
+                out.append(f"  {tid:<10} {text}" + (f" ({detail})" if detail and detail != "-" else ""))
+                sol = re.sub(r"^text:", "", sol).strip()          # Lynis marks free-text solutions with 'text:'
+                if sol and sol != "-":
+                    out.append(f"             Fix: {sol}")
+                note = lynis_context(tid, detail, runner)
+                if note:
+                    out.append(f"             Here: {note}")
+    out += ["", "Each finding: sudo lynis show details TEST-ID, and the control's page https://cisofy.com/lynis/controls/TEST-ID/",
+            "Lynis is run as its own program (CISOfy, GPLv3); CyberShield only reads its report."]
+    if save:
+        try:
+            os.makedirs(os.path.dirname(state_path), exist_ok=True)
+            _write_private(state_path, json.dumps({"end": rep["end"], "index": rep["index"],
+                                                   "warnings": sorted(now_w), "suggestions": sorted(now_s)}))
+        except OSError:
+            pass
+    return out, rep
 
 
 def host_text(rep, detail=None):
@@ -11716,15 +11945,16 @@ def replay(lines, rules=None):
                 al["lineage"] = tree
             out.append(al)
     queue = list(lines)
+    queue = deque(queue)
     while queue:
-        item = queue.pop(0)
+        item = queue.popleft()
         source, line = item["source"], item["line"]
         t["now"] = line_epoch(line) or t["now"]
         started = lineage.observe(line) if source == AUDIT_LOG else None
         if started:
             stamp = datetime.fromtimestamp(t["now"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            queue[0:0] = [{"source": BEHAVIOUR_LOG, "line": re.sub(r"^\S+", stamp, b)}
-                          for b in behaviour_events(lineage, started, proc="/nonexistent", now=t["now"], host="oem")]
+            queue.extendleft(reversed([{"source": BEHAVIOUR_LOG, "line": re.sub(r"^\S+", stamp, b)}
+                                       for b in behaviour_events(lineage, started, proc="/nonexistent", now=t["now"], host="oem")]))
         for al in evaluate_sigma_alerts(line, rules, source):
             if (al.get("path_exclude") or al.get("rotate_logs")) and assembler.hold(line, al):
                 continue
@@ -13016,6 +13246,853 @@ def doctor_health_lines(results, host=None):
 
 DAILY_SETTLE_SEC = 15
 
+# --------------------------------------------------------------------------- black box and offline copies (v5.7.1)
+
+# ---- the black box: a copy of every log line the service reads, kept where log-wiping scripts do not look ------------
+BLACKBOX_DAYS = 30                      # days kept; older segments are removed, yesterday's are compressed
+BLACKBOX_CHECKPOINT_SEC = 3600          # an hourly checkpoint (lines, bytes, SHA-256) goes into the chained vault
+BLACKBOX_CHECK_RE = re.compile(r"^Black box (blackbox-\d{4}-\d\d-\d\d(?:\.\d+)?\.log): (\d+) lines, (\d+) bytes, "
+                               r"sha256 ([0-9a-f]{64})$")
+
+
+def _chattr(flag, path, runner=None):
+    """Append-only (+a) or not (-a); False where the file system has no such attribute."""
+    try:
+        r = (runner or subprocess.run)(["chattr", flag, path], capture_output=True, text=True)
+        return getattr(r, "returncode", 1) == 0
+    except (OSError, FileNotFoundError):
+        return False
+
+
+def health_line(check, detail, host=None):
+    host = host or sanitize_field(os.uname().nodename, 64)
+    return (f"{iso_utc()} {host} cybershield-health: LAYER_FAIL check=\"{sanitize_field(check, 80)}\" "
+            f"detail=\"{sanitize_field(detail, 200)}\"")
+
+
+class BlackBox:
+    """Every line the service reads from the watched logs, copied as it is read into a root-only folder outside
+    /var/log (and to the mirror's folder when it is mounted). Each day's file is append-only (chattr +a); every hour its
+    line count, size and SHA-256 go into the HMAC-chained vault, so a cut or an edit shows (--blackbox-verify), and a
+    file that shrinks or is replaced raises cs-lin-040. It survives the scripts that wipe /var/log; root who looks for it
+    can still remove it, which only logs sent off the computer prevent (NIST SP 800-92; ATT&CK T1070.002)."""
+
+    def __init__(self, cfg, now=None, runner=None, health_log=None):
+        self.cfg, self.runner = cfg, runner
+        self.dir = os.path.join(vault_paths(cfg)["dir"], "blackbox")
+        net = str(cfg.get("net_log_dir", "") or "").strip()
+        self.mirror_dir = os.path.join(net, f"blackbox-{sanitize_field(os.uname().nodename, 64)}") if net else ""
+        self.health_log = health_log or HEALTH_LOG
+        self.day, self.path, self.f, self.sha, self.lines, self.size, self.ino = None, None, None, None, 0, 0, None
+        self.mf = None                                            # the mirror's copy, kept open while it is mounted
+        self.last_check = time.monotonic()
+        self._open(now or time.time())
+
+    def _name(self, now, n=0):
+        return f"blackbox-{time.strftime('%Y-%m-%d', time.gmtime(now))}" + (f".{n}" if n else "") + ".log"
+
+    def _open(self, now, n=0):
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        self.day = time.strftime("%Y-%m-%d", time.gmtime(now))
+        self.path = os.path.join(self.dir, self._name(now, n))
+        self.sha, self.lines, self.size = hashlib.sha256(), 0, 0
+        try:
+            with open(self.path, "rb") as f:                      # a restart continues the day's running hash
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    self.sha.update(chunk)
+                    self.size += len(chunk)
+                    self.lines += chunk.count(b"\n")
+        except FileNotFoundError:
+            pass
+        self.f = open(self.path, "ab", buffering=0)
+        os.chmod(self.path, 0o600)
+        _chattr("+a", self.path, self.runner)
+        self.ino = os.fstat(self.f.fileno()).st_ino
+
+    def write(self, source, line, now=None):
+        now = now or time.time()
+        if time.strftime("%Y-%m-%d", time.gmtime(now)) != self.day:
+            self.rotate(now)
+        data = (f"{source}\t{line}".replace("\n", " ") + "\n").encode("utf-8", "replace")
+        self.f.write(data)
+        self.sha.update(data)
+        self.lines += 1
+        self.size += len(data)
+        if self.mirror_dir and os.path.isdir(os.path.dirname(self.mirror_dir)):
+            try:
+                if self.mf is None:
+                    os.makedirs(self.mirror_dir, exist_ok=True)
+                    self.mf = open(os.path.join(self.mirror_dir, os.path.basename(self.path)), "ab", buffering=0)
+                self.mf.write(data)
+            except OSError:
+                self.mf = None                                    # unmounted: tried again on the next line
+        elif self.mf is not None:
+            self.mf = None
+
+    def checkpoint(self):
+        if self.lines:
+            append_tamper_evident_log(self.cfg, 0.0, "SEALED", "-", f"Black box {os.path.basename(self.path)}: {self.lines} "
+                                      f"lines, {self.size} bytes, sha256 {self.sha.hexdigest()}", alert=None, queue=False)
+        self.last_check = time.monotonic()
+
+    def tampered(self):
+        """A reason when the file was removed, replaced or cut since the last write, else ''."""
+        try:
+            st = os.stat(self.path)
+        except FileNotFoundError:
+            return "the black box file was removed"
+        if st.st_ino != self.ino:
+            return "the black box file was replaced"
+        if st.st_size < self.size:
+            return f"the black box file was cut from {self.size} to {st.st_size} bytes"
+        return ""
+
+    def tick(self, now=None):
+        why = self.tampered()
+        if why:
+            try:
+                with open(self.health_log, "a", encoding="utf-8") as h:
+                    h.write(health_line("Black box", f"{why}: {self.path}") + "\n")
+            except OSError:
+                pass
+            self.f.close()
+            n = 1
+            while os.path.exists(os.path.join(self.dir, self._name(now or time.time(), n))):
+                n += 1
+            self._open(now or time.time(), n)                    # carry on in a new segment; the vault keeps the old hashes
+        if time.monotonic() - self.last_check >= BLACKBOX_CHECKPOINT_SEC:
+            self.checkpoint()
+
+    def rotate(self, now):
+        self.checkpoint()
+        self.f.close()
+        if self.mf is not None:
+            self.mf.close()
+            self.mf = None
+        self._open(now)                       # yesterday's file is compressed by --blackbox-seal (root, every 5 min)
+
+def blackbox_seal(cfg, now=None, runner=None):
+    """Run as root by cybershield-blackbox.timer every 5 minutes, outside the service's sandbox. Setting or removing
+    append-only takes CAP_LINUX_IMMUTABLE, which the detection service is not given: with it, a compromised service could
+    also lift the immutable flag from /root or the vault (least privilege, NIST SP 800-53 AC-6). Today's files become
+    append-only; older days are compressed; files older than BLACKBOX_DAYS are removed. Returns what was done."""
+    now = now or time.time()
+    d = os.path.join(vault_paths(cfg)["dir"], "blackbox")
+    today = f"blackbox-{time.strftime('%Y-%m-%d', time.gmtime(now))}"
+    done = {"sealed": 0, "compressed": 0, "removed": 0, "failed": 0}
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return done
+    for n in names:
+        p = os.path.join(d, n)
+        m = re.match(r"blackbox-(\d{4}-\d\d-\d\d)", n)
+        if not m:
+            continue
+        if n.startswith(today):
+            done["sealed" if _chattr("+a", p, runner) else "failed"] += 1
+            continue
+        age = now - calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d"))
+        if age > BLACKBOX_DAYS * 86400:
+            _chattr("-a", p, runner)
+            try:
+                os.remove(p)
+                done["removed"] += 1
+            except OSError:
+                done["failed"] += 1
+        elif n.endswith(".log"):
+            _chattr("-a", p, runner)
+            try:
+                with open(p, "rb") as src, gzip.open(p + ".gz", "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                os.chmod(p + ".gz", 0o600)
+                os.remove(p)
+                _chattr("+a", p + ".gz", runner)
+                done["compressed"] += 1
+            except OSError:
+                _chattr("+a", p, runner)
+                done["failed"] += 1
+        else:
+            _chattr("+a", p, runner)
+    return done
+
+
+def _disk_of(path, runner=None):
+    """(physical disk, file system type) behind a path, e.g. ('nvme0n1', 'ext4'); ('', '') when unknown."""
+    run = runner or command_output
+    src, fstype = ((run(["findmnt", "-no", "SOURCE,FSTYPE", "-T", path]) or "").split() + ["", ""])[:2]
+    if not src.startswith("/dev/"):
+        return "", fstype
+    disk = (run(["lsblk", "-sno", "NAME", src]) or "").split()     # the device, then its parents up to the disk
+    return (disk[-1].lstrip("└─├│ ") if disk else ""), fstype
+
+
+def offline_copy(cfg, dest, now=None, runner=None):
+    """sudo cybershield --offline-copy DIR: the vault's chain, its seals and the black box copied to a disk that is plugged
+    in only for the copy, then unplugged (an offline copy, the '1' of the 3-2-1 rule; CISA #StopRansomware Guide, 2023;
+    NIST SP 800-92 §5). The vault's key is never copied: the copy can be checked against the vault but not forged with it.
+    A manifest of SHA-256 sums is written with the files, and its own SHA-256 goes into the chained vault, so a copy
+    changed later on that disk shows. Returns (ok, lines)."""
+    now = now or time.time()
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    p = vault_paths(cfg)
+    lines = []
+    here, _ = _disk_of(p["dir"], runner)
+    there, fstype = _disk_of(dest, runner)
+    if here and here == there:
+        lines.append(f"[WARN] {dest} is on the same physical disk as the vault ({here}): a failed or stolen disk loses both.")
+    if fstype.lower() in ("vfat", "exfat", "ntfs", "ntfs3", "fuseblk"):
+        lines.append(f"[WARN] {dest} is {fstype}: file permissions are not kept, so anyone who plugs the disk in reads the "
+                     "logs (user names, IPs, commands). Keep the disk with you, or use ext4 or an encrypted volume.")
+    host = sanitize_field(os.uname().nodename, 64)
+    stamp = time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime(now))
+    out = os.path.join(dest, f"cybershield-{host}", stamp)
+    try:
+        os.makedirs(out, mode=0o700)
+    except OSError as e:
+        hint = (" The disk is mounted read-only: an NTFS disk that Windows left hibernated or not cleanly closed (Fast "
+                "Startup) is mounted that way; see 'sudo dmesg | grep -i ntfs'." if e.errno == errno.EROFS else "")
+        return False, lines + [f"[ERROR] Cannot write to {dest}: {e.strerror}.{hint}"]
+    picks = [p["log"], p["head"], os.path.join(p["dir"], SEAL_FILE)]
+    bb = os.path.join(p["dir"], "blackbox")
+    picks += [os.path.join(bb, n) for n in sorted(os.listdir(bb))] if os.path.isdir(bb) else []
+    manifest, total = [], 0
+    for src in picks:
+        if not os.path.isfile(src) or os.path.abspath(src) == os.path.abspath(p["key"]):
+            continue
+        rel = os.path.relpath(src, p["dir"])
+        dst = os.path.join(out, rel)
+        os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+        h = hashlib.sha256()
+        with open(src, "rb") as fi, open(dst, "wb") as fo:
+            for chunk in iter(lambda: fi.read(1 << 20), b""):
+                h.update(chunk)
+                fo.write(chunk)
+            fo.flush()
+            os.fsync(fo.fileno())
+        os.chmod(dst, 0o600)
+        total += os.path.getsize(dst)
+        manifest.append(f"{h.hexdigest()}  {rel}")
+    text = "\n".join(manifest) + "\n"
+    with open(os.path.join(out, "SHA256SUMS"), "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    msha = hashlib.sha256(text.encode()).hexdigest()
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Offline copy {host}/{stamp}: {len(manifest)} files, {total} bytes, "
+                              f"SHA256SUMS sha256 {msha}", alert=None, queue=False)
+    lines += [f"[OK] {len(manifest)} files ({total / 2**20:.1f} MiB) copied to {out}",
+              f"[OK] SHA256SUMS sha256 {msha}, recorded in the vault",
+              f"Check later (disk plugged in and mounted): sudo sh -c 'cd {shlex.quote(out)} && sha256sum -c SHA256SUMS'",
+              "Now unmount and unplug the disk: a copy that stays connected is reachable by whoever takes the computer."]
+    return True, lines
+
+
+# --------------------------------------------------------------------------- memory acquisition with AVML (v6.0)
+
+def kernel_lockdown(path=LOCKDOWN_FILE):
+    """'none', 'integrity' or 'confidentiality' (the bracketed word), or '' when the kernel has no lockdown support."""
+    try:
+        m = re.search(r"\[(\w+)\]", open(path).read())
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
+
+
+def install_avml(fetch=None, path=AVML_PATH):
+    """sudo cybershield --install-avml: downloads AVML from Microsoft's release and keeps it only if its SHA-256 is the
+    pinned one. Returns (ok, message)."""
+    if os.path.isfile(path) and sha256_file(path) == AVML_SHA256:
+        return True, f"AVML {AVML_VERSION} already installed ({path})."
+    try:
+        data = (fetch or (lambda u: urllib.request.urlopen(u, timeout=120).read()))(AVML_URL)
+    except Exception as e:  # noqa: BLE001 - offline, DNS, TLS, HTTP
+        return False, f"AVML not downloaded from {AVML_URL}: {e}"
+    got = hashlib.sha256(data).hexdigest()
+    if got != AVML_SHA256:
+        return False, (f"[MISMATCH] The file from {AVML_URL} has SHA-256 {got}, not the pinned {AVML_SHA256}: "
+                       "not installed. Nothing was changed.")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".part"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o700)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, path)
+    return True, f"AVML {AVML_VERSION} installed in {path} (SHA-256 {AVML_SHA256} checked)."
+
+
+def memory_check(path=AVML_PATH, lockdown=None):
+    """The doctor's line on memory acquisition (optional; never a warning on its own)."""
+    mode = kernel_lockdown() if lockdown is None else lockdown
+    if not os.path.isfile(path):
+        return ("OK", "Memory acquisition", "optional, not installed: sudo cybershield --install-avml")
+    if os.geteuid() == 0 and sha256_file(path) != AVML_SHA256:
+        return ("FAIL", "Memory acquisition", f"{path} does not match the pinned SHA-256 of AVML {AVML_VERSION}: reinstall it "
+                "(sudo cybershield --install-avml) and find out who changed it")
+    if mode == "confidentiality":
+        return ("OK", "Memory acquisition", "AVML installed, but kernel lockdown is in confidentiality mode: RAM cannot be "
+                "read on this boot (the volatile-state report still works)")
+    return ("OK", "Memory acquisition", f"AVML {AVML_VERSION} ready (kernel lockdown: {mode or 'none'}); "
+            "sudo cybershield --memory-image DIR")
+
+
+def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None):
+    """Runs a long acquisition, showing how much is written every few seconds. Ctrl+C stops it cleanly.
+    Returns (returncode, last error line, interrupted)."""
+    show = show or (lambda text: print(text, end="", file=sys.stderr, flush=True))
+    proc = (popen or subprocess.Popen)(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    start = time.monotonic()
+    try:
+        while proc.poll() is None:
+            try:
+                done = os.path.getsize(out_file)
+            except OSError:
+                done = 0
+            secs = time.monotonic() - start
+            show(f"\r  {done / 2**30:5.1f} GiB written (RAM read: up to {total / 2**30:.1f} GiB), {int(secs // 60)} min "
+                 f"{int(secs % 60):02d} s   ")
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except Exception:  # noqa: BLE001
+            proc.kill()
+        show("\n")
+        return proc.returncode, "stopped with Ctrl+C", True
+    show("\n")
+    err = (proc.stderr.read() if proc.stderr else "") or ""
+    return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
+
+
+def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, lockdown=None, meminfo="/proc/meminfo",
+                 now=None, popen=None, show=None):
+    """sudo cybershield --memory-image DIR: an image of the physical memory with AVML, onto a disk other than the
+    computer's own (writing tens of GiB onto the examined disk overwrites the free space where deleted files lie; RFC
+    3227 §3.1 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
+    the kernel's details become exhibits of a case, hashed, timestamped (RFC 3161) and sealed in the vault the moment
+    the acquisition ends, then locked read-only. Returns (ok, lines)."""
+    run = runner or subprocess.run
+    if not os.path.isfile(avml):
+        return False, ["[ERROR] AVML is not installed: sudo cybershield --install-avml"]
+    if sha256_file(avml) != AVML_SHA256:
+        return False, [f"[ERROR] {avml} does not match the pinned SHA-256 of AVML {AVML_VERSION}: not run. "
+                       "Reinstall it: sudo cybershield --install-avml"]
+    mode = kernel_lockdown() if lockdown is None else lockdown
+    if mode == "confidentiality":
+        return False, ["[ERROR] Kernel lockdown is in confidentiality mode: the kernel refuses to let any program read the "
+                       "memory (/proc/kcore, /dev/mem). Use the volatile-state report instead."]
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    here, _ = _disk_of("/", runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
+    there, _ = _disk_of(dest, runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
+    if here and here == there and not allow_same_disk:
+        return False, [f"[ERROR] {dest} is on the computer's own disk ({here}). An image of the memory is as large as the RAM "
+                       "and would overwrite the free space where deleted files can still be found. Use an external disk, "
+                       "or add --allow-same-disk if you accept that."]
+    try:
+        ram = int(re.search(r"MemTotal:\s+(\d+) kB", open(meminfo).read()).group(1)) * 1024
+    except (OSError, AttributeError):
+        ram = 0
+    free = shutil.disk_usage(dest).free
+    if ram and free < ram:
+        return False, [f"[ERROR] {dest} has {free / 2**30:.1f} GiB free; the image can take up to the size of the RAM "
+                       f"({ram / 2**30:.1f} GiB) when memory does not compress."]
+    host = sanitize_field(os.uname().nodename, 64)
+    case_id = f"CASE-memory-{utc_stamp('%Y%m%d-%H%M%S-%fZ')}"
+    master = os.path.join(dest, case_id, "01_IMMUTABLE_MASTER")
+    os.makedirs(master, mode=0o700)
+    os.chmod(os.path.dirname(master), 0o700)
+    acq = Acquisition(master, f"{_acting_user()}@{host}", extra_hashes(cfg))
+    image = os.path.join(master, "memory.lime.compressed")
+    cmd = [avml, "acquire", "--compress", image]
+    (show or (lambda text: print(text, end="", file=sys.stderr, flush=True)))(
+        f"Reading {ram / 2**30:.1f} GiB of RAM into {master}\nThis takes several minutes; Ctrl+C stops it.\n")
+    t_start = iso_utc()
+    rc, why, stopped = _run_with_progress(cmd, image, ram, popen=popen, show=show)
+    t_end = iso_utc()
+    if stopped or rc != 0 or not os.path.isfile(image):
+        _write_private(os.path.join(os.path.dirname(master), "INCOMPLETE.txt"),
+                       f"Acquisition started {t_start}, ended {t_end} without completing: {why}. The partial image is not "
+                       "evidence of the whole memory and was not hashed or sealed. Delete this case folder when no longer "
+                       "needed.\n")
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Acquisition incomplete: {sanitize_field(case_id, 80)} "
+                                  f"({sanitize_field(why, 80)})", queue=False)
+        return False, [f"[ERROR] Memory image not completed: {why}.",
+                       f"The partial case was left in {os.path.dirname(master)} with INCOMPLETE.txt and recorded in the "
+                       "vault; delete it once no longer needed."]
+    say = show or (lambda text: print(text, end="", file=sys.stderr, flush=True))
+    say("Hashing the image (it is read once more from the disk)…\n")
+    acq.add("memory.lime.compressed", [AVML_PATH if avml == AVML_PATH else avml, "acquire", "--compress",
+                                       "memory.lime.compressed"], utc=t_start,
+            digests=digests_with_progress(image, ("sha256",) + acq.extra, show=say))
+    acq.take("memory_kernel.txt", ["uname", "-a"])
+    acq.take("memory_cmdline.txt", ["cat", "/proc/cmdline"])
+    _write_private(os.path.join(master, "memory_lockdown.txt"), (mode or "no lockdown support") + "\n")
+    acq.add("memory_lockdown.txt", ["cat", LOCKDOWN_FILE])
+    ntp = system_profile().get("ntp", "unknown") if runner is None else "unknown"
+    notes = seal_acquisition(master, cfg, case_id, ntp)
+    names = sorted(os.listdir(master))
+    for n in names:
+        os.chmod(os.path.join(master, n), 0o444)
+    lock_run = None if runner is None else (lambda c, **k: run(c, **k))
+    locked = all([_chattr("+i", os.path.join(master, n), lock_run) for n in names] + [_chattr("+i", master, lock_run)])
+    size = os.path.getsize(image)
+    readme = os.path.join(dest, case_id, "README.txt")
+    _write_private(readme, "\n".join([
+        f"{case_id}: memory image of {host}, {t_start} to {t_end} (UTC; the image is taken over that time, not in one instant).",
+        "01_IMMUTABLE_MASTER holds the exhibits; ACQUISITION.log says what, when, how and by whom; ACQUISITION.sha256 their",
+        "SHA-256; ACQUISITION.sha256.tsr the RFC 3161 token, if an authority answered. The vault holds the manifest's digest.",
+        "Check: sha256sum -c ACQUISITION.sha256 (as root, in 01_IMMUTABLE_MASTER).",
+        "Work on a copy, never on the master: cp 01_IMMUTABLE_MASTER/memory.lime.compressed /some/work/dir/",
+        f"Decompress the copy: {AVML_PATH} convert memory.lime.compressed memory.lime",
+        "Analysis tools (Volatility 3, MemProcFS) need a symbol table built for the exact kernel in memory_kernel.txt.", ""]))
+    return True, [f"[OK] Memory image: {size / 2**30:.1f} GiB of {ram / 2**30:.1f} GiB RAM in {t_start} → {t_end}",
+                  f"[OK] {len(acq.rows)} exhibits hashed in {master}" + (" and locked (chattr +i)" if locked else "")] + \
+        [f"  {n}" for n in notes] + [f"Read {readme} before working on the image."]
+
+
+# --------------------------------------------------------------------------- unified timeline (v6.0)
+
+# Unified timeline (v6.0): every source this computer keeps, on one UTC clock. Investigators rebuild "what happened, in
+# which order" first (NIST SP 800-86 §3.3; SANS FOR508 "super timeline"); separate logs in separate time formats hide the
+# order. Sources: the vault (alerts, decisions, seals, acquisitions), auditd (every program run, with its login user),
+# the journal (logins, sudo, su, pkexec) and the self-check's failures. Export: CSV in Timesketch's import format
+# (message, datetime, timestamp_desc), so the same timeline opens in Google's Timesketch (Apache 2.0).
+TIMELINE_VAULT_RE = re.compile(r"^\[(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\] \[HOST:[^\]]*\] \[CVSS:([\d.]+)\] \[([A-Z_]+)\] "
+                               r"\[([^\]]*)\] (.*?) \| PREV_HASH:")
+TIMELINE_JOURNAL_COMMS = ("sshd", "sudo", "su", "systemd-logind", "pkexec", "login", "gdm-password")
+TIMELINE_JOURNAL_KEEP = re.compile(r"Accepted |Failed |Invalid user|authentication failure|incorrect password|COMMAND=|"
+                                   r"session opened|New session|Removed session|Executing command", re.I)
+TIMELINE_USER_RES = (r"(?:Accepted|Failed) \S+ for (?:invalid user )?([\w.-]+?) from", r"session opened for user ([\w.-]+?)\(",
+                     r"of user ([\w.-]+?)\.?$", r"user=([\w.-]+)", r"Invalid user ([\w.-]+)")
+TIMELINE_AUSEARCH_START = ((24, "yesterday"), (24 * 7, "week-ago"), (24 * 31, "this-month"))
+
+
+def _iso_epoch(text):
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def timeline_vault(cfg, since):
+    rows = []
+    try:
+        with open(vault_paths(cfg)["log"], encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = TIMELINE_VAULT_RE.match(line)
+                t = _iso_epoch(m.group(1)) if m else None
+                if t is None or t < since:
+                    continue
+                sev, mitre, text = m.group(3), m.group(4), m.group(5)
+                kind = {"SEALED": "evidence", "CONFIG": "change", "TRIAGE": "decision", "ACCEPTED": "change",
+                        "CONTAINED": "response", "RESPONSE": "response", "LAB": "lab",
+                        "MAINTENANCE": "maintenance"}.get(sev, "alert")
+                rows.append({"t": t, "source": "vault", "kind": kind, "severity": sev if kind == "alert" else "",
+                             "user": "", "text": re.sub(r" \[EVIDENCE:sha256:[0-9a-f]+\]", "", text)
+                             + (f" ({mitre})" if kind == "alert" and mitre not in ("", "-") else "")})
+    except OSError as e:
+        return [], [f"vault not read ({e.strerror}): run with sudo"]
+    return rows, []
+
+
+def timeline_exec(since, runner=None):
+    """Programs run (auditd key cs_exec), with the login user (auid) that started them."""
+    hours = (time.time() - since) / 3600
+    start = next((kw for h, kw in TIMELINE_AUSEARCH_START if hours <= h), "this-year")
+    out = (runner or command_output)(["ausearch", "-k", "cs_exec", "-ts", start, "-i"]) or ""
+    events, order = {}, []
+    for line in out.splitlines():
+        m = re.search(r"msg=audit\((\d\d)/(\d\d)/(\d{4}) (\d\d):(\d\d):(\d\d)[.\d]*:(\d+)\)", line)
+        if not m:
+            continue
+        mo, d, y, h, mi, se = (int(x) for x in m.groups()[:6])
+        serial = m.group(7)
+        ev = events.get(serial)
+        if ev is None:
+            ev = events[serial] = {"t": time.mktime((y, mo, d, h, mi, se, 0, 0, -1)), "user": "", "cmd": "",
+                                   "pid": "", "ppid": ""}
+            order.append(serial)
+        if line.startswith("type=SYSCALL"):
+            u = re.search(r" auid=(\S+)", line)
+            ev["user"] = u.group(1) if u else ""
+            for k in ("pid", "ppid"):
+                v = re.search(rf" {k}=(\d+)", line)
+                ev[k] = v.group(1) if v else ""
+        elif line.startswith("type=PROCTITLE"):
+            ev["cmd"] = re.sub(r"^.*?proctitle=", "", line).strip()[:300]
+    rows = [{"t": e["t"], "source": "auditd", "kind": "exec", "severity": "", "user": e["user"], "text": e["cmd"],
+             "pid": e["pid"], "ppid": e["ppid"]}
+            for e in (events[s] for s in order) if e["cmd"] and e["t"] >= since]
+    return group_processes(rows), ([] if out else ["auditd: no programs-run records in the period (or ausearch needs sudo)"])
+
+
+def group_processes(rows, window=3600):
+    """Each program run is tied to the first program of its process tree (by pid/ppid, within an hour): an installer
+    that runs 300 commands is one row "(+300 commands it started)", the way EDR consoles show process trees. The
+    commands a person typed in a terminal stay rows of their own (the shell itself started before the period)."""
+    by_pid = {}                                           # pid -> (root row, last time seen)
+    for r in sorted(rows, key=lambda r: r["t"]):
+        r.setdefault("children", 0)
+        link = by_pid.get(r.get("ppid")) or by_pid.get(r.get("pid"))      # its parent, or itself after an exec
+        if link and r["t"] - link[1] <= window:
+            root = link[0]
+            root["children"] += 1
+            r["parent"] = root["text"]
+        else:
+            root = r
+        if r.get("pid"):
+            by_pid[r["pid"]] = (root, r["t"])
+    return rows
+
+
+def timeline_logins(since, runner=None):
+    """Logins, sudo, su and pkexec from the journal (UTC to the microsecond)."""
+    out = (runner or command_output)(["journalctl", "-o", "json", "--no-pager", "--since", f"@{int(since)}"]
+                                     + [f"_COMM={c}" for c in TIMELINE_JOURNAL_COMMS]) or ""
+    rows = []
+    for line in out.splitlines():
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        msg = str(j.get("MESSAGE", ""))
+        if not TIMELINE_JOURNAL_KEEP.search(msg) or msg.startswith("pam_unix(sudo:session)"):
+            continue                                       # sudo's session line repeats its COMMAND= line
+        actor = re.match(r"\s*([\w.-]+) : ", msg)                # sudo: "mint : TTY=... ; USER=root ; COMMAND=..."
+        found = next((m for m in (re.search(rx, msg) for rx in TIMELINE_USER_RES) if m), None)
+        user = actor.group(1) if actor else (found.group(1) if found else "")
+        rows.append({"t": int(j.get("__REALTIME_TIMESTAMP", 0)) / 1e6, "source": "journal",
+                     "kind": "login" if j.get("_COMM") in ("sshd", "systemd-logind", "login", "gdm-password") else "privilege",
+                     "severity": "", "user": user, "text": f"{j.get('_COMM', '')}: {msg}"[:300]})
+    return rows, []
+
+
+TIMELINE_TAIL_BYTES = 16 * 2**20
+SURICATA_FAST_LOG = "/var/log/suricata/fast.log"
+SURICATA_FAST_RE = re.compile(r"^(\d\d)/(\d\d)/(\d{4})-(\d\d):(\d\d):(\d\d)\.\d+\s+\[\*\*\] \[[\d:]+\] (.*?) \[\*\*\]"
+                              r"(?: \[Classification: [^\]]*\])? \[Priority: (\d)\] \{(\w+)\} (\S+) -> (\S+)")
+
+
+def _tail_lines(path, size=TIMELINE_TAIL_BYTES):
+    """The last `size` bytes of a log as lines (a busy log is never read whole); [] when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            end = f.tell()
+            f.seek(max(0, end - size))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+        return lines[1:] if end > size else lines            # the first line may be cut
+    except OSError:
+        return []
+
+
+def timeline_fim(since, path=None):
+    """Files changed, created or removed in the watched places (CyberShield's integrity monitor, UTC)."""
+    rows = []
+    for line in _tail_lines(path or FIM_LOG):
+        if "cybershield-fim: " not in line or "cybershield-fim: BASELINE" in line:
+            continue
+        t = _iso_epoch(line.split(" ", 1)[0])
+        if t is None or t < since:
+            continue
+        m = re.search(r"cybershield-fim: (\S+) category=(\S+) path=(\S+)", line)
+        if m:
+            rows.append({"t": t, "source": "fim", "kind": "file", "severity": "", "user": "",
+                         "text": f"{m.group(1)} {m.group(3)} ({m.group(2)})"})
+    return rows, []
+
+
+def timeline_suricata(since, path=None):
+    """Network alerts from Suricata's fast.log (its times are local: converted to UTC here)."""
+    rows = []
+    for line in _tail_lines(path or SURICATA_FAST_LOG):
+        m = SURICATA_FAST_RE.match(line)
+        if not m:
+            continue
+        mo, d, y, h, mi, se = (int(x) for x in m.groups()[:6])
+        t = time.mktime((y, mo, d, h, mi, se, 0, 0, -1))
+        if t < since:
+            continue
+        strip = lambda a: re.sub(r":\d+$", "", a) if a.count(":") == 1 else re.sub(r"\]?:\d+$", "", a)  # noqa: E731
+        # Source ports change with every connection: without them, the same signature between the same two hosts
+        # collapses into one row with a count.
+        rows.append({"t": t, "source": "network", "kind": "suricata", "severity": f"P{m.group(8)}", "user": "",
+                     "text": f"{m.group(7)} {{{m.group(9)}}} {strip(m.group(10))} -> {m.group(11)}"[:300]})
+    return rows, []
+
+
+def timeline_health(since, path=None):
+    rows = []
+    try:
+        with open(path or HEALTH_LOG, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                t = _iso_epoch(line.split(" ", 1)[0])
+                if t is not None and t >= since and "LAYER_FAIL" in line:
+                    m = re.search(r'check="([^"]*)" detail="([^"]*)"', line)
+                    rows.append({"t": t, "source": "health", "kind": "self-check", "severity": "", "user": "",
+                                 "text": f"{m.group(1)}: {m.group(2)}" if m else line.strip()[:300]})
+    except OSError:
+        pass
+    return rows, []
+
+
+def unified_timeline(cfg, hours=24, now=None, runner=None, health_path=None, fim_path=None, suricata_path=None):
+    """(rows, notes): every source on one UTC clock, oldest first; consecutive repeats of the same row become one row with
+    a count (a loop of 500 'cut' is one line)."""
+    since = (now or time.time()) - hours * 3600
+    rows, notes = [], []
+    for fn in (lambda: timeline_vault(cfg, since), lambda: timeline_exec(since, runner),
+               lambda: timeline_logins(since, runner), lambda: timeline_health(since, health_path),
+               lambda: timeline_fim(since, fim_path or (os.devnull if health_path else None)),
+               lambda: timeline_suricata(since, suricata_path or (os.devnull if health_path else None))):
+        r, n = fn()
+        rows += r
+        notes += n
+    rows.sort(key=lambda r: r["t"])
+    out = []
+    for r in rows:
+        if out and (out[-1]["source"], out[-1]["text"], out[-1]["user"], bool(out[-1].get("parent"))) == \
+                (r["source"], r["text"], r["user"], bool(r.get("parent"))) and not r.get("children"):
+            out[-1]["count"] += 1
+        else:
+            out.append(dict(r, count=1))
+    return out, notes
+
+
+def _utc_text(t, ms=False):
+    dt = datetime.fromtimestamp(t, timezone.utc)
+    return f"{dt:%Y-%m-%d %H:%M:%S}" + (f".{dt.microsecond // 1000:03d}" if ms else "") + "Z"
+
+
+TIMELINE_STACK_MIN = 5
+
+
+def stack_repeats(rows, least=TIMELINE_STACK_MIN):
+    """Rows that come back `least` times or more (a cron job, a command a script runs in a loop) become one row at their
+    first time, with how many and until when ("stacking", as timeline tools do). Commands run inside a subshell $(...) cannot
+    be tied to their parent: the subshell is a fork without an exec, and auditd records execs only."""
+    groups = {}
+    for r in rows:
+        groups.setdefault((r["source"], r["kind"], r["text"], r["user"]), []).append(r)
+    out, done = [], set()
+    for r in rows:
+        k = (r["source"], r["kind"], r["text"], r["user"])
+        g = groups[k]
+        n = sum(x["count"] for x in g)
+        if n < least:
+            out.append(r)
+        elif k not in done:
+            done.add(k)
+            out.append(dict(r, count=n, until=g[-1]["t"], children=sum(x.get("children", 0) for x in g)))
+    return out
+
+
+def timeline_text(rows, notes, hours, limit=200, detail=False):
+    total = len(rows)
+    if not detail:
+        rows = stack_repeats([r for r in rows if not r.get("parent")])
+    head = [f"UNIFIED TIMELINE — the last {hours:g} h on one UTC clock (vault, programs run, logins and privilege, "
+            f"file integrity, network alerts, self-check failures); {len(rows)} row(s)" + ("" if detail or total == len(rows) else
+                                                           f" from {total}: commands started by others folded in, "
+                                                           f"repeats of {TIMELINE_STACK_MIN} or more stacked (--all shows "
+                                                           "every row)")]
+    if len(rows) > limit:
+        head.append(f"(the oldest {len(rows) - limit} row(s) left out; all of them: --timeline-csv FILE)")
+        rows = rows[-limit:]
+    body = []
+    for r in rows:
+        tag = r["kind"] + (f" {r['severity']}" if r["severity"] else "")
+        who = f"[{r['user']}] " if r["user"] and r["user"] not in ("unset", "-1") else ""
+        body.append(f"{_utc_text(r['t'])}  {r['source']:<7} {tag:<16} {'  └ ' if r.get('parent') else ''}{who}{r['text']}"
+                    + (f"   (×{r['count']} until {_utc_text(r['until'])[11:]})" if r.get("until") and r["count"] > 1
+                       else f"   (×{r['count']})" if r["count"] > 1 else "")
+                    + (f"   (+{r['children']} command(s) it started)" if r.get("children") and not detail else ""))
+    return "\n".join(head + [""] + (body or ["(nothing in this period)"]) + ([""] + [f"Note: {n}" for n in notes] if notes else []))
+
+
+def write_timeline_csv(rows, path):
+    """CSV in Timesketch's import format: message, datetime (ISO 8601), timestamp_desc, plus extra columns."""
+    import csv
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["message", "datetime", "timestamp_desc", "source", "kind", "severity", "user", "count", "started_by"])
+        for r in rows:
+            dt = datetime.fromtimestamp(r["t"], timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            w.writerow([r["text"], dt, {"vault": "Recorded in the vault", "auditd": "Program run", "journal": "Logged",
+                                        "health": "Self-check failure", "fim": "File changed",
+                                        "network": "Network alert"}.get(r["source"], "Event"),
+                        r["source"], r["kind"], r["severity"], r["user"], r["count"], r.get("parent", "")])
+    return len(rows)
+
+
+# --------------------------------------------------------------------------- offline import of another computer's logs (v6.0)
+
+# Offline import (v6.0): logs copied from another computer, or a public DFIR exercise, run through the same rules and
+# correlation as the live service, without installing anything there and without touching the copies. Every file is
+# hashed before and after (ISO/IEC 27037:2012 §6: show the analysis did not change the evidence); the results go to a
+# folder of their own and never into this computer's alert queue, because they are another computer's events.
+IMPORT_SOURCES = ((re.compile(r"^auth\.log(\.\d+)?(\.gz)?$"), "/var/log/auth.log"),
+                  (re.compile(r"^syslog(\.\d+)?(\.gz)?$"), "/var/log/syslog"),
+                  (re.compile(r"^kern\.log(\.\d+)?(\.gz)?$"), "/var/log/kern.log"),
+                  (re.compile(r"^audit\.log(\.\d+)?(\.gz)?$"), "/var/log/audit/audit.log"),
+                  (re.compile(r"^fast\.log(\.\d+)?(\.gz)?$"), "/var/log/suricata/fast.log"))
+IMPORT_MAX_LINES = 5_000_000
+
+
+def _import_files(src):
+    """[(path, watched source)] under src: known log names only, symbolic links never followed."""
+    found = []
+    for root, dirs, names in os.walk(src, followlinks=False):
+        dirs.sort()
+        for n in sorted(names):
+            p = os.path.join(root, n)
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
+            kind = next((k for rx, k in IMPORT_SOURCES if rx.match(n)), None)
+            if kind:
+                found.append((p, kind))
+    return found
+
+
+def _read_log(path):
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            yield line.rstrip("\n")
+
+
+def import_logs(cfg, src, out_dir=None, rules=None, now=None):
+    """sudo cybershield --import-logs DIR [--import-out DIR]: (ok, lines). Writes MANIFEST.sha256, detections.jsonl,
+    timeline.csv (Timesketch) and SUMMARY.txt into a new folder; as root, records the import in the vault."""
+    src = os.path.abspath(src)
+    if not os.path.isdir(src):
+        return False, [f"[ERROR] {src} is not a folder."]
+    files = _import_files(src)
+    if not files:
+        return False, [f"[ERROR] No known logs under {src} (auth.log, syslog, kern.log, audit.log, fast.log, also .1 and .gz)."]
+    before = {p: sha256_file(p) for p, _ in files}
+    items, notes = [], []
+    for p, kind in files:
+        t = None
+        for line in _read_log(p):
+            if not line.strip():
+                continue
+            t = line_epoch(line) or t
+            items.append((t or 0.0, len(items), {"source": kind, "line": line}))
+            if len(items) >= IMPORT_MAX_LINES:
+                notes.append(f"stopped at {IMPORT_MAX_LINES} lines: split the import")
+                break
+        if notes:
+            break
+    items.sort(key=lambda x: (x[0], x[1]))                # one clock across files, original order kept on ties
+    dets = replay([i[2] for i in items], rules)
+    changed = [p for p in before if sha256_file(p) != before[p]]
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now or time.time()))
+    out = os.path.join(out_dir or (evidence_base(cfg) if os.geteuid() == 0 else os.getcwd()), f"IMPORT-{stamp}")
+    os.makedirs(out, mode=0o700)
+    manifest = "".join(f"{before[p]}  {os.path.relpath(p, src)}\n" for p, _ in files)
+    _write_private(os.path.join(out, "MANIFEST.sha256"), manifest)
+    _write_private(os.path.join(out, "detections.jsonl"), "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in dets))
+    rows = [{"t": _iso_epoch(d["time"]) or 0.0, "source": "import", "kind": d.get("id", ""),
+             "severity": str(d.get("cvss", "")), "user": "", "count": 1,
+             "text": f"{d.get('title', '')}: {d.get('details', '')}"[:300]} for d in dets]
+    write_timeline_csv(rows, os.path.join(out, "timeline.csv"))
+    span = [i[0] for i in items if i[0]]
+    by_rule = {}
+    for d in dets:
+        k = (d.get("id", "?"), d.get("title", ""))
+        n, top = by_rule.get(k, (0, 0.0))
+        try:
+            score = float(d.get("cvss", 0) or 0)
+        except (TypeError, ValueError):
+            score = 0.0
+        by_rule[k] = (n + 1, max(top, score))
+    summary = [f"OFFLINE IMPORT of {src}: {len(files)} file(s), {len(items)} line(s)"
+               + (f", {_utc_text(min(span))} to {_utc_text(max(span))}" if span else ", no times found"),
+               f"{len(dets)} detection(s) by the same rules as the live service; nothing was queued on this computer.", ""]
+    summary += ["  Score  Count  Rule (most severe first)"]
+    summary += [f"  {top:>5.1f} {n:>6} × {rid:<11} {title}"
+                for (rid, title), (n, top) in sorted(by_rule.items(), key=lambda x: (-x[1][1], -x[1][0]))] or ["  (none)"]
+    summary += ["", f"Files unchanged by the analysis: {'yes' if not changed else 'NO: ' + ', '.join(changed)} "
+                f"(SHA-256 before and after; MANIFEST.sha256)",
+                "Lines without a year (old syslog format) keep the time of the line before them."] + [f"Note: {n}" for n in notes]
+    _write_private(os.path.join(out, "SUMMARY.txt"), "\n".join(summary) + "\n")
+    if os.geteuid() == 0:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Offline import {sanitize_field(os.path.basename(out), 40)}: "
+                                  f"{len(files)} files, MANIFEST sha256 {hashlib.sha256(manifest.encode()).hexdigest()}, "
+                                  f"{len(dets)} detections", alert=None, queue=False)
+    return not changed, summary + ["", f"Results: {out} (SUMMARY.txt, detections.jsonl, timeline.csv for Timesketch)"]
+
+
+def blackbox_check(cfg, runner=None, now=None):
+    """The doctor's line on the black box: today's segment exists, grows, and is append-only."""
+    if os.geteuid() != 0:
+        return ("OK", "Black box", "run with sudo to check the copy of the logs")
+    d = os.path.join(vault_paths(cfg)["dir"], "blackbox")
+    today = f"blackbox-{time.strftime('%Y-%m-%d', time.gmtime(now or time.time()))}"
+    try:
+        segs = sorted(n for n in os.listdir(d) if n.startswith(today))
+    except OSError:
+        segs = []
+    if not segs:
+        return ("WARN", "Black box", f"no copy of today's log lines in {d} (the service writes it from v5.7.1 on)")
+    p = os.path.join(d, segs[-1])
+    attrs = (runner or command_output)(["lsattr", "-d", p]) or ""
+    days = len({n[9:19] for n in os.listdir(d) if n.startswith("blackbox-")})
+    flag = "append-only" if re.match(r"^\S*a\S*\s", attrs) else ("NOT append-only yet (cybershield-blackbox.timer sets it within 5 minutes; "
+                                                                 "check: systemctl status cybershield-blackbox.timer)")
+    return ("OK" if "NOT" not in flag else "WARN", "Black box",
+            f"{segs[-1]} {os.path.getsize(p) / 2**20:.1f} MiB, {flag}, {days} day(s) kept outside /var/log; "
+            "check it: sudo cybershield --blackbox-verify")
+
+
+def blackbox_verify(cfg, key=None):
+    """(ok, lines): every black-box file checked against its latest checkpoint in the vault: the first N bytes must have
+    the SHA-256 recorded then. Bytes written after the last checkpoint cannot be checked yet."""
+    d = os.path.join(vault_paths(cfg)["dir"], "blackbox")
+    checks = {}
+    for line in _read_vault_lines(vault_paths(cfg)["log"]):
+        m = re.search(r"\[SEALED\] \[-\] (Black box .+?) \| PREV_HASH:", line)
+        c = BLACKBOX_CHECK_RE.match(m.group(1)) if m else None
+        if c:
+            checks[c.group(1)] = (int(c.group(2)), int(c.group(3)), c.group(4))
+    try:
+        files = sorted(os.listdir(d))
+    except OSError:
+        return False, [f"No black box at {d} (the service writes it once it runs v5.7.0)."]
+    ok, out = True, []
+    for n in files:
+        name = n[:-3] if n.endswith(".gz") else n
+        p = os.path.join(d, n)
+        if name not in checks:
+            out.append(f"[INFO] {n}: no checkpoint yet (one is written every hour)")
+            continue
+        lines, size, want = checks[name]
+        h, left = hashlib.sha256(), size
+        try:
+            with (gzip.open(p, "rb") if n.endswith(".gz") else open(p, "rb")) as f:
+                while left > 0:
+                    chunk = f.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    h.update(chunk)
+                    left -= len(chunk)
+        except OSError as e:
+            ok = False
+            out.append(f"[FAIL] {n}: {e}")
+            continue
+        if left > 0 or h.hexdigest() != want:
+            ok = False
+            out.append(f"[TAMPER] {n}: the first {size} bytes no longer match the checkpoint in the vault")
+        else:
+            out.append(f"[OK] {n}: {lines} lines up to the last checkpoint match the vault (sha256 {want[:16]}…)")
+    return ok, out
+
 
 def wait_for_service(runner=command_output, sleep=time.sleep, limit=DAILY_SETTLE_SEC):
     """The daily check can start while the detection service is restarting (an install, a package upgrade restarting
@@ -13030,6 +14107,8 @@ def wait_for_service(runner=command_output, sleep=time.sleep, limit=DAILY_SETTLE
         state = runner(["systemctl", "is-active", "cybershield-dfir.service"]).strip()
     return state
 
+
+# --------------------------------------------------------------------------- self-check report (v4.12)
 
 def doctor(cfg, runner=command_output, now=None):
     """[(status, check, detail)] with status OK / WARN / FAIL: is the sensor really working?"""
@@ -13171,6 +14250,8 @@ def doctor(cfg, runner=command_output, now=None):
         add(*audit_rate_check(runner, now=now))
     add(*log_retention_check(runner, now=now))
     add(*yara_check())
+    add(*blackbox_check(cfg, runner, now))
+    add(*memory_check())
     if root:
         res.extend(assistant_isolation_check(runner))
     add(*log_sizes_check(cfg))
@@ -13241,6 +14322,8 @@ def enable_opensnitch_logging(path=None, restart=True):
         run_safe(["systemctl", "restart", "opensnitch.service"])
     return True, f"[OK] OpenSnitch now logs connection events to syslog (original kept in {backup})."
 
+
+# --------------------------------------------------------------------------- honeytokens and canary documents
 
 HONEYTOKEN_LIST = "/etc/cybershield/honeytokens.list"
 CANARY_LIST = "/etc/cybershield/canaries.list"       # ransomware canary documents (cs-lin-042), same format
@@ -13526,6 +14609,8 @@ def recent_fim_lines(path=FIM_LOG, seconds=RECENT_FIM_SEC, now=None):
     return out
 
 
+# --------------------------------------------------------------------------- integrity scans
+
 def run_scan(cfg, mode="quick", fim=None, now=None):
     """Root: an on-demand scan. quick = file integrity now (persistence, keys, attributes, APT, downloads) + self-check.
     full = quick + the vault's whole hash chain + every file in Downloads re-read for AI keys and endpoints.
@@ -13608,6 +14693,8 @@ def request_seal(path, cfg):
         return False, f"Not sealed: {e}"
     return r.returncode == 0, (r.stdout or r.stderr).strip() or f"exit code {r.returncode}"
 
+
+# --------------------------------------------------------------------------- dashboard (GUI)
 
 DASH_TEXT = {
     "EN": {"title": "CyberShield DFIR — Dashboard", "refresh": "Refresh", "quick": "Integrity scan", "full": "Full integrity scan",
@@ -14754,7 +15841,7 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
                                  + journal_origin_text(*journal_origin_summary(24)), wrap="word")
         button(bottom, "What it can't see", detection_health_gui).pack(side="right", padx=(0, 8))
         button(bottom, "Quick analysis", run_quick, True).pack(side="right", padx=(0, 8))
-        label(bottom, "Nothing here changes the computer: you run the fixes. Deep analysis (Lynis, CVE, attack paths): v5.7.",
+        label(bottom, "Nothing here changes the computer: you run the fixes. Deep analysis (Lynis): sudo cybershield --host-analyse deep",
               8, fg=MUTED).pack(side="left")
         win.host_state = st
         win.run_quick = run_quick
@@ -14998,6 +16085,8 @@ def launch_dashboard(cfg=None, refresh_ms=60000, focus_risk=None, focus_host=Fal
     root.mainloop()
     return 0
 
+
+# --------------------------------------------------------------------------- triage console window (GUI)
 
 def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     cfg = cfg or load_config()
@@ -15534,6 +16623,8 @@ DEMO_ALERT = {
 }
 
 
+# --------------------------------------------------------------------------- command line
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="cybershield", description="CyberShield DFIR (educational) — Linux engine")
     g = ap.add_mutually_exclusive_group()
@@ -15542,6 +16633,21 @@ def main(argv=None):
     g.add_argument("--list", nargs="?", const=10, type=int, metavar="N", help="list the N most recent alerts (with --all: every detection)")
     g.add_argument("--ack", metavar="REF", help="acknowledge an alert (number from --list or digest prefix; root)")
     g.add_argument("--close", metavar="REF", help="close an alert with --verdict tp|fp|benign|undetermined (root)")
+    g.add_argument("--blackbox-verify", action="store_true", help="check the black box (a copy of every log line the "
+                   "service read, kept outside /var/log) against the hourly checkpoints in the vault (sudo)")
+    g.add_argument("--blackbox-seal", action="store_true", help=argparse.SUPPRESS)
+    g.add_argument("--timeline", action="store_true", help="one timeline on a UTC clock: alerts, seals, programs run, logins, "
+                   "sudo and self-check failures (--hours, default 24; sudo for the vault and auditd)")
+    g.add_argument("--import-logs", metavar="DIR", help="analyse logs copied from another computer (auth.log, syslog, "
+                   "kern.log, audit.log, fast.log, also .1 and .gz) with the same rules; the copies are hashed before and "
+                   "after and never changed; nothing is queued here")
+    g.add_argument("--timeline-csv", metavar="FILE", help="the same timeline as CSV in Timesketch's import format")
+    g.add_argument("--install-avml", action="store_true", help=f"download AVML {AVML_VERSION} (Microsoft, MIT) for memory "
+                   "images, kept only if its SHA-256 matches the pinned one (sudo)")
+    g.add_argument("--memory-image", metavar="DIR", help="image of the RAM with AVML onto an external disk, as a case: hashed, "
+                   "timestamped and sealed at once (sudo)")
+    g.add_argument("--offline-copy", metavar="DIR", help="copy the vault's chain, its seals and the black box to a disk you "
+                   "plug in only for the copy (never the vault's key); the copy's SHA-256 goes into the vault (sudo)")
     g.add_argument("--evidence", metavar="REF", help="the raw records an alert rests on, checked against the SHA-256 sealed in "
                    "its vault entry (alert number from --list or digest; sudo checks the seal)")
     g.add_argument("--close-rule", metavar="RULE", help="close every open alert of one rule with --verdict and --note (root; "
@@ -15708,8 +16814,11 @@ def main(argv=None):
                    "window), with why and how to check it yourself (see --hours; default 30 days)")
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
+    ap.add_argument("--import-out", metavar="DIR", help="with --import-logs: where to write the results folder")
+    ap.add_argument("--allow-same-disk", action="store_true", help="with --memory-image: accept writing the image onto the computer's own disk")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
-    ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold")
+    ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold; with --timeline: also the "
+                    "commands each program started")
     ap.add_argument("--hours", type=float, default=24, help="with --top / --actors: how many hours back (default 24)")
     ap.add_argument("--cert", metavar="PEM", help="with --sign-report: the examiner's certificate")
     ap.add_argument("--key", metavar="PEM", help="with --sign-report: the examiner's private key (stays on this host)")
@@ -15768,6 +16877,47 @@ def main(argv=None):
             print("Alert not found in the queue.", file=sys.stderr)
             return 1
         return launch_triage_gui(al, cfg, a.triage_tab)
+    if a.blackbox_seal:
+        if os.geteuid() != 0:
+            print("Run with sudo.", file=sys.stderr)
+            return 1
+        done = blackbox_seal(cfg)
+        print(", ".join(f"{k} {v}" for k, v in done.items()))
+        return 1 if done["failed"] else 0
+    if a.import_logs:
+        ok, lines = import_logs(cfg, a.import_logs, a.import_out)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.timeline or a.timeline_csv:
+        rows, notes = unified_timeline(cfg, a.hours)
+        if a.timeline_csv:
+            n = write_timeline_csv(rows, os.path.abspath(a.timeline_csv))
+            print(f"{n} row(s) written to {a.timeline_csv} (Timesketch CSV: message, datetime, timestamp_desc).")
+        else:
+            print(timeline_text(rows, notes, a.hours, detail=a.all))
+        return 0
+    if a.install_avml or a.memory_image:
+        if os.geteuid() != 0:
+            print("Run with sudo.", file=sys.stderr)
+            return 1
+        if a.install_avml:
+            ok, msg = install_avml()
+            print(msg, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
+        ok, lines = memory_image(cfg, os.path.abspath(a.memory_image), allow_same_disk=a.allow_same_disk)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.offline_copy:
+        if os.geteuid() != 0:
+            print("Run with sudo.", file=sys.stderr)
+            return 1
+        ok, lines = offline_copy(cfg, a.offline_copy)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.blackbox_verify:
+        ok, lines = blackbox_verify(cfg)
+        print("\n".join(["BLACK BOX — every log line the service read, checked against the vault"] + lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.evidence:
         ok, msg = alert_evidence_text(cfg, a.evidence)
         print(msg, file=sys.stdout if ok else sys.stderr)
@@ -15946,11 +17096,12 @@ def main(argv=None):
         if a.json:
             print(json.dumps(rep_, ensure_ascii=False))
             return 0
-        if a.host_analyse == "deep":
-            print("The deep analysis (Lynis, CVE matching with KEV and EPSS, attack paths) arrives in v5.7; this is the quick one.\n")
         print(host_text(rep_))
         if path:
             print(f"\nSaved: {path} (sha256 {digest[:16]}…)")
+        if a.host_analyse == "deep":
+            lines, _ = lynis_analysis(save=os.geteuid() == 0)
+            print("\n" + "\n".join(lines))
         return 0
     if a.desktop_icon:
         ok, msg = desktop_icon(a.desktop_icon == "remove")

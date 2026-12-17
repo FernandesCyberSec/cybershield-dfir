@@ -8,7 +8,7 @@
 #                   report fields (optional, kept across reinstalls): --org "Name" --legal-basis "..." --examiner-role "..."
 #                                                    --requester "Name" --retention "..."
 #                   legal references (kept across reinstalls): --jurisdiction EU|PT  (PT adds Decree-Law 125/2025 and Law 58/2019)
-#                   reports (kept across reinstalls): --tsa URL (RFC 3161, e.g. https://freetsa.org/tsr) --tsa-ca FILE
+#                   reports (kept across reinstalls): --tsa URL[,URL2] (RFC 3161, tried in order, e.g. http://timestamp.digicert.com,https://freetsa.org/tsr) --tsa-ca FILE
 #                                                     --extra-hashes md5,sha1 (besides SHA-256, to compare with other tools)
 set -euo pipefail
 
@@ -611,7 +611,32 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF_DOT
-chmod 0644 /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
+# Black box (v5.7.1): the detection service copies every log line it reads outside /var/log; making each day's file
+# append-only takes CAP_LINUX_IMMUTABLE, kept out of the service's sandbox (least privilege). This root task sets it
+# every 5 minutes, compresses older days and drops those past 30 days.
+cat > /etc/systemd/system/cybershield-blackbox.service <<'EOF_BBS'
+[Unit]
+Description=CyberShield DFIR black box: append-only and rotation (educational)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cybershield --blackbox-seal
+Nice=10
+EOF_BBS
+cat > /etc/systemd/system/cybershield-blackbox.timer <<'EOF_BBT'
+[Unit]
+Description=CyberShield DFIR black box: append-only every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+EOF_BBT
+chmod 0644 /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer \
+    /etc/systemd/system/cybershield-blackbox.service /etc/systemd/system/cybershield-blackbox.timer
 systemctl daemon-reload
 # Changes made by this installer (its own unit file, rules) are a package-style change, not an intrusion: the integrity
 # monitor treats changes within 3 minutes of this line as context=package-manager, like dpkg/apt.
@@ -624,6 +649,8 @@ if systemctl is-active --quiet cybershield-dfir.service; then
     # The daily check's timer catches up a missed run at once (Persistent=true): enabled only now that the service is up,
     # or it reported the service down during every install (seen on 2026-12-16 at 10:48, cs-lin-040).
     systemctl enable --now cybershield-doctor.timer >/dev/null 2>&1 && echo "[OK] Daily check of the security layers scheduled (cybershield-doctor.timer)."
+    systemctl enable --now cybershield-blackbox.timer >/dev/null 2>&1 && systemctl start cybershield-blackbox.service >/dev/null 2>&1 \
+        && echo "[OK] Black box: a copy of every log line read, append-only, outside /var/log (cybershield-blackbox.timer)."
     echo "[OK] Service running."
 else
     echo "[ERROR] Service failed to start:"

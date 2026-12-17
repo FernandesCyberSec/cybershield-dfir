@@ -103,6 +103,8 @@ def test_doctor_all_ok(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "logrotate_check", lambda: ("OK", "Log rotation", "configured"))
     monkeypatch.setattr(cs, "log_retention_check", lambda runner, now=None: ("OK", "Log history", "auditd 30 d"))
     monkeypatch.setattr(cs, "yara_check", lambda: ("OK", "YARA rules", "1 rule file(s)"))
+    monkeypatch.setattr(cs, "blackbox_check", lambda cfg, runner=None, now=None: ("OK", "Black box", "append-only"))
+    monkeypatch.setattr(cs, "memory_check", lambda *a, **k: ("OK", "Memory acquisition", "optional"))
     monkeypatch.setattr(cs, "assistant_isolation_check", lambda runner: [])
     monkeypatch.setattr(cs, "AUDIT_LOG", str(tmp_path / "no-audit.log"))
     monkeypatch.setattr(os, "statvfs", lambda p: type("S", (), {"f_bavail": 10**6, "f_frsize": 4096, "f_blocks": 2 * 10**6})())

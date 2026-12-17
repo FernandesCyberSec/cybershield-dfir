@@ -2,7 +2,12 @@
 
 CyberShield DFIR is a detection, triage and forensics tool for **one computer**, built to **learn DFIR with real
 evidence**. Every alert, action and recommendation names the standard, law or framework behind it, why it matters and
-how to check it. Releases are few and grouped: a version is published when it carries many changes or one important one.
+how to check it.
+
+**Releases.** GitHub gets a new version only in steps of 0.5 (6.0.0, 6.5.0, 7.0.0, …) or when the author asks for one;
+an urgent security fix is the only exception. In between, every change is tested on a local branch (versions such as
+5.7.3 that are never published). GitHub keeps two versions, the newest and the one before: the release workflow deletes older ones once a new
+version is published.
 
 ## Scope
 
@@ -35,18 +40,26 @@ local small language model (SLM) that explains and proposes. A tool confirms, an
 - Interface: side bar, one WCAG 2.2 theme, an `undetermined` verdict.
 - Fixes from an external review: exception cache, time-zone-independent tests, pinned llama.cpp.
 
-## 5.8 — from one computer's monitor to a case
+## 6.0.0 — from one computer's monitor to a case (released December 2026)
 
-- **Source in modules, delivered as one file:** the engine is split into modules for maintenance, and the build joins
-  them into the single file that is installed and audited, as today.
-- **Unified timeline** of alerts, sealed evidence, auditd, journald, Suricata and file integrity, with export.
-- **Offline import** of logs and artefacts from another computer or a public DFIR exercise, analysed without installing
-  anything there.
-- **Memory acquisition** with AVML (Microsoft, MIT licence), hashed and recorded in the vault.
-- **Deep host analysis** from the nightly Lynis report, and maintenance windows shown as context on alerts.
-- **Hardening of the parsers:** fuzzing of the log readers (an attacker writes what they read) and OpenSSF Scorecard.
+Tested on a real computer through seven local builds (5.7.1 to 5.7.7):
 
-## 5.9 — intelligence and cases
+- **Black box** (until the logs go to the NAS): a copy of every log line the service reads, outside /var/log,
+  append-only, with hourly checkpoints in the vault; offline copies to a disk plugged in only for the copy.
+- **Each acquisition timestamped (RFC 3161, fallback authority) and sealed** the moment it ends, before any report.
+- **Memory acquisition** with AVML (Microsoft, MIT licence), pinned SHA-256, onto another disk, as a sealed case.
+- **Unified timeline** of the vault, auditd (process trees), the journal, file integrity, Suricata and the self-check, with
+  Timesketch CSV export.
+- **Offline import** of logs from another computer or a public DFIR exercise, through the same rules, copies hashed
+  before and after.
+- **Deep host analysis** from the nightly Lynis report (drift since the previous one), and maintenance windows shown as
+  context on alerts.
+- **Hardening of the parsers:** seeded mutation fuzzing of every log reader (an attacker writes what they read), more in
+  CI; OpenSSF Scorecard, every GitHub Action pinned by commit SHA.
+- **Source in parts, delivered as one file:** 51 parts under linux/src, one per section, joined byte for byte into the
+  single file that is installed and audited, checked in CI.
+
+## 6.5.0 — intelligence and cases
 
 - **Indicators:** local feeds only, switchable off, and STIX 2.1 export. Online services (VirusTotal and similar) only
   when the person asks, because they send data out.

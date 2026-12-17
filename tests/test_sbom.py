@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -34,5 +35,5 @@ def test_sbom_lists_every_bundled_file_with_its_hash_and_is_reproducible(tmp_pat
 
 def test_release_workflow_attests_the_installer_and_sbom():
     text = open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8").read()
-    assert "actions/attest@v4" in text and "sbom-path:" in text and "id-token: write" in text
+    assert re.search(r"actions/attest@[0-9a-f]{40} # v4\.", text) and "sbom-path:" in text and "id-token: write" in text
     assert "tools/sbom.py" in text and "--check" in text

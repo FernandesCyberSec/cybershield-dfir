@@ -20,10 +20,10 @@ jobs:
       attestations: write      # store the attestations
       artifact-metadata: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0         # the installer's timestamp comes from the git history (reproducible build)
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.11'
       - name: Tag matches the engine version
@@ -42,11 +42,11 @@ jobs:
           python tools/sbom.py dist/cybershield-dfir-linux-*.run
           (cd dist && sha256sum cybershield-dfir-linux-* > SHA256SUMS-release.txt && cat SHA256SUMS-release.txt)
       - name: Build provenance (SLSA, signed with Sigstore)
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: 'dist/cybershield-dfir-linux-*.run, dist/cybershield-dfir-linux-*.cdx.json'
       - name: SBOM attestation
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: 'dist/cybershield-dfir-linux-*.run'
           sbom-path: dist/cybershield-dfir-linux-${{ env.VERSION }}.cdx.json
@@ -62,3 +62,41 @@ jobs:
             gh release view "$GITHUB_REF_NAME" >/dev/null
           gh release upload "$GITHUB_REF_NAME" dist/cybershield-dfir-linux-* dist/SHA256SUMS-release.txt --clobber
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+      - name: Keep only the two newest versions
+        # Two releases stay: the new one and the one before, so there is always an installer and a signed content pack
+        # to go back to. Older releases are deleted with their tags, and so are older version tags left without a
+        # release. Commits and CHANGELOG.md keep the whole history. Runs only when this tag is the newest version, so
+        # re-running an old tag never deletes newer ones.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          newest="$(git tag -l 'v*' | grep -E "$semver" | sort -V | tail -1)"
+          if [ "$newest" != "$GITHUB_REF_NAME" ]; then
+            echo "::notice::$GITHUB_REF_NAME is not the newest version ($newest): nothing deleted"; exit 0
+          fi
+          mapfile -t rels < <(gh release list --limit 500 --json tagName,isDraft,isPrerelease \
+            --jq '.[] | select((.isDraft or .isPrerelease) | not) | .tagName' | grep -E "$semver" | sort -V -r)
+          keep=("${rels[@]:0:2}")
+          # The content updater downloads the newest signed pack among the releases: the release that holds it is never
+          # deleted, even when it is older than the two kept (its pack would be gone for every installed computer).
+          pack=""
+          for t in "${rels[@]}"; do
+            n="$(gh release view "$t" --json assets --jq '.assets[].name' | grep -E '^cybershield-content-.*\.tar\.gz$' | sort -V | tail -1 || true)"
+            if [ -n "$n" ] && { [ -z "$pack" ] || [ "$(printf '%s\n%s\n' "$n" "${pack#*|}" | sort -V | tail -1)" = "$n" ]; }; then
+              [ "$n" = "${pack#*|}" ] || pack="$t|$n"
+            fi
+          done
+          [ -n "$pack" ] && echo "Newest content pack: ${pack#*|} on ${pack%%|*}" && keep+=("${pack%%|*}")
+          echo "Kept: ${keep[*]}"
+          for t in "${rels[@]:2}"; do
+            printf '%s\n' "${keep[@]}" | grep -qxF "$t" && { echo "Kept $t (it holds the newest content pack)"; continue; }
+            gh release delete "$t" --yes --cleanup-tag && echo "Deleted release $t"
+          done
+          for t in $(git ls-remote --tags origin | sed -n 's|.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V); do
+            printf '%s\n' "${keep[@]}" | grep -qxF "$t" && continue
+            [ "$(printf '%s\n%s\n' "$t" "${keep[-1]}" | sort -V | head -1)" = "$t" ] || continue   # only tags older than both kept
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$t" >/dev/null && echo "Deleted tag $t" \
+              || echo "::warning::tag $t not deleted"
+          done

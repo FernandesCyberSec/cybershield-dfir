@@ -6,43 +6,44 @@ The same text as `cybershield --help` and `cybershield --commands`.
 ## Options
 
 ```text
-usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--evidence REF]
-                   [--close-rule RULE] [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]]
-                   [--reopen REF] [--cases] [--quarantine PATH] [--restore QID] [--quarantine-list]
-                   [--metrics] [--triage [N]] [--demo] [--block IP] [--seal-report FILE]
-                   [--opensnitch-logging] [--set-auto-open SCORE] [--verify-report FILE]
-                   [--timestamp-report FILE] [--sign-report FILE] [--review-report FILE] [--supplement FILE]
-                   [--reports] [--report-guide] [--coverage] [--top N] [--actors] [--explain RULE]
-                   [--scan {quick,full}] [--dashboard] [--doctor] [--notify] [--version]
-                   [--update-content [PACK]] [--check-content [PACK]] [--rollback-content]
-                   [--trust-content-key FILE.pub] [--case-studies] [--replay CASE] [--academy [MODULE]]
-                   [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]] [--except RULE]
-                   [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE] [--controls [CTL-ID]]
-                   [--set-evidence-dir FOLDER] [--archive-evidence FOLDER] [--risks [RSK-ID]]
-                   [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia] [--bia-set AST-ID]
-                   [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]] [--fair-set RSK-ID]
-                   [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]] [--detection-health]
-                   [--log-origin [HOURS]] [--log-review] [--host-accept FILE [FILE ...]]
-                   [--alerts-ask QUESTION] [--summary [DAY]] [--leads] [--lead-confirm L-ID]
-                   [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID]
-                   [--framing {business,home,nis2}] [--findings] [--commands] [--assistant-setup]
-                   [--assistant-status] [--assistant-harden] [--assistant-verify] [--session-story SES]
-                   [--session-start SESSION_START] [--report-coverage FILE] [--assistant-redteam]
-                   [--ask QUESTION] [--assistant-eval [N]] [--insurance] [--third-parties]
-                   [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID]
-                   [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
+usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--blackbox-verify]
+                   [--timeline] [--import-logs DIR] [--timeline-csv FILE] [--install-avml]
+                   [--memory-image DIR] [--offline-copy DIR] [--evidence REF] [--close-rule RULE]
+                   [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases]
+                   [--quarantine PATH] [--restore QID] [--quarantine-list] [--metrics] [--triage [N]]
+                   [--demo] [--block IP] [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
+                   [--verify-report FILE] [--timestamp-report FILE] [--sign-report FILE]
+                   [--review-report FILE] [--supplement FILE] [--reports] [--report-guide] [--coverage]
+                   [--top N] [--actors] [--explain RULE] [--scan {quick,full}] [--dashboard] [--doctor]
+                   [--notify] [--version] [--update-content [PACK]] [--check-content [PACK]]
+                   [--rollback-content] [--trust-content-key FILE.pub] [--case-studies] [--replay CASE]
+                   [--academy [MODULE]] [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]]
+                   [--except RULE] [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE]
+                   [--controls [CTL-ID]] [--set-evidence-dir FOLDER] [--archive-evidence FOLDER]
+                   [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
+                   [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
+                   [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
+                   [--detection-health] [--log-origin [HOURS]] [--log-review]
+                   [--host-accept FILE [FILE ...]] [--alerts-ask QUESTION] [--summary [DAY]] [--leads]
+                   [--lead-confirm L-ID] [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui]
+                   [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
+                   [--assistant-setup] [--assistant-status] [--assistant-harden] [--assistant-verify]
+                   [--session-story SES] [--session-start SESSION_START] [--report-coverage FILE]
+                   [--assistant-redteam] [--ask QUESTION] [--assistant-eval [N]] [--insurance]
+                   [--third-parties] [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]]
+                   [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
                    [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
                    [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
-                   [--verdict {benign,fp,tp,undetermined}] [--note NOTE] [--all] [--hours HOURS]
-                   [--cert PEM] [--key PEM] [--outcome {agreed,agreed-with-comments,disagreed}] [--yes]
-                   [--to PATH] [--step STEP] [--result {done,skipped,not-applicable}] [--match MATCH]
-                   [--days DAYS] [--reason REASON] [--level {beginner,practitioner,expert}] [--rto RTO]
-                   [--rpo RPO] [--mtpd MTPD] [--achieved-rto ACHIEVED_RTO] [--achieved-rpo ACHIEVED_RPO]
-                   [--mbco MBCO] [--closed] [--network] [--forget] [--json] [--server SERVER]
-                   [--model MODEL] [--threads THREADS] [--about ABOUT] [--tutor] [--lef LEF] [--loss LOSS]
-                   [--reset] [--used {yes,partly,no,n/a}] [--mfa {yes,partly,no,n/a}]
-                   [--recovery {yes,partly,no,n/a}] [--copy {yes,partly,no,n/a}]
-                   [--fallback {yes,partly,no,n/a}] [--before BEFORE] [--deep]
+                   [--verdict {benign,fp,tp,undetermined}] [--import-out DIR] [--allow-same-disk]
+                   [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
+                   [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
+                   [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
+                   [--level {beginner,practitioner,expert}] [--rto RTO] [--rpo RPO] [--mtpd MTPD]
+                   [--achieved-rto ACHIEVED_RTO] [--achieved-rpo ACHIEVED_RPO] [--mbco MBCO] [--closed]
+                   [--network] [--forget] [--json] [--server SERVER] [--model MODEL] [--threads THREADS]
+                   [--about ABOUT] [--tutor] [--lef LEF] [--loss LOSS] [--reset]
+                   [--used {yes,partly,no,n/a}] [--mfa {yes,partly,no,n/a}] [--recovery {yes,partly,no,n/a}]
+                   [--copy {yes,partly,no,n/a}] [--fallback {yes,partly,no,n/a}] [--before BEFORE] [--deep]
                    [--option {mitigate,transfer,accept,avoid}] [--owner OWNER] [--due DUE]
                    [--activity ACT-ID] [--layer FILE]
 
@@ -55,6 +56,20 @@ options:
   --list [N]            list the N most recent alerts (with --all: every detection)
   --ack REF             acknowledge an alert (number from --list or digest prefix; root)
   --close REF           close an alert with --verdict tp|fp|benign|undetermined (root)
+  --blackbox-verify     check the black box (a copy of every log line the service read, kept outside
+                        /var/log) against the hourly checkpoints in the vault (sudo)
+  --timeline            one timeline on a UTC clock: alerts, seals, programs run, logins, sudo and self-
+                        check failures (--hours, default 24; sudo for the vault and auditd)
+  --import-logs DIR     analyse logs copied from another computer (auth.log, syslog, kern.log, audit.log,
+                        fast.log, also .1 and .gz) with the same rules; the copies are hashed before and
+                        after and never changed; nothing is queued here
+  --timeline-csv FILE   the same timeline as CSV in Timesketch's import format
+  --install-avml        download AVML 0.21.0 (Microsoft, MIT) for memory images, kept only if its SHA-256
+                        matches the pinned one (sudo)
+  --memory-image DIR    image of the RAM with AVML onto an external disk, as a case: hashed, timestamped and
+                        sealed at once (sudo)
+  --offline-copy DIR    copy the vault's chain, its seals and the black box to a disk you plug in only for
+                        the copy (never the vault's key); the copy's SHA-256 goes into the vault (sudo)
   --evidence REF        the raw records an alert rests on, checked against the SHA-256 sealed in its vault
                         entry (alert number from --list or digest; sudo checks the seal)
   --close-rule RULE     close every open alert of one rule with --verdict and --note (root; --before TIME
@@ -244,8 +259,11 @@ options:
   --disclaimer          show the disclaimer (English and Portuguese)
   --verdict {benign,fp,tp,undetermined}
                         verdict for --close
+  --import-out DIR      with --import-logs: where to write the results folder
+  --allow-same-disk     with --memory-image: accept writing the image onto the computer's own disk
   --note NOTE           analyst note for --ack/--close/--reopen, or the comment of --review-report
-  --all                 with --list: every detection in the SIEM export, also below the threshold
+  --all                 with --list: every detection in the SIEM export, also below the threshold; with
+                        --timeline: also the commands each program started
   --hours HOURS         with --top / --actors: how many hours back (default 24)
   --cert PEM            with --sign-report: the examiner's certificate
   --key PEM             with --sign-report: the examiner's private key (stays on this host)
@@ -320,6 +338,26 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield alerts explained             = cybershield --explained
   cybershield alerts ask                   = cybershield --alerts-ask
 
+  cybershield logs blackbox                = cybershield --blackbox-verify
+  cybershield logs offline-copy            = cybershield --offline-copy
+  cybershield logs review                  = cybershield --log-review
+  cybershield logs origin                  = cybershield --log-origin
+
+  cybershield host memory                  = cybershield --memory-image
+  cybershield host timeline                = cybershield --timeline
+  cybershield host import                  = cybershield --import-logs
+  cybershield host install-avml            = cybershield --install-avml
+  cybershield host controls                = cybershield --controls
+  cybershield host scan                    = cybershield --scan
+  cybershield host doctor                  = cybershield --doctor
+  cybershield host changes                 = cybershield --changes
+  cybershield host privacy                 = cybershield --privacy-scan
+  cybershield host analyse                 = cybershield --host-analyse
+  cybershield host analyze                 = cybershield --host-analyse
+  cybershield host review                  = cybershield --host-review
+  cybershield host gui                     = cybershield --host-gui
+  cybershield host accept                  = cybershield --host-accept
+
   cybershield risk register                = cybershield --risks
   cybershield risk centre                  = cybershield --risk-centre
   cybershield risk fair                    = cybershield --fair
@@ -333,17 +371,6 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield risk standards               = cybershield --risk-standards
   cybershield risk treat                   = cybershield --treat
   cybershield risk framing                 = cybershield --framing
-
-  cybershield host controls                = cybershield --controls
-  cybershield host scan                    = cybershield --scan
-  cybershield host doctor                  = cybershield --doctor
-  cybershield host changes                 = cybershield --changes
-  cybershield host privacy                 = cybershield --privacy-scan
-  cybershield host analyse                 = cybershield --host-analyse
-  cybershield host analyze                 = cybershield --host-analyse
-  cybershield host review                  = cybershield --host-review
-  cybershield host gui                     = cybershield --host-gui
-  cybershield host accept                  = cybershield --host-accept
 
   cybershield detect prove                 = cybershield --prove-it
   cybershield detect proofs                = cybershield --proofs
@@ -379,9 +406,6 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield leads confirm                = cybershield --lead-confirm
   cybershield leads reject                 = cybershield --lead-reject
   cybershield leads                        = cybershield --leads
-
-  cybershield logs review                  = cybershield --log-review
-  cybershield logs origin                  = cybershield --log-origin
 
   cybershield summary                      = cybershield --summary
 

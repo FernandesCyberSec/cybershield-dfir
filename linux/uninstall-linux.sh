@@ -18,7 +18,9 @@ read -r -p "Type YES to stop the service and remove CyberShield: " ACK
 
 systemctl disable --now cybershield-dfir.service 2>/dev/null || true
 systemctl disable --now cybershield-doctor.timer 2>/dev/null || true
-rm -f /etc/systemd/system/cybershield-dfir.service /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer
+systemctl disable --now cybershield-blackbox.timer 2>/dev/null || true
+rm -f /etc/systemd/system/cybershield-dfir.service /etc/systemd/system/cybershield-doctor.service /etc/systemd/system/cybershield-doctor.timer \
+    /etc/systemd/system/cybershield-blackbox.service /etc/systemd/system/cybershield-blackbox.timer
 systemctl daemon-reload
 for list in /etc/cybershield/honeytokens.list /etc/cybershield/canaries.list; do   # decoys and canaries we planted
     [ -f "$list" ] || continue                                                     # are removed only if untouched
