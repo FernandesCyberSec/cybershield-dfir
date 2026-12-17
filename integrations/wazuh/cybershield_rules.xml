@@ -464,6 +464,24 @@
     <group>linux,sigma,medium,</group>
   </rule>
 
+  <rule id="100259" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-lin-045$</field>
+    <description>CyberShield cs-lin-045: Known Threat Indicator Seen (Local Feed) on $(host) (score 7.2)</description>
+    <group>linux,sigma,high,</group>
+  </rule>
+
+  <rule id="100260" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-104$</field>
+    <description>CyberShield cs-win-104: Windows Event Log Cleared (System) on $(host) (score 8.0)</description>
+    <!-- ATT&CK v19 T1685.005; Wazuh's bundled ATT&CK database knows it as T1070.001 -->
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+    <group>windows,sigma,high,</group>
+  </rule>
+
   <rule id="100218" level="12">
     <if_sid>100200</if_sid>
     <field name="rule_id" type="pcre2">^cs-win-1102$</field>
@@ -471,6 +489,16 @@
     <!-- ATT&CK v19 T1685.005; Wazuh's bundled ATT&CK database knows it as T1070.001 -->
     <mitre>
       <id>T1070.001</id>
+    </mitre>
+    <group>windows,sigma,high,</group>
+  </rule>
+
+  <rule id="100261" level="11">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-4104$</field>
+    <description>CyberShield cs-win-4104: PowerShell Script Block Downloads, Decodes or Runs Code From Memory on $(host) (score 7.8)</description>
+    <mitre>
+      <id>T1059.001</id>
     </mitre>
     <group>windows,sigma,high,</group>
   </rule>
@@ -513,6 +541,63 @@
       <id>T1098.007</id>
     </mitre>
     <group>windows,sigma,high,</group>
+  </rule>
+
+  <rule id="100262" level="9">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-7045$</field>
+    <description>CyberShield cs-win-7045: New Windows Service Installed on $(host) (score 6.7)</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+    <group>windows,sigma,medium,</group>
+  </rule>
+
+  <rule id="100263" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-fim-startup$</field>
+    <description>CyberShield cs-win-fim-startup: File Changed in a Startup Folder on $(host) (score 7.0)</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+    <group>windows,sigma,high,</group>
+  </rule>
+
+  <rule id="100264" level="9">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-fim-task$</field>
+    <description>CyberShield cs-win-fim-task: Scheduled Task File Created or Changed on $(host) (score 6.7)</description>
+    <mitre>
+      <id>T1053.005</id>
+    </mitre>
+    <group>windows,sigma,medium,</group>
+  </rule>
+
+  <rule id="100265" level="10">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-intel$</field>
+    <description>CyberShield cs-win-intel: Known Threat Indicator Seen (Local Feed, Windows) on $(host) (score 7.2)</description>
+    <group>windows,sigma,high,</group>
+  </rule>
+
+  <rule id="100266" level="8">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-sysmon-1$</field>
+    <description>CyberShield cs-win-sysmon-1: Program Started From Downloads or a Temporary Folder (Sysmon) on $(host) (score 6.1)</description>
+    <mitre>
+      <id>T1204.002</id>
+    </mitre>
+    <group>windows,sigma,medium,</group>
+  </rule>
+
+  <rule id="100267" level="7">
+    <if_sid>100200</if_sid>
+    <field name="rule_id" type="pcre2">^cs-win-sysmon-3$</field>
+    <description>CyberShield cs-win-sysmon-3: PowerShell Made a Network Connection (Sysmon) on $(host) (score 5.6)</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+    <group>windows,sigma,medium,</group>
   </rule>
 
 </group>

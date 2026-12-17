@@ -1,0 +1,30 @@
+title: Known Threat Indicator Seen (Local Feed, Windows)
+id: 00c2a983-3129-4d7f-8916-0b64464129f9
+status: experimental
+description: "An event the monitor read contains an indicator of compromise from a feed placed on this computer in %ProgramData%\\CyberShield\\intel: an IP address, a domain or one of its subdomains, a URL or a file hash. Nothing was looked up online. Mapped to no single ATT&CK technique: what the indicator means depends on the feed."
+references:
+    - https://csrc.nist.gov/pubs/sp/800/150/final
+    - https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html
+author: Joao Fernandes
+date: 2026-12-17
+logsource:
+    product: windows
+    service: cybershield
+detection:
+    selection:
+        EventID: 1
+        Category: 'intel'
+    condition: selection
+falsepositives:
+    - Feeds that list shared infrastructure (a CDN, a cloud provider's address): check what the feed says about the value
+level: high
+cybershield:
+    id: cs-win-intel
+    cvss: 7.2
+    sla: 4 h (High)
+    vector: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L
+    tactic: '-'
+    mitre: '-'
+    cwe: '-'
+    sensor: CyberShield indicator matching (every event the monitor reads)
+    references: [ISO27001-A.5.7, CSF-ID.RA-02, CSF-DE.AE-02, NIS2-21-2-b]

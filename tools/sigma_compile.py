@@ -5,7 +5,8 @@ Compile CyberShield's Sigma rules (rules/sigma/**/*.yml) into the JSON the engin
 The source of truth is standard Sigma (validated in CI with `sigma check` and converted to Splunk / ES|QL).
 The engines evaluate a subset of Sigma; anything outside it is a compile error, so a rule is never silently weakened:
 
-  * logsources: linux/auth, linux/auditd, linux/cybershield_fim, linux/cybershield_health, linux/syslog, suricata/fast_log, windows/security
+  * logsources: linux/auth, linux/auditd, linux/cybershield_fim, linux/cybershield_health, linux/cybershield_intel, linux/syslog, suricata/fast_log, windows/security, windows/system, windows/powershell,
+    windows/sysmon, windows/cybershield, and the Windows categories process_creation and network_connection (Sysmon 1, 3)
   * keyword identifiers (list of strings, OR within the list), case-insensitive substring match
   * Windows field identifiers: EventID (one value) plus fields with no modifier, |contains, |startswith, |endswith
   * conditions: identifiers joined by 'and', each optionally negated, plus 'not 1 of prefix*'
@@ -42,9 +43,20 @@ LOGSOURCES = {
     ("linux", "cybershield_fim"): ("linux", "/var/log/cybershield/fim.log"),     # written by the engine's file integrity monitor
     ("linux", "cybershield_health"): ("linux", "/var/log/cybershield/health.log"),  # written by the engine's health monitor (clock)
     ("linux", "cybershield_behaviour"): ("linux", "/var/log/cybershield/behaviour.log"),  # engine's behaviour monitor (v4.27)
+    ("linux", "cybershield_intel"): ("linux", "/var/log/cybershield/intel.log"),  # engine's threat indicator matching (v6.5)
     ("linux", "opensnitch"): ("linux", "/var/log/syslog"),        # OpenSnitch connection events (Server.Loggers, syslog)
     ("linux", "syslog"): ("linux", "/var/log/syslog"),            # the system log itself (rsyslog)
-    ("windows", "security"): ("windows", None),
+    ("windows", "security"): ("windows", "Security"),
+    ("windows", "system"): ("windows", "System"),
+    ("windows", "powershell"): ("windows", "Microsoft-Windows-PowerShell/Operational"),    # script block logging (4104)
+    ("windows", "sysmon"): ("windows", "Microsoft-Windows-Sysmon/Operational"),
+    ("windows", "cybershield"): ("windows", "CyberShield"),     # the Windows monitor's own checks: integrity, indicators
+}
+# Generic Sigma categories on Windows, read from Sysmon: (log, event ID). Rules use the category, as Sigma asks, so that any
+# backend can map them to its own source; the engine reads them from Sysmon.
+WINDOWS_CATEGORIES = {
+    "process_creation": ("Microsoft-Windows-Sysmon/Operational", 1),
+    "network_connection": ("Microsoft-Windows-Sysmon/Operational", 3),
 }
 FIELD_OPS = {None: "equals", "contains": "contains", "startswith": "startswith", "endswith": "endswith"}
 GROUP_BY = {"src_ip": "ip", "SourceIp": "ip", "IpAddress": "ip", "TargetUserName": "user", "User": "user", "user": "user",
@@ -112,9 +124,13 @@ def parse_condition(condition, identifiers, where):
 def compile_detection(doc, where):
     ls = doc.get("logsource") or {}
     key = (ls.get("product"), ls.get("service"))
-    if key not in LOGSOURCES or ls.get("category"):
+    category_event = None
+    if ls.get("product") == "windows" and ls.get("category") in WINDOWS_CATEGORIES and not ls.get("service"):
+        (platform, path), category_event = ("windows", WINDOWS_CATEGORIES[ls["category"]][0]), WINDOWS_CATEGORIES[ls["category"]][1]
+    elif key not in LOGSOURCES or ls.get("category"):
         raise CompileError(f"{where}: unsupported logsource {ls!r}")
-    platform, path = LOGSOURCES[key]
+    else:
+        platform, path = LOGSOURCES[key]
     det = dict(doc.get("detection") or {})
     condition = det.pop("condition", None)
     det.pop("timeframe", None)
@@ -129,7 +145,7 @@ def compile_detection(doc, where):
             (exclude.extend if negate else groups.append)(words)
             continue
         if not isinstance(value, dict) or platform != "windows":
-            raise CompileError(f"{where}:{name}: field selections are only supported for windows/security")
+            raise CompileError(f"{where}:{name}: field selections are only supported for windows rules")
         conditions = []
         for field_spec, wanted in value.items():
             field, *mods = field_spec.split("|")
@@ -145,6 +161,10 @@ def compile_detection(doc, where):
                                "values": [sigma_string(v, f"{where}:{name}") for v in values]})
         if conditions:
             selections.append({"negate": negate, "conditions": conditions})
+    if category_event is not None:
+        if "event_id" in out:
+            raise CompileError(f"{where}: a '{ls['category']}' rule takes no EventID (it is {category_event})")
+        out["event_id"] = category_event
     if platform == "windows" and "event_id" not in out:
         raise CompileError(f"{where}: windows rules need an EventID selection")
     if platform == "linux" and not groups:

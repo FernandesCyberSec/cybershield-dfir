@@ -103,6 +103,44 @@
       ]
     },
     {
+      "techniqueID": "T1053.005",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Scheduled Task/Job: Scheduled Task | rules: cs-win-fim-task | Windows: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-win-fim-task"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1059.001",
+      "tactic": "execution",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Command and Scripting Interpreter: PowerShell | rules: cs-win-4104, cs-win-sysmon-3 | Windows: samples | labelled samples: 3",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-win-4104, cs-win-sysmon-3"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1070.003",
       "tactic": "stealth",
       "score": 2,
@@ -487,7 +525,7 @@
       "tactic": "execution",
       "score": 2,
       "color": "#f9a825",
-      "comment": "User Execution: Malicious File | rules: cs-lin-037 | Linux: samples | labelled samples: 2",
+      "comment": "User Execution: Malicious File | rules: cs-lin-037, cs-win-sysmon-1 | Linux: samples, Windows: samples | labelled samples: 3",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -497,7 +535,7 @@
         },
         {
           "name": "rules",
-          "value": "cs-lin-037"
+          "value": "cs-lin-037, cs-win-sysmon-1"
         }
       ]
     },
@@ -578,6 +616,25 @@
       ]
     },
     {
+      "techniqueID": "T1543.003",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Create or Modify System Process: Windows Service | rules: cs-win-7045 | Windows: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-win-7045"
+        }
+      ]
+    },
+    {
       "techniqueID": "T1546.016",
       "tactic": "persistence",
       "score": 2,
@@ -612,6 +669,25 @@
         {
           "name": "rules",
           "value": "cs-lin-034"
+        }
+      ]
+    },
+    {
+      "techniqueID": "T1547.001",
+      "tactic": "persistence",
+      "score": 2,
+      "color": "#f9a825",
+      "comment": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder | rules: cs-win-fim-startup | Windows: samples | labelled samples: 1",
+      "enabled": true,
+      "showSubtechniques": false,
+      "metadata": [
+        {
+          "name": "validation",
+          "value": "samples"
+        },
+        {
+          "name": "rules",
+          "value": "cs-win-fim-startup"
         }
       ]
     },
@@ -753,7 +829,7 @@
       "tactic": "defense-impairment",
       "score": 2,
       "color": "#f9a825",
-      "comment": "Disable or Modify Tools | rules: cs-lin-040, cs-win-1102 | Linux: samples, Windows: samples | labelled samples: 2",
+      "comment": "Disable or Modify Tools | rules: cs-lin-040, cs-win-104, cs-win-1102 | Linux: samples, Windows: samples | labelled samples: 3",
       "enabled": true,
       "showSubtechniques": false,
       "metadata": [
@@ -763,7 +839,7 @@
         },
         {
           "name": "rules",
-          "value": "cs-lin-040, cs-win-1102"
+          "value": "cs-lin-040, cs-win-104, cs-win-1102"
         }
       ]
     },
@@ -843,6 +919,12 @@
       "showSubtechniques": true
     },
     {
+      "techniqueID": "T1059",
+      "tactic": "execution",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
       "techniqueID": "T1070",
       "tactic": "stealth",
       "enabled": true,
@@ -917,6 +999,12 @@
     {
       "techniqueID": "T1546",
       "tactic": "privilege-escalation",
+      "enabled": true,
+      "showSubtechniques": true
+    },
+    {
+      "techniqueID": "T1547",
+      "tactic": "persistence",
       "enabled": true,
       "showSubtechniques": true
     },

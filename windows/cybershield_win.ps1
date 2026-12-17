@@ -1,10 +1,13 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.15 — Windows detection, tamper-evident audit vault and triage console.
+CyberShield DFIR v6.5 (Windows preview) — detection, tamper-evident audit vault and triage console.
 License: MIT | Purpose: Educational & lab use only (provided as-is, no warranties or liability)
 
 .DESCRIPTION
-  -Monitor            Detection loop over the Security event log (run by the SYSTEM scheduled task; no GUI).
+  -Monitor            Detection loop over the Security, System, PowerShell (4104) and Sysmon logs, a file integrity
+                     check of the Startup folders and scheduled tasks, and local threat indicators (run by the SYSTEM
+                     scheduled task; no GUI).
+  -Intel              Show the local threat indicator feeds (%ProgramData%\CyberShield\intel; nothing is looked up online).
   -Verify             Verify the audit vault (chain, head and optional remote mirror).
   -List [-Index N]    List the N most recent queued alerts.
   -Triage [-Index N]  Open the triage console for the N-th most recent alert (run elevated, as yourself).
@@ -17,20 +20,25 @@ Dot-sourcing the script (". .\cybershield_win.ps1") only loads the functions; no
 #>
 [CmdletBinding()]
 param(
-    [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List, [switch]$Coverage,
+    [switch]$Monitor, [switch]$Verify, [switch]$Demo, [switch]$Triage, [switch]$List, [switch]$Coverage, [switch]$Intel,
     [int]$Index = 1,
     [string]$Block = "",
     [string]$VerifyReport = "",
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "4.27.0"
+$CsVersion  = "6.5.0"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
 $CsUtf8     = New-Object System.Text.UTF8Encoding $false
 $CsWindows  = @{}
 $CsLastFire = @{}
+$CsIntelDir = if ($env:CYBERSHIELD_INTEL_DIR) { $env:CYBERSHIELD_INTEL_DIR } else { Join-Path $env:ProgramData "CyberShield\intel" }
+$CsIntel = @{}; $CsIntelStamp = $null; $CsIntelSeen = @{}
+$CsIntelRepeatSec = 600
+$CsFimEverySec = 60
+$CsMissingLogs = @{}
 
 # ------------------------------------------------------------------ helpers & configuration
 
@@ -302,6 +310,13 @@ function Get-CsEventFields($WinEvent) {
         foreach ($d in @($xml.Event.EventData.Data)) {
             if ($d -is [System.Xml.XmlElement] -and $d.GetAttribute("Name")) { $fields[$d.GetAttribute("Name")] = [string]$d.InnerText }
         }
+        # Some events (104 log cleared) keep their data under UserData/<Name>/<Field>, not EventData.
+        $ud = $xml.Event.UserData
+        if ($ud -and $ud.FirstChild) {
+            foreach ($c in @($ud.FirstChild.ChildNodes)) {
+                if ($c -is [System.Xml.XmlElement] -and -not $fields.ContainsKey($c.LocalName)) { $fields[$c.LocalName] = [string]$c.InnerText }
+            }
+        }
     } catch {}
     return $fields
 }
@@ -309,8 +324,18 @@ function Get-CsEventFields($WinEvent) {
 function Format-CsEventDetails([int]$EventId, [hashtable]$Fields, [string]$Message) {
     $parts = @("EventID=$EventId")
     foreach ($k in "TargetUserName", "TargetDomainName", "IpAddress", "IpPort", "WorkstationName", "LogonType",
-                   "SubjectUserName", "SubjectUserSid", "SubjectDomainName", "Status", "SubStatus") {
-        if ($Fields -and $Fields.ContainsKey($k) -and $Fields[$k] -and $Fields[$k] -ne "-") { $parts += "$k=$($Fields[$k])" }
+                   "SubjectUserName", "SubjectUserSid", "SubjectDomainName", "Status", "SubStatus",
+                   "ServiceName", "ImagePath", "AccountName", "Channel", "Image", "CommandLine", "ParentImage", "User",
+                   "DestinationIp", "DestinationPort", "Category", "Change", "Path", "Indicator", "Kind", "Feed", "Source") {
+        if ($Fields -and $Fields.ContainsKey($k) -and $Fields[$k] -and $Fields[$k] -ne "-") {
+            $v = [string]$Fields[$k]
+            if ($v.Length -gt 120) { $v = $v.Substring(0, 120) + "..." }
+            $parts += "$k=$v"
+        }
+    }
+    if ($Fields -and $Fields.ContainsKey("ScriptBlockText") -and $Fields["ScriptBlockText"]) {
+        $sb = ([string]$Fields["ScriptBlockText"]) -replace '\s+', ' '
+        $parts += "ScriptBlock=" + $sb.Substring(0, [Math]::Min(160, $sb.Length))
     }
     if ($parts.Count -eq 1 -and $Message) { $parts += ($Message -split "`r?`n")[0] }
     return (Sanitize-Field ($parts -join " ") 240)
@@ -408,35 +433,245 @@ function Invoke-CsProcessAlert($Cfg, [hashtable]$Alert) {
     Write-TamperEvidentLog ([double]$Alert.cvss) $Alert.severity $Alert.mitre $Alert.title $Alert $queue | Out-Null
 }
 
+# ------------------------------------------------------------------ channels, local threat indicators, file integrity (v6.5)
+
+function Get-CsRuleChannel($Rule) { if ($Rule.logsource) { return [string]$Rule.logsource } else { return "Security" } }
+
+function Find-CsMatchingRule($Rules, [string]$Channel, [int]$EventId, [string]$Message, [hashtable]$Fields) {
+    return $Rules | Where-Object { (Get-CsRuleChannel $_) -eq $Channel -and [int]$_.event_id -eq $EventId -and (Test-CsRuleKeywords $_ $Message $Fields) } |
+        Sort-Object -Property @{ Expression = { [double]$_.cvss }; Descending = $true } | Select-Object -First 1   # most severe wins
+}
+
+function Get-CsIndicatorKind([string]$Value) {
+    $v = $Value.Trim()
+    $ip = $null
+    if ($v -match '^\d{1,3}(\.\d{1,3}){3}$' -and [System.Net.IPAddress]::TryParse($v, [ref]$ip)) { return "ipv4" }
+    if ($v.Contains(":") -and $v -match '^[0-9A-Fa-f:]+$' -and [System.Net.IPAddress]::TryParse($v, [ref]$ip)) { return "ipv6" }
+    if ($v -match '^[0-9A-Fa-f]{64}$') { return "sha256" }
+    if ($v -match '^[0-9A-Fa-f]{40}$') { return "sha1" }
+    if ($v -match '^[0-9A-Fa-f]{32}$') { return "md5" }
+    if ($v -match '^(?i)https?://\S+$') { return "url" }
+    if ($v -match '^(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$' -and $v -notmatch '^[\d.]+$') { return "domain" }
+    return $null
+}
+
+function Read-CsIndicators([string]$Dir) {
+    # Feeds placed on this computer only: *.txt (one indicator per line, '#' comments) and STIX 2.1 bundles (*.json) whose
+    # patterns are equality comparisons joined by OR. Nothing is fetched or looked up online (GDPR art. 5(1)(c)).
+    $found = @{}
+    if (-not (Test-Path -LiteralPath $Dir)) { return $found }
+    $eq = '\[\s*([a-zA-Z0-9-]+):([a-zA-Z0-9_.'']+(?:\.''[^'']+'')?)\s*=\s*''((?:[^''\\]|\\.)*)''\s*\]'
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".txt", ".json" } | Sort-Object Name)) {
+        $feed = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
+        $values = @()
+        try {
+            if ($f.Extension -eq ".txt") {
+                foreach ($line in [System.IO.File]::ReadAllLines($f.FullName)) {
+                    $v = (($line -split '#', 2)[0] -split ',', 2)[0].Trim()
+                    if ($v) { $values += $v }
+                }
+            } else {
+                $b = [System.IO.File]::ReadAllText($f.FullName, $script:CsUtf8) | ConvertFrom-Json
+                foreach ($o in @($b.objects)) {
+                    if ($o.type -ne "indicator" -or $o.revoked) { continue }
+                    $pat = [string]$o.pattern
+                    if (($o.pattern_type -and $o.pattern_type -ne "stix") -or $pat -match '\bAND\b|\bFOLLOWEDBY\b|!=|\bMATCHES\b|\bLIKE\b') { continue }
+                    $ms = [regex]::Matches($pat, $eq)
+                    $got = @()
+                    foreach ($m in $ms) {
+                        $obj = $m.Groups[1].Value.ToLower(); $path = $m.Groups[2].Value.ToLower(); $val = $m.Groups[3].Value -replace "\\'", "'"
+                        if ($obj -in "ipv4-addr", "ipv6-addr", "domain-name", "url" -and $path -eq "value") { $got += $val }
+                        elseif ($obj -eq "file" -and $path -match "^hashes\.'?(sha-?256|sha-?1|md5)'?$") { $got += $val }
+                        else { $got = @(); break }
+                    }
+                    $values += $got
+                }
+            }
+        } catch { Write-Warning "[cybershield] intel feed $($f.Name) not read: $_"; continue }
+        foreach ($v in $values) {
+            $kind = Get-CsIndicatorKind $v
+            if (-not $kind) { continue }
+            $key = if ($kind -eq "url") { $v.Trim() } elseif ($kind -eq "ipv6") { ([System.Net.IPAddress]::Parse($v.Trim())).ToString() } else { $v.Trim().ToLower() }
+            if (-not $found.ContainsKey($key)) { $found[$key] = @($kind, $feed) }
+        }
+    }
+    return $found
+}
+
+function Update-CsIndicators($Cfg) {
+    $on = -not ($Cfg.ContainsKey("intel_enabled") -and $Cfg.intel_enabled -eq $false)
+    $stamp = "$on|" + ((@(Get-ChildItem -LiteralPath $script:CsIntelDir -File -ErrorAction SilentlyContinue |
+        ForEach-Object { "$($_.Name):$($_.LastWriteTimeUtc.Ticks)" }) -join ";"))
+    if ($stamp -ne $script:CsIntelStamp) {
+        $script:CsIntelStamp = $stamp
+        $script:CsIntel = if ($on) { Read-CsIndicators $script:CsIntelDir } else { @{} }
+    }
+}
+
+function Find-CsIndicators([string]$Text, [hashtable]$Indicators) {
+    $hits = New-Object System.Collections.Generic.List[object]
+    if (-not $Indicators -or $Indicators.Count -eq 0 -or -not $Text) { return @() }
+    $seen = @{}
+    $try = {
+        param($v)
+        if ($Indicators.ContainsKey($v) -and -not $seen.ContainsKey($v)) {
+            $seen[$v] = 1
+            $hits.Add([pscustomobject]@{ V = $v; K = $Indicators[$v][0]; F = $Indicators[$v][1] })
+        }
+    }
+    foreach ($ip in (Extract-IoCs $Text).IPs) { & $try $ip }
+    foreach ($m in [regex]::Matches($Text, '\b(?:[0-9A-Fa-f]{64}|[0-9A-Fa-f]{40}|[0-9A-Fa-f]{32})\b')) { & $try $m.Value.ToLower() }
+    foreach ($m in [regex]::Matches($Text, '(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}\b')) {
+        $labels = $m.Value.ToLower().Split(".")
+        for ($i = 0; $i -lt $labels.Count - 1; $i++) { & $try (($labels[$i..($labels.Count - 1)]) -join ".") }
+    }
+    foreach ($m in [regex]::Matches($Text, '(?i)\bhttps?://[^\s"''<>]{3,2000}')) { & $try ($m.Value.TrimEnd('.', ',', ';', ')', ']')) }
+    return $hits.ToArray()
+}
+
+function Invoke-CsSyntheticEvent($Rules, $Cfg, [int]$EventId, [hashtable]$Fields, [string]$Message) {
+    # The monitor's own findings (integrity changes, indicator matches) go through the same rules as Windows events.
+    $rule = Find-CsMatchingRule $Rules "CyberShield" $EventId $Message $Fields
+    if (-not $rule) { return $null }
+    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule (Format-CsEventDetails $EventId $Fields $Message) "CyberShield/$EventId" $Fields)
+    if ($al) { Invoke-CsProcessAlert $Cfg $al }
+    return $al
+}
+
+function Invoke-CsIntelCheck($Rules, $Cfg, [string]$Source, [string]$Text, [datetime]$Now = (Get-Date)) {
+    $out = @()
+    foreach ($h in (Find-CsIndicators $Text $script:CsIntel)) {
+        $key = "$($h.V)|$Source"
+        if ($script:CsIntelSeen.ContainsKey($key) -and ($Now - $script:CsIntelSeen[$key]).TotalSeconds -lt $script:CsIntelRepeatSec) { continue }
+        $script:CsIntelSeen[$key] = $Now
+        $f = @{ Category = "intel"; Indicator = $h.V; Kind = $h.K; Feed = $h.F; Source = $Source }
+        $out += Invoke-CsSyntheticEvent $Rules $Cfg 1 $f "cybershield-intel: MATCH type=$($h.K) value=$($h.V) feed=$($h.F) source=$Source"
+    }
+    return $out
+}
+
+function Get-CsFimTargets {
+    $t = @(@{ Path = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\StartUp"; Category = "startup" })
+    foreach ($u in @(Get-ChildItem -LiteralPath (Join-Path $env:SystemDrive "Users") -Directory -ErrorAction SilentlyContinue)) {
+        $t += @{ Path = Join-Path $u.FullName "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"; Category = "startup" }
+    }
+    $t += @{ Path = Join-Path $env:SystemRoot "System32\Tasks"; Category = "task" }
+    return $t
+}
+
+function Get-CsFimSnapshot($Targets, [hashtable]$Previous = @{}) {
+    # path -> "category|length|ticks|sha256"; a file whose length and time did not change keeps its previous hash.
+    $snap = @{}
+    foreach ($t in $Targets) {
+        if (-not (Test-Path -LiteralPath $t.Path)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $t.Path -File -Recurse -Force -ErrorAction SilentlyContinue)) {
+            if ($f.Name -eq "desktop.ini") { continue }
+            $stat = "$($t.Category)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
+            $old = $Previous[$f.FullName]
+            if ($old -and $old.StartsWith("$stat|")) { $snap[$f.FullName] = $old; continue }
+            $h = try { (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch { "unreadable" }
+            $snap[$f.FullName] = "$stat|$h"
+        }
+    }
+    return $snap
+}
+
+function Compare-CsFim([hashtable]$Old, [hashtable]$New) {
+    $changes = @()
+    foreach ($p in $New.Keys) {
+        if (-not $Old.ContainsKey($p)) { $changes += @{ Change = "CREATED"; Path = $p; Category = ($New[$p] -split '\|')[0] } }
+        elseif (($Old[$p] -split '\|')[3] -ne ($New[$p] -split '\|')[3]) { $changes += @{ Change = "MODIFIED"; Path = $p; Category = ($New[$p] -split '\|')[0] } }
+    }
+    foreach ($p in $Old.Keys) {
+        if (-not $New.ContainsKey($p)) { $changes += @{ Change = "REMOVED"; Path = $p; Category = ($Old[$p] -split '\|')[0] } }
+    }
+    return @($changes | Sort-Object { $_.Path })
+}
+
+function Get-CsFimBaselinePath { return Join-Path $script:CsVaultDir "fim-baseline.json" }
+
+function Read-CsFimBaseline {
+    $p = Get-CsFimBaselinePath
+    $h = @{}
+    if (Test-Path -LiteralPath $p) {
+        try { ([System.IO.File]::ReadAllText($p, $script:CsUtf8) | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $h[$_.Name] = [string]$_.Value } } catch {}
+    }
+    return $h
+}
+
+function Invoke-CsFimScan($Rules, $Cfg, $Targets = $null) {
+    # The baseline is kept in the vault folder: a change made while the monitor was stopped is reported when it starts.
+    $old = Read-CsFimBaseline
+    $new = Get-CsFimSnapshot $(if ($Targets) { $Targets } else { Get-CsFimTargets }) $old
+    $first = -not (Test-Path -LiteralPath (Get-CsFimBaselinePath))
+    $alerts = @()
+    if (-not $first) {
+        foreach ($c in (Compare-CsFim $old $new)) {
+            $f = @{ Category = $c.Category; Change = $c.Change; Path = $c.Path }
+            $alerts += Invoke-CsSyntheticEvent $Rules $Cfg 2 $f "cybershield-fim: $($c.Change) category=$($c.Category) path=$($c.Path)"
+        }
+    }
+    [System.IO.File]::WriteAllText((Get-CsFimBaselinePath), ($new | ConvertTo-Json -Compress), $script:CsUtf8)
+    return $alerts
+}
+
 function Invoke-CsMonitor {
-    $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date
-    $newest = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
-    $lastId = if ($newest) { [long]$newest.RecordId } else { 0 }
-    Write-Host "[cybershield] monitor $script:CsVersion started at record $lastId with $($rules.Count) rules."
+    $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date; $lastFim = [datetime]::MinValue
+    $last = @{}
+    $channels = @($rules | ForEach-Object { Get-CsRuleChannel $_ } | Where-Object { $_ -ne "CyberShield" } | Select-Object -Unique)
+    foreach ($ch in $channels) {
+        $newest = Get-WinEvent -LogName $ch -MaxEvents 1 -ErrorAction SilentlyContinue
+        $last[$ch] = if ($newest) { [long]$newest.RecordId } else { 0 }
+    }
+    Update-CsIndicators $cfg
+    Write-Host "[cybershield] monitor $script:CsVersion started with $($rules.Count) rules on: $($channels -join ', ')."
     while ($true) {
         try {
-            if (((Get-Date) - $loaded).TotalSeconds -ge 30) { $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date }
-            $ids = @($rules | Where-Object { $_.event_id } | ForEach-Object { [int]$_.event_id } | Select-Object -Unique)
-            $newest = Get-WinEvent -LogName Security -MaxEvents 1 -ErrorAction SilentlyContinue
-            if ($newest -and [long]$newest.RecordId -lt $lastId) { $lastId = 0 }   # log was cleared and numbering restarted
-            if ($ids.Count -gt 0) {
-                $idFilter = ($ids | ForEach-Object { "EventID=$_" }) -join " or "
-                $xp = "*[System[($idFilter) and EventRecordID>$lastId]]"
-                $evts = @(Get-WinEvent -LogName Security -FilterXPath $xp -ErrorAction SilentlyContinue | Sort-Object RecordId)
+            if (((Get-Date) - $loaded).TotalSeconds -ge 30) { $cfg = Get-CsConfig; $rules = @(Get-CsRules); $loaded = Get-Date; Update-CsIndicators $cfg }
+            foreach ($ch in $channels) {
+                if (-not (Get-WinEvent -ListLog $ch -ErrorAction SilentlyContinue)) {
+                    if (-not $script:CsMissingLogs.ContainsKey($ch)) {
+                        $script:CsMissingLogs[$ch] = 1
+                        Write-Warning "[cybershield] log '$ch' is not on this computer: its rules are inactive (Sysmon is optional)."
+                    }
+                    continue
+                }
+                $chRules = @($rules | Where-Object { (Get-CsRuleChannel $_) -eq $ch })
+                $ids = @($chRules | Where-Object { $_.event_id } | ForEach-Object { [int]$_.event_id } | Select-Object -Unique)
+                $newest = Get-WinEvent -LogName $ch -MaxEvents 1 -ErrorAction SilentlyContinue
+                if ($newest -and [long]$newest.RecordId -lt $last[$ch]) { $last[$ch] = 0 }   # log was cleared and numbering restarted
+                $byIds = ($ids | ForEach-Object { "EventID=$_" }) -join " or "
+                # With indicators loaded every new event is read (an indicator can be in any event); otherwise only the rules' IDs.
+                $xp = if ($script:CsIntel.Count -gt 0) { "*[System[EventRecordID>$($last[$ch])]]" } else { "*[System[($byIds) and EventRecordID>$($last[$ch])]]" }
+                if (-not $byIds -and $script:CsIntel.Count -eq 0) { continue }
+                $evts = @(Get-WinEvent -LogName $ch -FilterXPath $xp -MaxEvents 2000 -ErrorAction SilentlyContinue | Sort-Object RecordId)
                 foreach ($e in $evts) {
-                    if ([long]$e.RecordId -gt $lastId) { $lastId = [long]$e.RecordId }
+                    if ([long]$e.RecordId -gt $last[$ch]) { $last[$ch] = [long]$e.RecordId }
                     $msg = [string]$e.Message
                     $fields = Get-CsEventFields $e
-                    $rule = $rules | Where-Object { [int]$_.event_id -eq $e.Id -and (Test-CsRuleKeywords $_ $msg $fields) } |
-                        Sort-Object -Property @{ Expression = { [double]$_.cvss }; Descending = $true } | Select-Object -First 1   # most severe wins
+                    if ($script:CsIntel.Count -gt 0) {
+                        Invoke-CsIntelCheck $rules $cfg "$ch/$($e.Id)" ("$msg " + (($fields.Values | ForEach-Object { [string]$_ }) -join " ")) | Out-Null
+                    }
+                    $rule = Find-CsMatchingRule $chRules $ch $e.Id $msg $fields
                     if (-not $rule) { continue }
-                    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule (Format-CsEventDetails $e.Id $fields $msg) "Security/$($e.Id)" $fields)
+                    $al = Submit-CsCorrelation (ConvertTo-CsAlert $rule (Format-CsEventDetails $e.Id $fields $msg) "$ch/$($e.Id)" $fields)
                     if ($al) { Invoke-CsProcessAlert $cfg $al }
                 }
             }
+            if (((Get-Date) - $lastFim).TotalSeconds -ge $script:CsFimEverySec) { Invoke-CsFimScan $rules $cfg | Out-Null; $lastFim = Get-Date }
         } catch { Write-Warning "[cybershield] loop error: $_" }
         Start-Sleep -Seconds 4
     }
+}
+
+function Show-CsIntel {
+    $cfg = Get-CsConfig
+    $ind = Read-CsIndicators $script:CsIntelDir
+    $kinds = $ind.Values | Group-Object { $_[0] } | ForEach-Object { "$($_.Count) $($_.Name)" }
+    $on = -not ($cfg.ContainsKey("intel_enabled") -and $cfg.intel_enabled -eq $false)
+    Write-Host ("THREAT INDICATORS (local feeds only, nothing looked up online): matching {0}; {1} indicator(s) in {2}{3}" -f
+        $(if ($on) { "ON" } else { "OFF" }), $ind.Count, $script:CsIntelDir, $(if ($kinds) { ": " + ($kinds -join ", ") } else { "" }))
+    if ($ind.Count -eq 0) { Write-Host "Put feeds there: one indicator per line in a .txt file (IP, domain, URL, MD5/SHA-1/SHA-256), or a STIX 2.1 bundle (.json)." }
 }
 
 function Get-CsAlerts([int]$Count = 10) {
@@ -738,6 +973,7 @@ if ($Coverage) { Write-Host (Get-CsCoverage); exit 0 }
 if ($VerifyReport) { $r = Test-CsReport $VerifyReport; Write-Host $r.Message; exit $r.Code }
 if ($Block) { $r = Block-AttackerIP $Block; Write-Host $r.Message; if ($r.Ok) { exit 0 } else { exit 1 } }
 if ($Monitor) { Invoke-CsMonitor; exit 0 }
+if ($Intel) { Show-CsIntel; exit 0 }
 if ($List -or $Triage) {
     $alerts = @(Get-CsAlerts ([Math]::Max($Index, 10)))
     if ($alerts.Count -eq 0) { Write-Host "No queued alerts."; exit 0 }

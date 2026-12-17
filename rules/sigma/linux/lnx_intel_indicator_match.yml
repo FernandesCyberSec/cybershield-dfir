@@ -1,0 +1,31 @@
+title: Known Threat Indicator Seen (Local Feed)
+id: 6c2f9a14-8d3e-4b71-a5c0-2e9b7d41f583
+status: experimental
+description: "A line the service read (a login, a network alert, a program run, a file) contains an indicator of compromise from a feed placed on this computer in /etc/cybershield/intel: an IP address, a domain or one of its subdomains, a URL or a file hash. The feed says this value was seen in attacks; the line says it reached this computer. Nothing was looked up online. Mapped to no single ATT&CK technique: what the indicator means depends on the feed (a command-and-control address, a phishing domain, a malware hash)."
+references:
+    - https://csrc.nist.gov/pubs/sp/800/150/final
+    - https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html
+author: Joao Fernandes
+date: 2026-12-17
+logsource:
+    product: linux
+    service: cybershield_intel
+detection:
+    selection_intel:
+        - 'cybershield-intel: MATCH'
+    condition: selection_intel
+falsepositives:
+    - Feeds that list shared infrastructure (a CDN, a cloud provider's address, a popular domain): check what the feed says about the value before acting
+    - Old indicators: an address used in an attack years ago may belong to someone else today
+level: high
+cybershield:
+    id: cs-lin-045
+    cvss: 7.2
+    sla: 4 h (High)
+    vector: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L
+    tactic: '-'
+    mitre: '-'
+    cwe: '-'
+    sensor: CyberShield indicator matching (every line the service reads, against /etc/cybershield/intel)
+    references: [ISO27001-A.5.7, CSF-ID.RA-02, CSF-DE.AE-02, NIS2-21-2-b]
+    note: "The line names the indicator, its feed and the log it was seen in. Look for it in the past days: sudo cybershield --intel-hunt --hours 168"

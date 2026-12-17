@@ -4,6 +4,37 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [6.5.0] - 2026-12-17 (content 2026.12.17.2)
+CyberShield DFIR 6.5.0 adds threat indicators from local feeds on Linux and Windows, and brings the Windows preview to minimal parity: four logs, a file integrity check and eight new rules. The Linux part was tested on a real Linux Mint computer through local builds; the Windows part is tested in CI.
+
+### Added — Windows, minimal parity (preview, tested in CI on windows-latest)
+- The Windows monitor reads four logs by record ID, each from where it stopped: Security, System, PowerShell (Microsoft-Windows-PowerShell/Operational) and Sysmon (Microsoft-Windows-Sysmon/Operational). A log that is not on the computer, such as Sysmon when it is not installed, is reported once and its rules stay inactive. Each compiled Windows rule names its log, so the same event ID in another log never matches.
+- New rules, all in standard Sigma and validated with `sigma check`:
+  - cs-win-4104: a PowerShell script block that downloads, decodes or runs code from memory (T1059.001). Script block logging records the code after decoding, so an -EncodedCommand is visible.
+  - cs-win-7045: a new Windows service (T1543.003).
+  - cs-win-104: an event log cleared, recorded in the System log for the logs other than Security (T1685.005).
+  - cs-win-sysmon-1: a program started from Downloads or a temporary folder (T1204.002).
+  - cs-win-sysmon-3: PowerShell making a network connection (T1059.001).
+  - cs-win-fim-startup: a file in a Startup folder (T1547.001).
+  - cs-win-fim-task: a scheduled task file (T1053.005).
+  - cs-win-intel: a known threat indicator from a local feed.
+- The two Sysmon rules use Sigma's generic categories `process_creation` and `network_connection`, as `sigma check` asks, so other backends can map them to their own source. The compiler reads them from Sysmon events 1 and 3.
+- A file integrity check of the Startup folders (all users and each user) and of C:\Windows\System32\Tasks runs every minute. Its baseline is kept in the vault folder, so a change made while the monitor was stopped is reported when it starts.
+- Local threat indicators on Windows: the same feeds as on Linux (.txt lists, STIX 2.1 bundles) in `%ProgramData%\CyberShield\intel`, readable by Administrators and SYSTEM only. Every event the monitor reads is checked, the same indicator in the same log is reported once per 10 minutes, and nothing is looked up online. `-Intel` shows the feeds.
+- Alert details include the fields of the new events (service name and image path, Sysmon image, command line and destination, and the first 160 characters of a script block).
+- The installer turns on PowerShell script block logging after asking (`-ScriptBlockLogging n` leaves it as it is), creates the indicator folder, and says whether Sysmon is present. The uninstaller keeps the feeds and the logging setting, and says so.
+- The Windows tests cover the new rules (28 labelled events: each rule with a positive and a negative sample, and an event ID in the wrong log), the indicator feeds and the file integrity check. The Python reference matcher checks the log as well.
+
+### Added — Linux: threat indicators from local feeds
+- Feeds placed on this computer in `/etc/cybershield/intel` are read: plain lists (`.txt`, one IP, domain, URL or MD5/SHA-1/SHA-256 per line) or STIX 2.1 bundles (`.json`). A STIX pattern is used only when it is made of equality comparisons joined by OR; any other pattern is skipped and counted. Nothing is ever fetched or looked up online, because an online lookup sends what this computer saw to someone else (GDPR art. 5(1)(c)).
+- Every line the service reads is checked against the indicators: IPv4 and IPv6 addresses, hashes, URLs, and domains together with their subdomains. A match is written to `/var/log/cybershield/intel.log` and raises the new rule cs-lin-045 "Known Threat Indicator Seen (Local Feed)" (score 7.2, ISO/IEC 27001:2022 A.5.7 threat intelligence, NIST CSF 2.0 ID.RA-02 and DE.AE-02). The same indicator in the same log is reported once per 10 minutes, and a feed that is added or changed is reloaded within 30 seconds, also when the service started with no feed (found on the author's computer).
+- `cybershield --intel` shows the feeds and the counts by kind. `sudo cybershield --intel off|on` switches the matching, the change is recorded in the vault, and the service picks it up without a restart.
+- `sudo cybershield --intel-hunt --hours N` looks for the feeds' indicators in the unified timeline, after a feed is added or updated.
+- `sudo cybershield --stix-export FILE` writes the indicators this computer saw in its alerts as a STIX 2.1 bundle, so they can be shared (NIST SP 800-150). Each indicator has a sighting with first seen, last seen and count. Its type is "malicious-activity" when a local feed lists it and "anomalous-activity" otherwise. The bundle carries the configured TLP marking, private and documentation addresses are left out, and the file is root-only.
+- References gain ISO/IEC 27001:2022 A.5.7 and NIST CSF 2.0 ID.RA-02. The Wazuh rules, the learning card, the samples and the fuzzing cover the new rule.
+### Fixed
+- The timeline and the hunt asked auditd for whole days ('-ts yesterday') even for one hour. On a busy day the search ran past the 10 s limit of the command helper, which returned nothing without saying so, and the programs-run rows were missing (found on the author's computer: the hunt missed a lab indicator that auditd held). ausearch is now asked from the exact start time, in the C locale so that its dates have one known format, with up to 2 minutes, and a timeout is reported with the advice to ask for fewer hours. The session story uses the same longer wait.
+
 ## [6.0.0] - 2026-12-17 (content 2026.12.17.1)
 CyberShield DFIR 6.0.0 takes the monitor of one computer to a case you can prove: evidence that outlives the logs, memory images, one timeline, other computers' logs. It was tested on a real Linux Mint computer through seven local builds (5.7.1 to 5.7.7). From this release on, GitHub gets a version only in steps of 0.5 (6.0.0, 6.5.0, 7.0.0…) and keeps two versions.
 

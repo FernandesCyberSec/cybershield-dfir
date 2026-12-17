@@ -1,6 +1,6 @@
 {
  "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance. Each document's 'applicability' says, for each framing (home, business, nis2), whether a provision is mandatory, conditional, good practice, a method reference or context.",
- "verified": "2026-12-14",
+ "verified": "2026-12-17",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
@@ -1568,6 +1568,16 @@
    "doc": "CSF",
    "provision": "ID.AM-01",
    "title": "Inventories of hardware managed by the organization are maintained"
+  },
+  "ISO27001-A.5.7": {
+   "doc": "ISO27001",
+   "provision": "A.5.7",
+   "title": "Threat intelligence"
+  },
+  "CSF-ID.RA-02": {
+   "doc": "CSF",
+   "provision": "ID.RA-02",
+   "title": "Cyber threat intelligence is received from information sharing forums and sources"
   }
  }
 }

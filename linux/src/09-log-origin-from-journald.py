@@ -330,6 +330,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
     except OSError as e:
         blackbox = None
         warn(f"black box: {e}")
+    intel = IntelMatcher(cfg)
     last_reload = time.monotonic()
     last_beat = None
     last_drift = time.monotonic() - DRIFT_INTERVAL_SEC + 600          # first snapshot 10 min after start, not at boot
@@ -400,6 +401,7 @@ def run_daemon(cfg=None, poll_sec=3.0, reload_sec=30.0):
                         blackbox.write(source, line)             # every line, before anything else decides about it
                     except OSError as e:
                         warn(f"black box: {e}")
+                intel.check(source, line)                        # a match is written to intel.log, read on the next poll
                 if deduper.duplicate(line):
                     continue
                 if source == AUDIT_LOG:

@@ -1,0 +1,32 @@
+title: File Changed in a Startup Folder
+id: b53b0024-b5da-4bd7-930a-5ecf423bb65b
+status: experimental
+description: "CyberShield's file integrity check found a file created, changed or removed in a Startup folder (all users or one user's). Anything there runs at every sign-in, so it is one of the oldest ways to persist on Windows."
+references:
+    - https://attack.mitre.org/techniques/T1547/001/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.persistence
+    - attack.t1547.001
+logsource:
+    product: windows
+    service: cybershield
+detection:
+    selection:
+        EventID: 2
+        Category: 'startup'
+    condition: selection
+falsepositives:
+    - Programs you install that add themselves to the Startup folder (chat, cloud storage)
+level: high
+cybershield:
+    id: cs-win-fim-startup
+    cvss: 7.0
+    sla: 1 h (High)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+    tactic: TA0003 Persistence
+    mitre: 'T1547.001 Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield file integrity check (every 60 s)
+    references: [CSF-DE.CM-09, ISO27001-A.8.16, NIS2-21-2-b]

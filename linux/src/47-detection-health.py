@@ -19,6 +19,7 @@ SOURCE_COMPONENTS = {
     "/var/log/suricata/fast.log": ("Network Traffic Content",),
     "/var/log/syslog": ("Network Connection Creation",),
     "/var/log/cybershield/health.log": (),
+    "/var/log/cybershield/intel.log": (),             # matches in the logs above: no evidence kind of its own
 }
 # Kinds of evidence worth having on a home Linux computer, with what would add the ones missing (named, not promised).
 WANTED_COMPONENTS = {

@@ -1,0 +1,32 @@
+title: Scheduled Task File Created or Changed
+id: decc1a3d-a61b-4269-abb4-138e9042da59
+status: experimental
+description: "CyberShield's file integrity check found a task definition created, changed or removed under C:\\Windows\\System32\\Tasks. A scheduled task runs a program at a time or an event, often as SYSTEM: a common way to persist and to run again after a reboot."
+references:
+    - https://attack.mitre.org/techniques/T1053/005/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.persistence
+    - attack.t1053.005
+logsource:
+    product: windows
+    service: cybershield
+detection:
+    selection:
+        EventID: 2
+        Category: 'task'
+    condition: selection
+falsepositives:
+    - Software updaters (browsers, Office, drivers) that register their own tasks
+level: medium
+cybershield:
+    id: cs-win-fim-task
+    cvss: 6.7
+    sla: 4 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1053.005 Scheduled Task/Job: Scheduled Task'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: CyberShield file integrity check (every 60 s)
+    references: [CSF-DE.CM-09, ISO27001-A.8.16, NIS2-21-2-b]

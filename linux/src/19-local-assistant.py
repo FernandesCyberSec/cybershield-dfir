@@ -652,15 +652,26 @@ STORY_SYSTEM = ("You explain one login session of a home Linux computer to its o
 SESSION_MAX_ROWS = 60           # rows shown and given to the model: the same ones, the most recent
 
 
+def audit_output(cmd, timeout=120):
+    """stdout of an ausearch, in the C locale and with time for a busy day's records (command_output stops at 10 s and
+    returns nothing, which read as 'no records')."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                              env=dict(os.environ, LC_ALL="C", LANG="C")).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def session_commands(ses, runner=None, start="today"):
     """[(epoch, command line)] of one auditd login session (key cs_exec) since `start` (ausearch -ts: today, recent,
     boot, yesterday...), from ausearch's interpreted output. A login session can last days, so the default is today."""
-    runner = runner or command_output
+    runner = runner or audit_output
     out, t, seen = [], None, set()
     for line in (runner(["ausearch", "-k", "cs_exec", "--session", str(ses), "-ts", str(start), "-i"]) or "").splitlines():
-        m = re.search(r"msg=audit\((\d\d)/(\d\d)/(\d{4}) (\d\d):(\d\d):(\d\d)[.\d]*:(\d+)\)", line)
+        m = re.search(r"msg=audit\((\d\d)/(\d\d)/(\d{4}|\d\d) (\d\d):(\d\d):(\d\d)[.\d]*:(\d+)\)", line)
         if m:
             mo, d, y, h, mi, se = (int(x) for x in m.groups()[:6])
+            y += 2000 if y < 100 else 0
             t = time.mktime((y, mo, d, h, mi, se, 0, 0, -1))
         if line.startswith("type=PROCTITLE") and t is not None:
             serial = m.group(7) if m else None

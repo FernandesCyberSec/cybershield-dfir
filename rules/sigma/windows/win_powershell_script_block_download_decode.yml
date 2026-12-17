@@ -1,0 +1,43 @@
+title: PowerShell Script Block Downloads, Decodes or Runs Code From Memory
+id: d41bfe29-0023-40f4-841d-8d2324e5f2e9
+status: experimental
+description: "PowerShell script block logging (event 4104) recorded a script that downloads content (Net.WebClient, DownloadString, Invoke-WebRequest), decodes it (FromBase64String) or runs a string as code (Invoke-Expression, IEX). Together these are the usual shape of a download-and-run stager. Script block logging records the code after PowerShell has decoded it, so an -EncodedCommand is visible here in clear."
+references:
+    - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_logging_windows
+    - https://attack.mitre.org/techniques/T1059/001/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.execution
+    - attack.t1059.001
+logsource:
+    product: windows
+    service: powershell
+detection:
+    selection:
+        EventID: 4104
+        ScriptBlockText|contains:
+            - 'DownloadString'
+            - 'DownloadFile'
+            - 'DownloadData'
+            - 'Net.WebClient'
+            - 'Invoke-WebRequest'
+            - 'FromBase64String'
+            - 'Invoke-Expression'
+            - 'IEX('
+            - 'IEX ('
+            - 'Reflection.Assembly]::Load'
+    condition: selection
+falsepositives:
+    - Installers and management scripts that download packages (Chocolatey, winget wrappers, vendor tools): check the URL and the script's path
+level: high
+cybershield:
+    id: cs-win-4104
+    cvss: 7.8
+    sla: 1 h (High)
+    vector: CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:H
+    tactic: TA0002 Execution
+    mitre: 'T1059.001 Command and Scripting Interpreter: PowerShell'
+    cwe: CWE-94 (Improper Control of Generation of Code)
+    sensor: PowerShell script block logging (Microsoft-Windows-PowerShell/Operational, event 4104)
+    references: [CSF-DE.CM-09, ISO27001-A.8.16, NIS2-21-2-b]

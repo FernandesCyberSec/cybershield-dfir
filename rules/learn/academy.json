@@ -198,7 +198,8 @@
     "cs-lin-009",
     "cs-lin-010",
     "cs-lin-027",
-    "cs-lin-028"
+    "cs-lin-028",
+    "cs-lin-045"
    ],
    "terms": [
     "IDS",
@@ -2550,6 +2551,61 @@
     "The line sits next to a login, a deletion or a download it asks to ignore",
     "It was written by a user, a script or a web application, not by the program it names",
     "It appears again after you removed its source"
+   ]
+  },
+  "cs-lin-045": {
+   "objectives": [
+    "Read an indicator match: what was seen, from which feed, in which log",
+    "Tell a lead from a verdict: feeds age and shared infrastructure gets listed"
+   ],
+   "concept": "A threat feed lists values others saw in attacks: addresses, domains, URLs, file hashes. CyberShield checks every line it reads against the feeds you place in /etc/cybershield/intel and never looks anything up online. A match means the value reached this computer, not that the computer is compromised: what matters is what the line shows happened with it.",
+   "sample": "2026-12-17T20:40:01.120Z oem cybershield-intel: MATCH type=ipv4 value=203.0.113.66 feed=cert-list source=/var/log/auth.log line=\"Failed password for root from 203.0.113.66 port 22 ssh2\"",
+   "fields": [
+    [
+     "value=203.0.113.66",
+     "the indicator itself"
+    ],
+    [
+     "feed=cert-list",
+     "which of your feeds lists it: read what that feed says about it"
+    ],
+    [
+     "source=/var/log/auth.log",
+     "the log where it reached this computer"
+    ],
+    [
+     "line=\"Failed password ...\"",
+     "what happened with it: a failed login is an attempt, an accepted one is a different case"
+    ]
+   ],
+   "walkthrough": [
+    {
+     "title": "The matches and their logs",
+     "cmd": "sudo tail -20 /var/log/cybershield/intel.log",
+     "expect": "... MATCH type=ipv4 value=203.0.113.66 feed=cert-list source=/var/log/auth.log ...",
+     "interpret": "One line per indicator, log and 10 minutes."
+    },
+    {
+     "title": "Everywhere it appears in the past week",
+     "cmd": "sudo cybershield --intel-hunt --hours 168",
+     "expect": "INTEL HUNT over the last 168 h: ... 3 match(es)",
+     "interpret": "Failed attempts only, or a login, a download, a connection out?"
+    },
+    {
+     "title": "Share what you saw",
+     "cmd": "sudo cybershield --stix-export ~/seen.json",
+     "expect": "2 indicator(s) with their sightings written to ... (STIX 2.1, TLP:AMBER ...)",
+     "interpret": "Check the TLP marking before you send it to your CERT or ISAC."
+    }
+   ],
+   "benign": [
+    "A feed that lists a CDN, a cloud provider or a popular domain",
+    "An address that changed hands since it was listed"
+   ],
+   "malicious": [
+    "An accepted login, a download or an outgoing connection with the value",
+    "The same value in several logs within minutes",
+    "A file hash match on something that runs"
    ]
   }
  }

@@ -159,3 +159,31 @@ def test_repeats_are_stacked_in_the_text_but_kept_in_the_csv(tmp_path):
     assert cs.timeline_text(rows, [], 24, detail=True).count("limpar_share.sh") == 6
     p = tmp_path / "t.csv"
     assert cs.write_timeline_csv(rows, str(p)) == 7
+
+
+def test_ausearch_asks_for_the_exact_start_in_the_c_locale_and_says_when_it_times_out(monkeypatch):
+    import subprocess
+    seen = {}
+
+    def run(cmd, **k):
+        seen.update(cmd=cmd, env=k["env"], timeout=k["timeout"])
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    monkeypatch.setattr(cs.subprocess, "run", run)
+    since = time.mktime((2026, 12, 17, 21, 5, 9, 0, 0, -1))
+    out, note = cs.ausearch_since(["-k", "cs_exec"], since)
+    assert seen["cmd"] == ["ausearch", "-k", "cs_exec", "-ts", "12/17/26", "21:05:09", "-i"]
+    assert seen["env"]["LC_ALL"] == "C" and seen["timeout"] == cs.TIMELINE_AUSEARCH_TIMEOUT and note == ""
+
+    def slow(cmd, **k):
+        raise subprocess.TimeoutExpired(cmd, k["timeout"])
+    monkeypatch.setattr(cs.subprocess, "run", slow)
+    out, note = cs.ausearch_since(["-k", "cs_exec"], since)
+    assert out == "" and "took longer than" in note and "--hours" in note
+
+
+def test_two_digit_years_of_the_c_locale_are_read():
+    stamp = time.strftime("%m/%d/%y %H:%M:%S", time.localtime(NOW - 60))
+    out = (f"type=SYSCALL msg=audit({stamp}.012:5709) : arch=x86_64 syscall=execve ppid=10 pid=11 auid=mint uid=mint\n"
+           f"type=PROCTITLE msg=audit({stamp}.012:5709) : proctitle=logger -t cs-lab connection from 203.0.113.66\n")
+    rows, notes = cs.timeline_exec(NOW - 3600, runner=lambda c: out)
+    assert len(rows) == 1 and abs(rows[0]["t"] - (NOW - 60)) < 1 and "203.0.113.66" in rows[0]["text"]

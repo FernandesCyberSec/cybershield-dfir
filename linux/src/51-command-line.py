@@ -15,6 +15,12 @@ def main(argv=None):
     g.add_argument("--blackbox-seal", action="store_true", help=argparse.SUPPRESS)
     g.add_argument("--timeline", action="store_true", help="one timeline on a UTC clock: alerts, seals, programs run, logins, "
                    "sudo and self-check failures (--hours, default 24; sudo for the vault and auditd)")
+    g.add_argument("--intel", nargs="?", const="status", choices=("status", "on", "off"), help="threat indicators from local "
+                   "feeds in /etc/cybershield/intel (.txt lists, STIX 2.1 bundles); nothing is looked up online")
+    g.add_argument("--intel-hunt", action="store_true", help="look for the feeds' indicators in the timeline of the last "
+                   "--hours (sudo)")
+    g.add_argument("--stix-export", metavar="FILE", help="the indicators this computer saw in its alerts as a STIX 2.1 "
+                   "bundle with sightings, marked with the configured TLP (--hours, default 30 days; sudo)")
     g.add_argument("--import-logs", metavar="DIR", help="analyse logs copied from another computer (auth.log, syslog, "
                    "kern.log, audit.log, fast.log, also .1 and .gz) with the same rules; the copies are hashed before and "
                    "after and never changed; nothing is queued here")
@@ -261,6 +267,18 @@ def main(argv=None):
         done = blackbox_seal(cfg)
         print(", ".join(f"{k} {v}" for k, v in done.items()))
         return 1 if done["failed"] else 0
+    if a.intel or a.intel_hunt:
+        if a.intel in ("on", "off"):
+            ok, msg = set_intel(cfg, a.intel == "on")
+            print(msg, file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
+        lines = intel_hunt(cfg, a.hours) if a.intel_hunt else intel_status(cfg)
+        print("\n".join(lines))
+        return 0
+    if a.stix_export:
+        ok, msg = stix_export(cfg, os.path.abspath(a.stix_export), a.hours if a.hours != 24 else 24 * 30)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.import_logs:
         ok, lines = import_logs(cfg, a.import_logs, a.import_out)
         print("\n".join(lines), file=sys.stdout if ok else sys.stderr)

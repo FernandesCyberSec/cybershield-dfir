@@ -7,11 +7,12 @@ The same text as `cybershield --help` and `cybershield --commands`.
 
 ```text
 usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--blackbox-verify]
-                   [--timeline] [--import-logs DIR] [--timeline-csv FILE] [--install-avml]
-                   [--memory-image DIR] [--offline-copy DIR] [--evidence REF] [--close-rule RULE]
-                   [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases]
-                   [--quarantine PATH] [--restore QID] [--quarantine-list] [--metrics] [--triage [N]]
-                   [--demo] [--block IP] [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
+                   [--timeline] [--intel [{status,on,off}]] [--intel-hunt] [--stix-export FILE]
+                   [--import-logs DIR] [--timeline-csv FILE] [--install-avml] [--memory-image DIR]
+                   [--offline-copy DIR] [--evidence REF] [--close-rule RULE] [--prove-it [RULE ...]]
+                   [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases] [--quarantine PATH]
+                   [--restore QID] [--quarantine-list] [--metrics] [--triage [N]] [--demo] [--block IP]
+                   [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
                    [--verify-report FILE] [--timestamp-report FILE] [--sign-report FILE]
                    [--review-report FILE] [--supplement FILE] [--reports] [--report-guide] [--coverage]
                    [--top N] [--actors] [--explain RULE] [--scan {quick,full}] [--dashboard] [--doctor]
@@ -60,6 +61,12 @@ options:
                         /var/log) against the hourly checkpoints in the vault (sudo)
   --timeline            one timeline on a UTC clock: alerts, seals, programs run, logins, sudo and self-
                         check failures (--hours, default 24; sudo for the vault and auditd)
+  --intel [{status,on,off}]
+                        threat indicators from local feeds in /etc/cybershield/intel (.txt lists, STIX 2.1
+                        bundles); nothing is looked up online
+  --intel-hunt          look for the feeds' indicators in the timeline of the last --hours (sudo)
+  --stix-export FILE    the indicators this computer saw in its alerts as a STIX 2.1 bundle with sightings,
+                        marked with the configured TLP (--hours, default 30 days; sudo)
   --import-logs DIR     analyse logs copied from another computer (auth.log, syslog, kern.log, audit.log,
                         fast.log, also .1 and .gz) with the same rules; the copies are hashed before and
                         after and never changed; nothing is queued here
@@ -357,6 +364,10 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield host review                  = cybershield --host-review
   cybershield host gui                     = cybershield --host-gui
   cybershield host accept                  = cybershield --host-accept
+
+  cybershield intel status                 = cybershield --intel
+  cybershield intel hunt                   = cybershield --intel-hunt
+  cybershield intel export                 = cybershield --stix-export
 
   cybershield risk register                = cybershield --risks
   cybershield risk centre                  = cybershield --risk-centre

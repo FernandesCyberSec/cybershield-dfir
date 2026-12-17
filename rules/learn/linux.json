@@ -935,5 +935,33 @@
    "https://atlas.mitre.org/techniques/AML.T0051.001",
    "https://genai.owasp.org/llmrisk/llm01-prompt-injection/"
   ]
+ },
+ "cs-lin-045": {
+  "what": "A line the service read contains a value from a threat feed you placed on this computer: an IP address, a domain, a URL or a file hash.",
+  "why": "A feed lists what others saw in attacks. When the same value reaches your computer, it is the shortest path from 'someone was attacked' to 'it may be here too'. It is a lead, not a verdict: feeds age and shared infrastructure gets listed.",
+  "attacker": "Depends on the feed: a command-and-control address (TA0011), a phishing domain (TA0001) or a known malware file (TA0002).",
+  "steps": [
+   {
+    "title": "Which indicator, from which feed, in which log",
+    "cmd": "sudo tail -20 /var/log/cybershield/intel.log"
+   },
+   {
+    "title": "Where else it appears, in the past week",
+    "cmd": "sudo cybershield --intel-hunt --hours 168"
+   },
+   {
+    "title": "What happened around it, on one clock",
+    "cmd": "sudo cybershield --timeline --hours 6"
+   }
+  ],
+  "lab": {
+   "cmd": "echo 203.0.113.66 | sudo tee /etc/cybershield/intel/lab.txt >/dev/null; sleep 35; logger -t cs-lab 'CyberShield lab: connection from 203.0.113.66'",
+   "cleanup": "sudo rm -f /etc/cybershield/intel/lab.txt",
+   "expect": "cs-lin-045"
+  },
+  "refs": [
+   "https://csrc.nist.gov/pubs/sp/800/150/final",
+   "https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"
+  ]
  }
 }

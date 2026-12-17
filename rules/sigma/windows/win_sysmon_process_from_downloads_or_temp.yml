@@ -1,0 +1,35 @@
+title: Program Started From Downloads or a Temporary Folder (Sysmon)
+id: e1453210-09f5-4617-b8d7-204aae80d846
+status: experimental
+description: "Sysmon recorded a process started from a user's Downloads folder or a temporary folder (event 1). Files that arrive by e-mail, browser or archive are opened from these places, so a program running from there is often the first step of a malicious file. The event has the full command line, the parent process and the file hashes."
+references:
+    - https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
+    - https://attack.mitre.org/techniques/T1204/002/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.execution
+    - attack.t1204.002
+logsource:
+    product: windows
+    category: process_creation
+detection:
+    selection:
+        Image|contains:
+            - '\Downloads\'
+            - '\AppData\Local\Temp\'
+            - '\Windows\Temp\'
+    condition: selection
+falsepositives:
+    - Installers downloaded on purpose and run once; updaters that unpack into Temp (check the parent and the hashes)
+level: medium
+cybershield:
+    id: cs-win-sysmon-1
+    cvss: 6.1
+    sla: 4 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L
+    tactic: TA0002 Execution
+    mitre: 'T1204.002 User Execution: Malicious File'
+    cwe: CWE-494 (Download of Code Without Integrity Check)
+    sensor: Sysmon process creation (Microsoft-Windows-Sysmon/Operational, event 1)
+    references: [CSF-DE.CM-09, ISO27001-A.8.7, NIS2-21-2-b]

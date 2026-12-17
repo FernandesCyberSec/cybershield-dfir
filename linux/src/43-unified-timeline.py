@@ -14,7 +14,26 @@ TIMELINE_JOURNAL_KEEP = re.compile(r"Accepted |Failed |Invalid user|authenticati
                                    r"session opened|New session|Removed session|Executing command", re.I)
 TIMELINE_USER_RES = (r"(?:Accepted|Failed) \S+ for (?:invalid user )?([\w.-]+?) from", r"session opened for user ([\w.-]+?)\(",
                      r"of user ([\w.-]+?)\.?$", r"user=([\w.-]+)", r"Invalid user ([\w.-]+)")
-TIMELINE_AUSEARCH_START = ((24, "yesterday"), (24 * 7, "week-ago"), (24 * 31, "this-month"))
+TIMELINE_AUSEARCH_TIMEOUT = 120
+
+
+def ausearch_since(args, since, timeout=TIMELINE_AUSEARCH_TIMEOUT):
+    """(output, note): ausearch from the exact start time, in the C locale so that both the -ts argument and the dates it
+    prints have one known format. A keyword such as 'yesterday' read a whole day's records for a one-hour question and,
+    on a busy day, ran past the 10 s of command_output, which then returned nothing without saying so."""
+    lt = time.localtime(since)
+    cmd = ["ausearch"] + args + ["-ts", time.strftime("%m/%d/%y", lt), time.strftime("%H:%M:%S", lt), "-i"]
+    env = dict(os.environ, LC_ALL="C", LANG="C")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+    except subprocess.TimeoutExpired:
+        return "", f"auditd: ausearch took longer than {timeout} s; ask for fewer hours (--hours)"
+    except OSError:
+        return "", "auditd: ausearch is not installed"
+    if r.returncode != 0 and "<no matches>" not in (r.stderr or ""):
+        return r.stdout or "", ("" if r.stdout else f"auditd: ausearch failed ({(r.stderr or '').strip()[:120] or r.returncode}); "
+                                "it needs sudo")
+    return r.stdout or "", ""
 
 
 def _iso_epoch(text):
@@ -47,15 +66,17 @@ def timeline_vault(cfg, since):
 
 def timeline_exec(since, runner=None):
     """Programs run (auditd key cs_exec), with the login user (auid) that started them."""
-    hours = (time.time() - since) / 3600
-    start = next((kw for h, kw in TIMELINE_AUSEARCH_START if hours <= h), "this-year")
-    out = (runner or command_output)(["ausearch", "-k", "cs_exec", "-ts", start, "-i"]) or ""
+    if runner:
+        out, note = runner(["ausearch", "-k", "cs_exec", "-ts", "since", "-i"]) or "", ""
+    else:
+        out, note = ausearch_since(["-k", "cs_exec"], since)
     events, order = {}, []
     for line in out.splitlines():
-        m = re.search(r"msg=audit\((\d\d)/(\d\d)/(\d{4}) (\d\d):(\d\d):(\d\d)[.\d]*:(\d+)\)", line)
+        m = re.search(r"msg=audit\((\d\d)/(\d\d)/(\d{4}|\d\d) (\d\d):(\d\d):(\d\d)[.\d]*:(\d+)\)", line)
         if not m:
             continue
         mo, d, y, h, mi, se = (int(x) for x in m.groups()[:6])
+        y += 2000 if y < 100 else 0                                   # the C locale prints two-digit years
         serial = m.group(7)
         ev = events.get(serial)
         if ev is None:
@@ -73,7 +94,7 @@ def timeline_exec(since, runner=None):
     rows = [{"t": e["t"], "source": "auditd", "kind": "exec", "severity": "", "user": e["user"], "text": e["cmd"],
              "pid": e["pid"], "ppid": e["ppid"]}
             for e in (events[s] for s in order) if e["cmd"] and e["t"] >= since]
-    return group_processes(rows), ([] if out else ["auditd: no programs-run records in the period (or ausearch needs sudo)"])
+    return group_processes(rows), ([note] if note else [] if out else ["auditd: no programs run in the period"])
 
 
 def group_processes(rows, window=3600):

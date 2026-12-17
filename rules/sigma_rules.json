@@ -1903,9 +1903,71 @@
     ]
   },
   {
+    "id": "cs-lin-045",
+    "title": "Known Threat Indicator Seen (Local Feed)",
+    "platform": "linux",
+    "logsource": "/var/log/cybershield/intel.log",
+    "keyword_groups": [
+      [
+        "cybershield-intel: MATCH"
+      ]
+    ],
+    "cvss": 7.2,
+    "severity": "HIGH",
+    "sla": "4 h (High)",
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "-",
+    "sensor": "CyberShield indicator matching (every line the service reads, against /etc/cybershield/intel)",
+    "compliance": "ISO/IEC 27001:2022 A.5.7 | NIST CSF 2.0 ID.RA-02, DE.AE-02 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "ISO27001-A.5.7",
+      "CSF-ID.RA-02",
+      "CSF-DE.AE-02",
+      "NIS2-21-2-b"
+    ],
+    "note": "The line names the indicator, its feed and the log it was seen in. Look for it in the past days: sudo cybershield --intel-hunt --hours 168",
+    "falsepositives": [
+      "{\"Feeds that list shared infrastructure (a CDN, a cloud provider's address, a popular domain)\": 'check what the feed says about the value before acting'}",
+      "{'Old indicators': 'an address used in an attack years ago may belong to someone else today'}"
+    ],
+    "sigma_id": "6c2f9a14-8d3e-4b71-a5c0-2e9b7d41f583"
+  },
+  {
+    "id": "cs-win-104",
+    "title": "Windows Event Log Cleared (System)",
+    "platform": "windows",
+    "logsource": "System",
+    "event_id": 104,
+    "cvss": 8.0,
+    "severity": "HIGH",
+    "sla": "10 min",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H",
+    "tactic": "TA0112 Defense Impairment",
+    "mitre": "T1685.005 Disable or Modify Tools: Clear Windows Event Logs",
+    "cwe": "CWE-778 (Insufficient Logging)",
+    "sensor": "Windows System event log (Microsoft-Windows-Eventlog)",
+    "compliance": "NIS2 Art. 23(4)(a) | ISO/IEC 27001:2022 A.8.15 | NIST CSF 2.0 PR.PS-04",
+    "refs": [
+      "NIS2-23-4-a",
+      "ISO27001-A.8.15",
+      "CSF-PR.PS-04"
+    ],
+    "falsepositives": [
+      "Planned log maintenance (rare; should be change-managed)"
+    ],
+    "sigma_id": "d82578ee-0894-4cb7-a7a7-68643a943502",
+    "tags": [
+      "attack.defense-impairment",
+      "attack.t1685.005"
+    ]
+  },
+  {
     "id": "cs-win-1102",
     "title": "Security Audit Log Cleared",
     "platform": "windows",
+    "logsource": "Security",
     "event_id": 1102,
     "cvss": 8.5,
     "severity": "HIGH",
@@ -1931,9 +1993,62 @@
     ]
   },
   {
+    "id": "cs-win-4104",
+    "title": "PowerShell Script Block Downloads, Decodes or Runs Code From Memory",
+    "platform": "windows",
+    "logsource": "Microsoft-Windows-PowerShell/Operational",
+    "event_id": 4104,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "ScriptBlockText",
+            "op": "contains",
+            "values": [
+              "DownloadString",
+              "DownloadFile",
+              "DownloadData",
+              "Net.WebClient",
+              "Invoke-WebRequest",
+              "FromBase64String",
+              "Invoke-Expression",
+              "IEX(",
+              "IEX (",
+              "Reflection.Assembly]::Load"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 7.8,
+    "severity": "HIGH",
+    "sla": "1 h (High)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:H",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1059.001 Command and Scripting Interpreter: PowerShell",
+    "cwe": "CWE-94 (Improper Control of Generation of Code)",
+    "sensor": "PowerShell script block logging (Microsoft-Windows-PowerShell/Operational, event 4104)",
+    "compliance": "NIST CSF 2.0 DE.CM-09 | ISO/IEC 27001:2022 A.8.16 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-09",
+      "ISO27001-A.8.16",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "{'Installers and management scripts that download packages (Chocolatey, winget wrappers, vendor tools)': \"check the URL and the script's path\"}"
+    ],
+    "sigma_id": "d41bfe29-0023-40f4-841d-8d2324e5f2e9",
+    "tags": [
+      "attack.execution",
+      "attack.t1059.001"
+    ]
+  },
+  {
     "id": "cs-win-4625",
     "title": "Windows Logon Brute Force From One Source",
     "platform": "windows",
+    "logsource": "Security",
     "event_id": 4625,
     "threshold": {
       "count": 5,
@@ -1968,6 +2083,7 @@
     "id": "cs-win-4672",
     "title": "Special Privileges Assigned to a Human Logon",
     "platform": "windows",
+    "logsource": "Security",
     "event_id": 4672,
     "field_selections": [
       {
@@ -2038,6 +2154,7 @@
     "id": "cs-win-4720",
     "title": "Windows Local User Account Created",
     "platform": "windows",
+    "logsource": "Security",
     "event_id": 4720,
     "cvss": 8.0,
     "severity": "HIGH",
@@ -2066,6 +2183,7 @@
     "id": "cs-win-4732",
     "title": "Member Added to the Local Administrators Group",
     "platform": "windows",
+    "logsource": "Security",
     "event_id": 4732,
     "field_selections": [
       {
@@ -2104,6 +2222,251 @@
       "attack.persistence",
       "attack.privilege-escalation",
       "attack.t1098.007"
+    ]
+  },
+  {
+    "id": "cs-win-7045",
+    "title": "New Windows Service Installed",
+    "platform": "windows",
+    "logsource": "System",
+    "event_id": 7045,
+    "cvss": 6.7,
+    "severity": "MEDIUM",
+    "sla": "4 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1543.003 Create or Modify System Process: Windows Service",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "Windows System event log (Service Control Manager)",
+    "compliance": "NIST CSF 2.0 DE.CM-09 | ISO/IEC 27001:2022 A.8.16 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-09",
+      "ISO27001-A.8.16",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "{'Software installs and driver updates (printers, VPN clients, antivirus)': 'check the ImagePath and who installed it'}"
+    ],
+    "sigma_id": "ed7c31ce-fe3e-48e4-981b-f2321458965d",
+    "tags": [
+      "attack.persistence",
+      "attack.t1543.003"
+    ]
+  },
+  {
+    "id": "cs-win-fim-startup",
+    "title": "File Changed in a Startup Folder",
+    "platform": "windows",
+    "logsource": "CyberShield",
+    "event_id": 2,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "Category",
+            "op": "equals",
+            "values": [
+              "startup"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 7.0,
+    "severity": "HIGH",
+    "sla": "1 h (High)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1547.001 Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "CyberShield file integrity check (every 60 s)",
+    "compliance": "NIST CSF 2.0 DE.CM-09 | ISO/IEC 27001:2022 A.8.16 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-09",
+      "ISO27001-A.8.16",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "Programs you install that add themselves to the Startup folder (chat, cloud storage)"
+    ],
+    "sigma_id": "b53b0024-b5da-4bd7-930a-5ecf423bb65b",
+    "tags": [
+      "attack.persistence",
+      "attack.t1547.001"
+    ]
+  },
+  {
+    "id": "cs-win-fim-task",
+    "title": "Scheduled Task File Created or Changed",
+    "platform": "windows",
+    "logsource": "CyberShield",
+    "event_id": 2,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "Category",
+            "op": "equals",
+            "values": [
+              "task"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 6.7,
+    "severity": "MEDIUM",
+    "sla": "4 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+    "tactic": "TA0003 Persistence",
+    "mitre": "T1053.005 Scheduled Task/Job: Scheduled Task",
+    "cwe": "CWE-284 (Improper Access Control)",
+    "sensor": "CyberShield file integrity check (every 60 s)",
+    "compliance": "NIST CSF 2.0 DE.CM-09 | ISO/IEC 27001:2022 A.8.16 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-09",
+      "ISO27001-A.8.16",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "Software updaters (browsers, Office, drivers) that register their own tasks"
+    ],
+    "sigma_id": "decc1a3d-a61b-4269-abb4-138e9042da59",
+    "tags": [
+      "attack.persistence",
+      "attack.t1053.005"
+    ]
+  },
+  {
+    "id": "cs-win-intel",
+    "title": "Known Threat Indicator Seen (Local Feed, Windows)",
+    "platform": "windows",
+    "logsource": "CyberShield",
+    "event_id": 1,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "Category",
+            "op": "equals",
+            "values": [
+              "intel"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 7.2,
+    "severity": "HIGH",
+    "sla": "4 h (High)",
+    "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L",
+    "tactic": "-",
+    "mitre": "-",
+    "cwe": "-",
+    "sensor": "CyberShield indicator matching (every event the monitor reads)",
+    "compliance": "ISO/IEC 27001:2022 A.5.7 | NIST CSF 2.0 ID.RA-02, DE.AE-02 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "ISO27001-A.5.7",
+      "CSF-ID.RA-02",
+      "CSF-DE.AE-02",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "{\"Feeds that list shared infrastructure (a CDN, a cloud provider's address)\": 'check what the feed says about the value'}"
+    ],
+    "sigma_id": "00c2a983-3129-4d7f-8916-0b64464129f9"
+  },
+  {
+    "id": "cs-win-sysmon-1",
+    "title": "Program Started From Downloads or a Temporary Folder (Sysmon)",
+    "platform": "windows",
+    "logsource": "Microsoft-Windows-Sysmon/Operational",
+    "event_id": 1,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "Image",
+            "op": "contains",
+            "values": [
+              "\\Downloads\\",
+              "\\AppData\\Local\\Temp\\",
+              "\\Windows\\Temp\\"
+            ]
+          }
+        ]
+      }
+    ],
+    "cvss": 6.1,
+    "severity": "MEDIUM",
+    "sla": "4 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:L",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1204.002 User Execution: Malicious File",
+    "cwe": "CWE-494 (Download of Code Without Integrity Check)",
+    "sensor": "Sysmon process creation (Microsoft-Windows-Sysmon/Operational, event 1)",
+    "compliance": "NIST CSF 2.0 DE.CM-09 | ISO/IEC 27001:2022 A.8.7 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-09",
+      "ISO27001-A.8.7",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "Installers downloaded on purpose and run once; updaters that unpack into Temp (check the parent and the hashes)"
+    ],
+    "sigma_id": "e1453210-09f5-4617-b8d7-204aae80d846",
+    "tags": [
+      "attack.execution",
+      "attack.t1204.002"
+    ]
+  },
+  {
+    "id": "cs-win-sysmon-3",
+    "title": "PowerShell Made a Network Connection (Sysmon)",
+    "platform": "windows",
+    "logsource": "Microsoft-Windows-Sysmon/Operational",
+    "event_id": 3,
+    "field_selections": [
+      {
+        "negate": false,
+        "conditions": [
+          {
+            "field": "Image",
+            "op": "endswith",
+            "values": [
+              "\\powershell.exe",
+              "\\pwsh.exe"
+            ]
+          }
+        ]
+      }
+    ],
+    "suppress_sec": 600,
+    "cvss": 5.6,
+    "severity": "MEDIUM",
+    "sla": "4 h (Medium)",
+    "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:N",
+    "tactic": "TA0002 Execution",
+    "mitre": "T1059.001 Command and Scripting Interpreter: PowerShell",
+    "cwe": "CWE-94 (Improper Control of Generation of Code)",
+    "sensor": "Sysmon network connection (Microsoft-Windows-Sysmon/Operational, event 3)",
+    "compliance": "NIST CSF 2.0 DE.CM-01 | ISO/IEC 27001:2022 A.8.16 | NIS2 Art. 21(2)(b)",
+    "refs": [
+      "CSF-DE.CM-01",
+      "ISO27001-A.8.16",
+      "NIS2-21-2-b"
+    ],
+    "falsepositives": [
+      "Update-Help, PowerShellGet (Install-Module) and management scripts you run yourself"
+    ],
+    "sigma_id": "a2641936-2775-44a2-8fb5-5c11251a43d8",
+    "tags": [
+      "attack.execution",
+      "attack.t1059.001"
     ]
   }
 ]

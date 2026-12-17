@@ -89,7 +89,9 @@
   "RJC-27-1-a": "Portugal's Cybersecurity Legal Regime (DL 125/2025), transposing NIS2 Art. 21(2)(b): incident handling is one of the measures covered entities must take.",
   "RJC-27-1-c": "Portugal's Cybersecurity Legal Regime, transposing NIS2 Art. 21(2)(d): supply-chain security is one of the measures covered entities must take.",
   "RJC-27-1-h": "Portugal's Cybersecurity Legal Regime, transposing NIS2 Art. 21(2)(i): access control and asset management are among the measures covered entities must take.",
-  "RJC-42-1": "Portugal's Cybersecurity Legal Regime, transposing NIS2 Art. 23(4)(a): a covered entity notifies a significant incident within 24 hours of concluding that it is, or may be, one; the vault shows when the alert was seen and triaged."
+  "RJC-42-1": "Portugal's Cybersecurity Legal Regime, transposing NIS2 Art. 23(4)(a): a covered entity notifies a significant incident within 24 hours of concluding that it is, or may be, one; the vault shows when the alert was seen and triaged.",
+  "ISO27001-A.5.7": "This control asks that information about threats be collected and analysed into threat intelligence; matching what this computer reads against the feeds you chose is one place where that intelligence is used.",
+  "CSF-ID.RA-02": "This subcategory is about receiving threat intelligence from sharing forums and sources; the feeds you place in /etc/cybershield/intel are that intelligence, and this detection shows one of its values reaching this computer."
  },
  "citations": {}
 }

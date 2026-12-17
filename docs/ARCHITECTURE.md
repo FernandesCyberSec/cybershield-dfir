@@ -1,4 +1,4 @@
-# CyberShield DFIR v6.0 — Architecture, threat model and decisions
+# CyberShield DFIR v6.5 — Architecture, threat model and decisions
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](../README.md#-transparency-note).
 

@@ -35,9 +35,9 @@ def test_linux_corpus(sample):
     assert (hit["id"] if hit else None) == sample["expect"], sample["note"]
 
 
-def windows_match(rule, event_id, fields, message):
+def windows_match(rule, event_id, fields, message, channel="Security"):
     """Reference implementation of the Windows engine's matcher (keep in sync with cybershield_win.ps1)."""
-    if int(rule.get("event_id", -1)) != event_id:
+    if rule.get("logsource", "Security") != channel or int(rule.get("event_id", -1)) != event_id:
         return False
     low_msg, low_fields = message.lower(), {k.lower(): str(v) for k, v in fields.items()}
     for group in rule.get("keyword_groups") or []:
@@ -62,7 +62,8 @@ def windows_match(rule, event_id, fields, message):
 @pytest.mark.parametrize("sample", WINDOWS, ids=[s["note"][:50] for s in WINDOWS])
 def test_windows_corpus(sample):
     rules = [r for r in json.load(open(RULES, encoding="utf-8")) if r["platform"] == "windows"]
-    matches = [r for r in rules if windows_match(r, sample["event_id"], sample["fields"], sample["message"])]
+    matches = [r for r in rules if windows_match(r, sample["event_id"], sample["fields"], sample["message"],
+                                                  sample.get("channel", "Security"))]
     hit = max(matches, key=lambda r: float(r["cvss"]))["id"] if matches else None  # most severe wins, as in the engine
     assert hit == sample["expect"], sample["note"]
 

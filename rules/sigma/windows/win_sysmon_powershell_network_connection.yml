@@ -1,0 +1,35 @@
+title: PowerShell Made a Network Connection (Sysmon)
+id: a2641936-2775-44a2-8fb5-5c11251a43d8
+status: experimental
+description: "Sysmon recorded an outgoing network connection by powershell.exe or pwsh.exe (event 3). PowerShell rarely needs the network on a home computer; when it does, it is often a script downloading the next stage or talking to a command server. The event names the destination address and port."
+references:
+    - https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
+    - https://attack.mitre.org/techniques/T1059/001/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.execution
+    - attack.t1059.001
+logsource:
+    product: windows
+    category: network_connection
+detection:
+    selection:
+        Image|endswith:
+            - '\powershell.exe'
+            - '\pwsh.exe'
+    condition: selection
+falsepositives:
+    - Update-Help, PowerShellGet (Install-Module) and management scripts you run yourself
+level: medium
+cybershield:
+    id: cs-win-sysmon-3
+    cvss: 5.6
+    sla: 4 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:N
+    tactic: TA0002 Execution
+    mitre: 'T1059.001 Command and Scripting Interpreter: PowerShell'
+    cwe: CWE-94 (Improper Control of Generation of Code)
+    sensor: Sysmon network connection (Microsoft-Windows-Sysmon/Operational, event 3)
+    references: [CSF-DE.CM-01, ISO27001-A.8.16, NIS2-21-2-b]
+    suppress_sec: 600

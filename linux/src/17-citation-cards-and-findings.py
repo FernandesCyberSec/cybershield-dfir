@@ -224,7 +224,8 @@ def findings(cfg, results=None, alerts=None, states=None, fr=None):
 # Subcommands: "cybershield risk fair RSK-THEFT" is "cybershield --fair RSK-THEFT". The flags keep working.
 SUBCOMMANDS = {
     ("alerts", "list"): ["--list"], ("alerts", "triage"): ["--triage"], ("alerts", "close"): ["--close"],
-    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("logs", "blackbox"): ["--blackbox-verify"], ("logs", "offline-copy"): ["--offline-copy"], ("host", "memory"): ["--memory-image"], ("host", "timeline"): ["--timeline"], ("host", "import"): ["--import-logs"], ("host", "install-avml"): ["--install-avml"], ("alerts", "reopen"): ["--reopen"], ("alerts", "explain"): ["--explain"],
+    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("logs", "blackbox"): ["--blackbox-verify"], ("logs", "offline-copy"): ["--offline-copy"], ("host", "memory"): ["--memory-image"], ("host", "timeline"): ["--timeline"], ("host", "import"): ["--import-logs"], ("intel", "status"): ["--intel"],
+    ("intel", "hunt"): ["--intel-hunt"], ("intel", "export"): ["--stix-export"], ("host", "install-avml"): ["--install-avml"], ("alerts", "reopen"): ["--reopen"], ("alerts", "explain"): ["--explain"],
     ("alerts", "metrics"): ["--metrics"], ("alerts", "explained"): ["--explained"], ("alerts", "ask"): ["--alerts-ask"],
     ("risk", "register"): ["--risks"], ("risk", "centre"): ["--risk-centre"], ("risk", "fair"): ["--fair"],
     ("risk", "fair-set"): ["--fair-set"], ("risk", "insurance"): ["--insurance"], ("risk", "third-parties"): ["--third-parties"],

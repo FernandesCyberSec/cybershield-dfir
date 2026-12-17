@@ -1,0 +1,31 @@
+title: Windows Event Log Cleared (System)
+id: d82578ee-0894-4cb7-a7a7-68643a943502
+status: experimental
+description: "The System log recorded that an event log was cleared (event 104 from Microsoft-Windows-Eventlog). It names the log and the account. Clearing logs hides what happened before; 1102 covers the Security log, this event covers the others (System, Application, PowerShell, Sysmon)."
+references:
+    - https://attack.mitre.org/techniques/T1685/005/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.defense-impairment
+    - attack.t1685.005
+logsource:
+    product: windows
+    service: system
+detection:
+    selection:
+        EventID: 104
+    condition: selection
+falsepositives:
+    - Planned log maintenance (rare; should be change-managed)
+level: high
+cybershield:
+    id: cs-win-104
+    cvss: 8.0
+    sla: 10 min
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:N/I:H/A:H
+    tactic: TA0112 Defense Impairment
+    mitre: 'T1685.005 Disable or Modify Tools: Clear Windows Event Logs'
+    cwe: CWE-778 (Insufficient Logging)
+    sensor: Windows System event log (Microsoft-Windows-Eventlog)
+    references: [NIS2-23-4-a, ISO27001-A.8.15, CSF-PR.PS-04]

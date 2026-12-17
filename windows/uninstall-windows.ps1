@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-CyberShield DFIR v4.15 — Windows uninstaller (keeps the audit vault unless -DeleteVault is given).
+CyberShield DFIR v6.5 (Windows preview) — uninstaller (keeps the audit vault unless -DeleteVault is given).
 #>
 [CmdletBinding()]
 param([switch]$DeleteVault)
@@ -24,3 +24,4 @@ if ($DeleteVault) {
     Write-Host "[OK] Audit vault preserved at $vault."
 }
 Write-Host "[OK] Uninstalled. Firewall rules created by CyberShield were kept; list them with: Get-NetFirewallRule -Group 'CyberShield DFIR'"
+Write-Host "[INFO] Kept, for you to decide: the indicator feeds in $(Join-Path $env:ProgramData 'CyberShield\intel') and PowerShell script block logging (HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging)."

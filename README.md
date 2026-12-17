@@ -8,7 +8,7 @@
 
 **CyberShield DFIR** is an open-source, educational endpoint detection and Digital Forensics & Incident Response (**DFIR**) triage toolkit for **Linux** and **Windows**, in international English. It is built to teach and demonstrate a SOC/DFIR workflow in a lab — not to replace an EDR or a forensic suite.
 
-> **Platforms.** Linux is the reference platform. **Windows is a preview**: it detects (5 rules), keeps the vault, triages and contains, but risk, learning, citations and the assistant are Linux only. The exact list, checked against the code, is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md); every command-line option is in [docs/CLI.md](docs/CLI.md); the design and threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Platforms.** Linux is the reference platform. **Windows is a preview**: it detects (14 rules over the Security, System, PowerShell and Sysmon logs, a file integrity check of the Startup folders and scheduled tasks, and local threat indicators), keeps the vault, triages and contains, but risk, learning, citations and the assistant are Linux only. The exact list, checked against the code, is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md); every command-line option is in [docs/CLI.md](docs/CLI.md); the design and threat model are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 > 🤖 **Built with AI assistance.** Most of the code, rules, tests and documentation in this repository were written with an AI coding assistant (Claude, by Anthropic) under the author's direction, and reviewed, applied and tested by the author. See the [Transparency Note](#-transparency-note) for who did what.
 
@@ -30,6 +30,16 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 > report is from v4.0. Where the project is going, and what is out of scope and why: [ROADMAP.md](ROADMAP.md).
 
 ---
+
+## 🛰️ Version 6.5: threat indicators, and Windows at minimal parity
+
+- **Threat indicators from your own feeds.** Lists or STIX 2.1 bundles in `/etc/cybershield/intel` (Windows:
+  `%ProgramData%\CyberShield\intel`) are checked against every line or event read, and nothing is looked up online. A
+  match raises cs-lin-045 / cs-win-intel. `--intel-hunt` searches the past days, and `--stix-export` shares what this
+  computer saw as STIX 2.1 with sightings and a TLP marking.
+- **Windows preview at minimal parity:** the Security, System, PowerShell (4104) and Sysmon logs, a file integrity check of
+  the Startup folders and scheduled tasks, and eight new rules (download-and-run scripts, new services, logs cleared,
+  programs from Downloads or Temp, PowerShell on the network, Startup and task changes, indicator matches).
 
 ## 🧭 Version 6.0: from one computer's monitor to a case
 
@@ -64,8 +74,8 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 
 | Component | Linux | Windows |
 | :--- | :--- | :--- |
-| **Detection** | Daemon (systemd, sandboxed) tails `auth.log`, Suricata `fast.log` and, when installed, the **auditd** log; built-in **file integrity monitoring** of persistence locations (SSH keys, cron, systemd units, `ld.so.preload`, shell history) every minute | Monitor (scheduled task as SYSTEM) reads the Security event log by record ID |
-| **Rules** | Standard **Sigma** rules (`rules/sigma/`), validated with `sigma check`, compiled for the engine; brute force as Sigma correlation rules (5 failures/60 s per source) | Same Sigma rules on **EventData fields** (works in any display language): 4625 brute force, 4672, 4720, 1102 log cleared |
+| **Detection** | Daemon (systemd, sandboxed) tails `auth.log`, Suricata `fast.log` and, when installed, the **auditd** log; built-in **file integrity monitoring** of persistence locations (SSH keys, cron, systemd units, `ld.so.preload`, shell history) every minute | Monitor (scheduled task as SYSTEM) reads the Security, System, PowerShell (4104) and Sysmon logs by record ID; integrity of the Startup folders and scheduled tasks every minute; local threat indicators on every event read |
+| **Rules** | Standard **Sigma** rules (`rules/sigma/`), validated with `sigma check`, compiled for the engine; brute force as Sigma correlation rules (5 failures/60 s per source) | Same Sigma rules on **EventData fields** (works in any display language): 4625 brute force, 4672, 4720, 4732, 1102 and 104 logs cleared, 7045 new service, 4104 download-and-run script, Sysmon 1 and 3, Startup and task changes, indicator matches |
 | **Audit vault** | Append-only (`chattr +a`) log, each entry chained with **HMAC-SHA256** (root-only key), a head file that detects removal of the newest entries, optional mirror (network share or a volume mounted at login, caught up automatically) cross-checked by `--verify` | Same design with a SYSTEM/Administrators-only ACL and a named mutex |
 | **Triage console** | Tkinter, run **as the analyst** (`cybershield --triage`), never as root | WPF, run elevated by the analyst (`-Triage`) |
 | **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised; the console opens by itself for scores ≥ 7.5 (one at a time, configurable) | — |

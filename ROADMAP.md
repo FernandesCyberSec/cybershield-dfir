@@ -59,12 +59,17 @@ Tested on a real computer through seven local builds (5.7.1 to 5.7.7):
 - **Source in parts, delivered as one file:** 51 parts under linux/src, one per section, joined byte for byte into the
   single file that is installed and audited, checked in CI.
 
-## 6.5.0 — intelligence and cases
+## 6.5.0 — intelligence and Windows parity (released December 2026)
 
-- **Indicators:** local feeds only, switchable off, and STIX 2.1 export. Online services (VirusTotal and similar) only
-  when the person asks, because they send data out.
+- **Indicators:** local feeds only (lists, STIX 2.1), switchable off, retro-hunt over the timeline, STIX 2.1 export with
+  sightings; on Linux and Windows. Online services (VirusTotal and similar) only when the person asks, because they send
+  data out.
+- **Windows, minimal parity (preview, tested in CI):** the Security, System, PowerShell (4104) and Sysmon logs, a file
+  integrity check of the Startup folders and scheduled tasks, local indicators, eight new rules.
+
+## 7.0.0 — cases
+
 - **Cases:** analyst, notes, links between alerts, and export to TheHive.
-- **Windows, minimal parity:** PowerShell script block logging (4104), Sysmon, the System log and file integrity.
 
 ## Later
 

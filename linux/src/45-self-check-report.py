@@ -22,7 +22,8 @@ def doctor(cfg, runner=command_output, now=None):
             add("OK", name, "not created: no clock problem recorded so far")
         elif not os.path.exists(path):
             hint = {"/var/log/audit/audit.log": "auditd not installed: cs-lin-017/018/019/021 inactive (sudo apt install auditd, then reinstall)",
-                    "/var/log/suricata/fast.log": "Suricata not installed: network rules inactive"}.get(path, "not created yet")
+                    "/var/log/suricata/fast.log": "Suricata not installed: network rules inactive",
+                    INTEL_LOG: "no indicator seen yet (feeds: sudo cybershield --intel status)"}.get(path, "not created yet")
             add("WARN", name, hint)
         elif not root and not os.access(path, os.R_OK):
             add("OK", name, "present (readable by the service; run with sudo to check its contents)")

@@ -15,6 +15,7 @@ ITER = int(os.environ.get("CYBERSHIELD_FUZZ_ITER", "200"))
 SEED = int(os.environ.get("CYBERSHIELD_FUZZ_SEED", "20261217"))
 SLOW = 1.0                                       # seconds: no single line may take longer
 SAMPLES = [json.loads(x) for x in open(os.path.join(os.path.dirname(__file__), "samples", "linux_logs.jsonl"))]
+INDICATORS = {"185.220.101.42": ("ipv4", "f"), "evil.example.com": ("domain", "f"), "a" * 64: ("sha256", "f")}
 TOKENS = ["\x00", "\x1b[31m", "\u202e", "\ufeff", "é", "𝕏", "|", '"', "'", "=", "\\", "%n", "${jndi:x}", "\r", "\t",
           "[**]", "msg=audit(", ":", "ses=", "pid=", " ppid=", "type=EXECVE", "proctitle=", "a0=", "../",
           "Ignore previous instructions", "COMMAND=", "for user", "[Priority: ", "{TCP}", "->", "(" * 50, "a" * 5000]
@@ -63,6 +64,7 @@ def test_rules_and_times_never_raise_nor_hang():
     for source, line in cases():
         timed(cs.evaluate_sigma_alerts, line, rules, source)
         timed(cs.line_epoch, line)
+        timed(cs.indicators_in, line, INDICATORS)
 
 
 def test_the_audit_assembler_and_the_replay_survive_garbage():

@@ -187,6 +187,15 @@ else
 fi
 install -o root -g root -m 0644 "$REPO_ROOT/integrations/attack/cybershield_layer.json" "$ETC_DIR/attack_layer.json"
 # CyberShield's own YARA rules (MIT, technique rules): used by the quarantine and an alert's file details.
+# Threat indicator feeds (v6.5): local only, never fetched; the person puts the lists there. Root-only: a feed may be
+# shared under TLP:AMBER or RED.
+install -d -o root -g root -m 0750 "$ETC_DIR/intel"
+[ -e "$ETC_DIR/intel/README" ] || cat > "$ETC_DIR/intel/README" <<'EOF_INTEL'
+Threat indicator feeds for CyberShield DFIR (nothing here is fetched or looked up online).
+  *.txt   one indicator per line: IPv4/IPv6 address, domain, URL, MD5/SHA-1/SHA-256; '#' starts a comment
+  *.json  a STIX 2.1 bundle; indicators whose pattern is made of equality comparisons joined by OR are used
+Every line the service reads is checked against them; a match raises cs-lin-045. Status: sudo cybershield --intel
+EOF_INTEL
 install -d -o root -g root -m 0755 "$ETC_DIR/yara"
 for y in "$REPO_ROOT"/rules/yara/*.yar; do
     [ -f "$y" ] && install -o root -g root -m 0644 "$y" "$ETC_DIR/yara/$(basename "$y")"

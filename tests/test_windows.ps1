@@ -85,14 +85,49 @@ try {
         $s = $line | ConvertFrom-Json
         $f = @{}
         foreach ($p in $s.fields.PSObject.Properties) { $f[$p.Name] = [string]$p.Value }
-        $hit = $winRules | Where-Object { [int]$_.event_id -eq [int]$s.event_id -and (Test-CsRuleKeywords $_ ([string]$s.message) $f) } |
-            Sort-Object -Property @{ Expression = { [double]$_.cvss }; Descending = $true } | Select-Object -First 1
+        $ch = if ($s.channel) { [string]$s.channel } else { "Security" }
+        $hit = Find-CsMatchingRule $winRules $ch ([int]$s.event_id) ([string]$s.message) $f
         $got = if ($hit) { [string]$hit.id } else { "" }
         $want = if ($s.expect) { [string]$s.expect } else { "" }
         Assert ($got -eq $want) "corpus: $($s.note) (expected '$want', got '$got')"
         $n++
     }
     Assert ($n -ge 10) "corpus contains the Windows samples ($n)"
+
+    # v6.5: local threat indicators (feeds only, nothing looked up online)
+    $intelDir = Join-Path $tmp "intel"
+    New-Item -ItemType Directory -Path $intelDir | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $intelDir "cert.txt"), "# CERT list`n198.51.100.7`nevil.example.com, kit`nE3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855`nnot an indicator`n")
+    $bundle = '{"type":"bundle","objects":[{"type":"indicator","pattern_type":"stix","pattern":"[ipv4-addr:value = ''203.0.113.9''] OR [domain-name:value = ''c2.example.org'']"},{"type":"indicator","pattern_type":"stix","pattern":"[ipv4-addr:value = ''192.0.2.1'' AND network-traffic:dst_port = 22]"}]}'
+    [System.IO.File]::WriteAllText((Join-Path $intelDir "isac.json"), $bundle)
+    $ind = Read-CsIndicators $intelDir
+    Assert ($ind["198.51.100.7"][0] -eq "ipv4" -and $ind["evil.example.com"][1] -eq "cert") "intel: .txt feed read"
+    Assert ($ind.ContainsKey("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")) "intel: hashes are kept in lower case"
+    Assert ($ind.ContainsKey("203.0.113.9") -and $ind.ContainsKey("c2.example.org") -and -not $ind.ContainsKey("192.0.2.1")) "intel: STIX equality patterns joined by OR only"
+    $hits = @(Find-CsIndicators "DestinationIp=198.51.100.7 query www.Evil.Example.com" $ind)
+    Assert (((($hits | ForEach-Object { $_.V }) | Sort-Object) -join ",") -eq "198.51.100.7,evil.example.com") "intel: IPs and domains (with subdomains) found in an event"
+    $script:CsIntel = $ind; $script:CsIntelSeen = @{}; $script:CsLastFire = @{}
+    $als = @(Invoke-CsIntelCheck $winRules @{ min_cvss = 0.0 } "Microsoft-Windows-Sysmon/Operational/3" "DestinationIp=198.51.100.7" $t0 | Where-Object { $_ })
+    Assert ($als.Count -eq 1 -and $als[0].id -eq "cs-win-intel") "intel: a match raises cs-win-intel"
+    $again = @(Invoke-CsIntelCheck $winRules @{ min_cvss = 0.0 } "Microsoft-Windows-Sysmon/Operational/3" "DestinationIp=198.51.100.7" $t0.AddSeconds(60) | Where-Object { $_ })
+    Assert ($again.Count -eq 0) "intel: the same indicator in the same log is reported once per 10 minutes"
+
+    # v6.5: file integrity of the Startup folders and scheduled tasks
+    $su = Join-Path $tmp "Startup"; $tk = Join-Path $tmp "Tasks"
+    New-Item -ItemType Directory -Path $su, $tk | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $tk "Existing"), "<Task/>")
+    $targets = @(@{ Path = $su; Category = "startup" }, @{ Path = $tk; Category = "task" })
+    $first = @(Invoke-CsFimScan $winRules @{ min_cvss = 0.0 } $targets | Where-Object { $_ })
+    Assert ($first.Count -eq 0 -and (Test-Path (Get-CsFimBaselinePath))) "fim: the first scan only records the baseline"
+    [System.IO.File]::WriteAllText((Join-Path $su "upd.lnk"), "x")
+    [System.IO.File]::WriteAllText((Join-Path $tk "Existing"), "<Task><Exec/></Task>")
+    $script:CsLastFire = @{}
+    $ch = @(Invoke-CsFimScan $winRules @{ min_cvss = 0.0 } $targets | Where-Object { $_ })
+    $ids = (($ch | ForEach-Object { $_.id }) | Sort-Object) -join ","
+    Assert ($ids -eq "cs-win-fim-startup,cs-win-fim-task") "fim: a Startup file and a changed task raise their rules ($ids)"
+    Remove-Item (Join-Path $su "upd.lnk")
+    $gone = @(Compare-CsFim (Read-CsFimBaseline) (Get-CsFimSnapshot $targets (Read-CsFimBaseline)))
+    Assert ($gone.Count -eq 1 -and $gone[0].Change -eq "REMOVED") "fim: a removed file is reported"
 
     # Alert details and brute-force grouping come from EventData fields, not from the localized message
     $d = Format-CsEventDetails 4625 @{ TargetUserName = "admin"; IpAddress = "185.220.101.42"; LogonType = "3" } "Uma conta falhou."

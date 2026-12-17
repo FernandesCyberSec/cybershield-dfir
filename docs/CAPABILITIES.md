@@ -5,13 +5,19 @@
 
 | Capability | Linux | Windows | Source |
 |---|---|---|---|
-| Detection rules (Sigma, compiled) | 44 | 5 | `rules/sigma_rules.json` |
+| Detection rules (Sigma, compiled) | 45 | 13 | `rules/sigma_rules.json` |
 | Tamper-evident audit vault (HMAC-chained log, head file, mirror) | yes (`--verify`) | yes (`Test-CsVault`) | |
 | Triage console (graphical) | yes (`--triage`) | yes (`Show-TriageConsole`) | |
 | Containment: block an IP address in the firewall | yes (`--block`) | yes (`Block-AttackerIP`) | |
 | Forensic report with chain of custody | yes (`--seal-report`) | basic (`Export-ForensicBrief`) | |
 | MITRE ATT&CK coverage view | yes (`--coverage`) | yes (`Get-CsCoverage`) | |
-| File integrity monitoring and on-demand scans | yes (`--scan`) | — | |
+| File integrity monitoring and on-demand scans | yes (`--scan`) | basic: Startup folders, scheduled tasks (`Invoke-CsFimScan`) | |
+| Threat indicators from local feeds (lists, STIX 2.1), nothing looked up online | yes (`--intel`) | yes (`Read-CsIndicators`) | |
+| Indicators this computer saw, exported as STIX 2.1 with sightings | yes (`--stix-export`) | — | |
+| Black box: a copy of every log line read, outside the log folder, append-only | yes (`--blackbox-verify`) | — | |
+| Unified timeline on one UTC clock, Timesketch export | yes (`--timeline`) | — | |
+| Memory image (AVML), timestamped and sealed at once | yes (`--memory-image`) | — | |
+| Offline import of another computer's logs through the same rules | yes (`--import-logs`) | — | |
 | What changed on the system (drift snapshots) | yes (`--changes`) | — | |
 | Prove each detection in a safe lab (purple team) | yes (`--prove-it`) | — | |
 | Alert lifecycle: verdicts, notes, cases, metrics | yes (`--metrics`) | — | |

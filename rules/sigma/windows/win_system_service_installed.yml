@@ -1,0 +1,32 @@
+title: New Windows Service Installed
+id: ed7c31ce-fe3e-48e4-981b-f2321458965d
+status: experimental
+description: "The Service Control Manager recorded a new service (System log, event 7045). A service runs at every start, usually as LocalSystem: it is a common way to persist and to run code with the highest privileges. The event names the service, its program and the account it runs as."
+references:
+    - https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4697
+    - https://attack.mitre.org/techniques/T1543/003/
+author: Joao Fernandes
+date: 2026-12-17
+tags:
+    - attack.persistence
+    - attack.t1543.003
+logsource:
+    product: windows
+    service: system
+detection:
+    selection:
+        EventID: 7045
+    condition: selection
+falsepositives:
+    - Software installs and driver updates (printers, VPN clients, antivirus): check the ImagePath and who installed it
+level: medium
+cybershield:
+    id: cs-win-7045
+    cvss: 6.7
+    sla: 4 h (Medium)
+    vector: CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H
+    tactic: TA0003 Persistence
+    mitre: 'T1543.003 Create or Modify System Process: Windows Service'
+    cwe: CWE-284 (Improper Access Control)
+    sensor: Windows System event log (Service Control Manager)
+    references: [CSF-DE.CM-09, ISO27001-A.8.16, NIS2-21-2-b]
