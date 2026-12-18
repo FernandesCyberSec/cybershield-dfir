@@ -3652,10 +3652,17 @@ def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, w
     return captured
 
 
+EXCERPT_LINE_CHARS = 240    # a report page holds about 12 lines of this; a longer line (one JSON object) is cut
+
+
 def _excerpt(t, filename, content, n=12, exhibit=""):
+    """The first lines of an exhibit for the report. Each line is cut to EXCERPT_LINE_CHARS: a single huge line (a
+    JSON dump of counters) would not fit on a page. The exhibit itself is never cut; its digest covers all of it."""
     lines = content.strip("\n").splitlines()
     head = t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines))
-    return (f"{exhibit} {head}" if exhibit else head), "\n".join(lines[:n]) or t["empty"]
+    shown = [x if len(x) <= EXCERPT_LINE_CHARS else x[:EXCERPT_LINE_CHARS] + f" … [{len(x) - EXCERPT_LINE_CHARS:,} more "
+             "characters in the file]" for x in lines[:n]]
+    return (f"{exhibit} {head}" if exhibit else head), "\n".join(shown) or t["empty"]
 
 
 def exhibit_span(rows):
@@ -4759,7 +4766,14 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     if kind == "custody":
         record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
         _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
-    path = render_report_pdf(model, ev["report_path"])
+    try:
+        path = render_report_pdf(model, ev["report_path"])
+    except Exception as e:  # noqa: BLE001 - the evidence is already taken and sealed: never leave it without a report
+        path = render_report_text(model, ev["report_path"][:-4] + ".txt")
+        print(f"[WARN] The PDF could not be laid out ({type(e).__name__}: {str(e)[:160]}); the report was written as "
+              f"text instead: {path}", file=sys.stderr)
+        if os.path.exists(ev["report_path"]):
+            os.remove(ev["report_path"])                                # a half-written PDF is not a report
     _LAST_MODEL[path] = model
     return path
 
@@ -14184,10 +14198,26 @@ def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None
     return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
 
 
+def read_only_problem(dest, statvfs=os.statvfs):
+    """A clear message when DIR sits on a file system mounted read-only (a write-protected disk, or one the kernel
+    remounted read-only after errors), instead of a traceback halfway through an acquisition. None when writable."""
+    try:
+        ro = bool(statvfs(dest).f_flag & os.ST_RDONLY)
+    except OSError:
+        return None
+    if not ro:
+        return None
+    return (f"[ERROR] {dest} is on a file system mounted read-only: nothing was collected. If the disk has a "
+            "write-protect switch, slide it off; otherwise see why with: findmnt -T " + shlex.quote(dest)
+            + " ; sudo dmesg | grep -iE 'write.protect|remount|I/O error' | tail")
+
+
 def volatile_cli(cfg, dest, pcap=0, runner=None, action=None):
     """sudo cybershield --volatile DIR [--pcap SECONDS]: the volatile-state report as a case in DIR. Returns (ok, lines)."""
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     if pcap and not 1 <= pcap <= PCAP_MAX_SECONDS:
         return False, [f"[ERROR] --pcap takes 1 to {PCAP_MAX_SECONDS} seconds."]
     lines = []
@@ -14225,6 +14255,8 @@ def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, 
                        "memory (/proc/kcore, /dev/mem). Use the volatile-state report instead."]
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     here, _ = _disk_of("/", runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     there, _ = _disk_of(dest, runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     if here and here == there and not allow_same_disk:

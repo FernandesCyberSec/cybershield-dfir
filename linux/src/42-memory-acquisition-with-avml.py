@@ -78,10 +78,26 @@ def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None
     return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
 
 
+def read_only_problem(dest, statvfs=os.statvfs):
+    """A clear message when DIR sits on a file system mounted read-only (a write-protected disk, or one the kernel
+    remounted read-only after errors), instead of a traceback halfway through an acquisition. None when writable."""
+    try:
+        ro = bool(statvfs(dest).f_flag & os.ST_RDONLY)
+    except OSError:
+        return None
+    if not ro:
+        return None
+    return (f"[ERROR] {dest} is on a file system mounted read-only: nothing was collected. If the disk has a "
+            "write-protect switch, slide it off; otherwise see why with: findmnt -T " + shlex.quote(dest)
+            + " ; sudo dmesg | grep -iE 'write.protect|remount|I/O error' | tail")
+
+
 def volatile_cli(cfg, dest, pcap=0, runner=None, action=None):
     """sudo cybershield --volatile DIR [--pcap SECONDS]: the volatile-state report as a case in DIR. Returns (ok, lines)."""
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     if pcap and not 1 <= pcap <= PCAP_MAX_SECONDS:
         return False, [f"[ERROR] --pcap takes 1 to {PCAP_MAX_SECONDS} seconds."]
     lines = []
@@ -119,6 +135,8 @@ def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, 
                        "memory (/proc/kcore, /dev/mem). Use the volatile-state report instead."]
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     here, _ = _disk_of("/", runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     there, _ = _disk_of(dest, runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     if here and here == there and not allow_same_disk:

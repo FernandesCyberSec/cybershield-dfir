@@ -539,7 +539,14 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     if kind == "custody":
         record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
         _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
-    path = render_report_pdf(model, ev["report_path"])
+    try:
+        path = render_report_pdf(model, ev["report_path"])
+    except Exception as e:  # noqa: BLE001 - the evidence is already taken and sealed: never leave it without a report
+        path = render_report_text(model, ev["report_path"][:-4] + ".txt")
+        print(f"[WARN] The PDF could not be laid out ({type(e).__name__}: {str(e)[:160]}); the report was written as "
+              f"text instead: {path}", file=sys.stderr)
+        if os.path.exists(ev["report_path"]):
+            os.remove(ev["report_path"])                                # a half-written PDF is not a report
     _LAST_MODEL[path] = model
     return path
 

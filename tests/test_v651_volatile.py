@@ -180,3 +180,59 @@ def test_subcommand_and_help():
     assert cs.SUBCOMMANDS[("host", "volatile")] == ["--volatile"]
     out = subprocess.run([sys.executable, cs.__file__, "--help"], capture_output=True, text=True).stdout
     assert "--volatile" in out and "--pcap" in out
+
+
+def test_read_only_disk_is_a_clear_error(tmp_path):
+    class V:
+        f_flag = os.ST_RDONLY
+    assert "read-only" in cs.read_only_problem(str(tmp_path), statvfs=lambda p: V())
+    assert cs.read_only_problem(str(tmp_path)) is None
+    orig = cs.read_only_problem
+    cs.read_only_problem = lambda d: "[ERROR] ro"
+    try:
+        assert cs.volatile_cli({}, str(tmp_path)) == (False, ["[ERROR] ro"])
+        ok, lines = cs.memory_image({}, str(tmp_path), avml=__file__)
+        assert not ok
+    finally:
+        cs.read_only_problem = orig
+
+
+def test_one_huge_line_still_makes_a_pdf(tmp_path, monkeypatch):
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / ".vault.key").write_text("a" * 64)
+    cfg = {"lang": "EN", "min_cvss": 0.0, "vault_log": str(tmp_path / "vault" / "audit.log"), "tlp": "TLP:AMBER"}
+    monkeypatch.setattr(cs, "tool_fingerprints", lambda names, which=None: {
+        n: {"path": f"/usr/bin/{n}", "real": f"/usr/bin/{n}", "md5": "0" * 32, "sha256": "1" * 64} for n in names})
+    big = json.dumps({"message": {f"counter_{i}": i for i in range(20000)}}) + "\n"
+    monkeypatch.setattr(cs, "run_safe", lambda argv, **k: big if argv[0] == "suricatasc" else "line\n")
+    monkeypatch.setattr(cs.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(cs, "seal_acquisition", lambda *a, **k: [])
+    monkeypatch.setattr(cs, "finish_report", lambda *a, **k: [])
+    path = cs.execute_forensic_action("volatile", {"id": "manual", "title": "t"}, cfg, base_dir=str(tmp_path / "ev"))
+    assert os.path.getsize(path) > 0
+    master = next((tmp_path / "ev").glob("CASE-*/01_IMMUTABLE_MASTER"))
+    assert (master / "volatile_ids_counters.txt").read_text() == big            # the exhibit is whole
+
+
+def test_excerpt_cuts_long_lines_only():
+    t = cs.REPORT_TEXT["EN"]
+    _, body = cs._excerpt(t, "f", "short\n" + "x" * 1000 + "\n")
+    first, second = body.split("\n")
+    assert first == "short" and second.startswith("x" * cs.EXCERPT_LINE_CHARS) and "760 more characters" in second
+
+
+def test_a_pdf_failure_falls_back_to_a_text_report(tmp_path, monkeypatch, capsys):
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / ".vault.key").write_text("a" * 64)
+    cfg = {"lang": "EN", "min_cvss": 0.0, "vault_log": str(tmp_path / "vault" / "audit.log"), "tlp": "TLP:AMBER"}
+    monkeypatch.setattr(cs, "run_safe", lambda argv, **k: "line\n")
+    monkeypatch.setattr(cs, "seal_acquisition", lambda *a, **k: [])
+    monkeypatch.setattr(cs, "finish_report", lambda *a, **k: [])
+
+    def boom(model, path):
+        open(path, "w").write("half")
+        raise RuntimeError("layout")
+    monkeypatch.setattr(cs, "render_report_pdf", boom)
+    path = cs.execute_forensic_action("volatile", {"id": "manual", "title": "t"}, cfg, base_dir=str(tmp_path / "ev"))
+    assert path.endswith(".txt") and "Deviations from procedure" in open(path).read()
+    assert not os.path.exists(path[:-4] + ".pdf") and "written as text" in capsys.readouterr().err

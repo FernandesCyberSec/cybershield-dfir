@@ -733,10 +733,17 @@ def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, w
     return captured
 
 
+EXCERPT_LINE_CHARS = 240    # a report page holds about 12 lines of this; a longer line (one JSON object) is cut
+
+
 def _excerpt(t, filename, content, n=12, exhibit=""):
+    """The first lines of an exhibit for the report. Each line is cut to EXCERPT_LINE_CHARS: a single huge line (a
+    JSON dump of counters) would not fit on a page. The exhibit itself is never cut; its digest covers all of it."""
     lines = content.strip("\n").splitlines()
     head = t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines))
-    return (f"{exhibit} {head}" if exhibit else head), "\n".join(lines[:n]) or t["empty"]
+    shown = [x if len(x) <= EXCERPT_LINE_CHARS else x[:EXCERPT_LINE_CHARS] + f" … [{len(x) - EXCERPT_LINE_CHARS:,} more "
+             "characters in the file]" for x in lines[:n]]
+    return (f"{exhibit} {head}" if exhibit else head), "\n".join(shown) or t["empty"]
 
 
 def exhibit_span(rows):
