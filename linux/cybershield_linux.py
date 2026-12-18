@@ -3394,17 +3394,20 @@ VOLATILE_STEPS = (
         ("volatile_interfaces.txt", ["ip", "-s", "address", "show"], False, True),
     )),
     (3, "Live packet capture: traffic in progress (only when asked, with --pcap SECONDS)", ()),
-    (4, "Login sessions, processes, open files and kernel modules: the memory tier of RFC 3227", (
+    (4, "Login sessions, processes and kernel modules: the memory tier of RFC 3227", (
         ("volatile_sessions.txt", ["who", "-a"], False, True),
         ("volatile_processes.txt", ["ps", "auxww"], False, True),
-        ("volatile_open_files.txt", ["lsof", "-nP", "-w"], True, False),
         ("volatile_kernel_modules.txt", ["read", "/proc/modules"], False, True),
     )),
-    (5, "Logs and counters held in memory (kernel, firewall, IDS): overwritten when the buffer fills", (
+    # Open files close the step: lsof takes seconds on a busy desktop, and buffers that can be overwritten should not wait
+    # for it (NIST SP 800-86 §3.1.2 weighs likely value, volatility and effort).
+    (5, "Logs and counters held in memory (kernel, firewall, IDS), overwritten when the buffer fills; then open files, "
+        "which take seconds to list", (
         ("volatile_kernel_ring.txt", ["dmesg", "--time-format", "iso"], True, False),
         ("volatile_firewall_ruleset.txt", ["nft", "list", "ruleset"], True, False),
         ("volatile_network_counters.txt", ["read", "/proc/net/snmp", "/proc/net/netstat"], False, True),
         ("volatile_ids_counters.txt", ["suricatasc", "-c", "dump-counters"], True, False),
+        ("volatile_open_files.txt", ["lsof", "-nP", "-w"], True, False),
     )),
     (6, "NetFlow and session metadata: kept by the router, switch or flow collector, not by this host", ()),
     (7, "Logs on disk (system, authentication, firewall, IDS, audit): the most stable, collected last", ()),
@@ -3467,29 +3470,34 @@ def _path_variants(*paths):
 
 
 def dpkg_md5(paths, runner=None, info_dir="/var/lib/dpkg/info"):
-    """(package, md5 the package declares) for the first of `paths` that dpkg knows, or (None, None)."""
+    """(package, md5 the package declares) for the program behind `paths`, or (package, None) / (None, None).
+
+    The resolved file is tried first, then the other spellings of the path: with merged /usr one file has several
+    (/usr/bin/ip, /bin/ip), and a package may own a link to it as well (/sbin/ip -> /bin/ip). Links have no MD5 in
+    the package's list, so a path that dpkg owns but lists without an MD5 does not end the search."""
     run = runner or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=10).stdout)
-    for p in _path_variants(*paths):
+    names = os.listdir(info_dir) if os.path.isdir(info_dir) else []
+    owner_pkg = None
+    for p in _path_variants(*reversed(paths)):
         try:
             owner = run(["dpkg-query", "-S", p])
         except Exception:  # noqa: BLE001
-            return None, None
+            return owner_pkg, None
         pkg = owner.split(":", 1)[0].strip() if owner and ": " in owner else ""
         if not pkg or "," in pkg:
             continue
-        rel = p.lstrip("/")
-        for name in (f"{pkg}.md5sums", *sorted(f for f in (os.listdir(info_dir) if os.path.isdir(info_dir) else [])
-                                                 if f.startswith(pkg + ":") and f.endswith(".md5sums"))):
+        owner_pkg = owner_pkg or pkg
+        wanted = {v.lstrip("/") for v in _path_variants(p)}
+        for name in (f"{pkg}.md5sums", *sorted(f for f in names if f.startswith(pkg + ":") and f.endswith(".md5sums"))):
             try:
                 with open(os.path.join(info_dir, name), encoding="utf-8", errors="replace") as f:
                     for line in f:
                         digest, _, path = line.strip().partition("  ")
-                        if path in {v.lstrip("/") for v in _path_variants(p)} or path == rel:
+                        if path in wanted:
                             return pkg, digest
             except OSError:
                 continue
-        return pkg, None
-    return None, None
+    return owner_pkg, None
 
 
 def preload_warnings(preload="/etc/ld.so.preload", environ=None):

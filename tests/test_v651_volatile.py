@@ -49,6 +49,7 @@ def test_order_follows_the_steps(tmp_path):
     assert files[:3] == ["volatile_network_sockets.txt", "volatile_conntrack.txt", "volatile_arp_cache.txt"]
     assert files.index("volatile_routes_ipv4.txt") < files.index("volatile_sessions.txt") < files.index("volatile_processes.txt")
     assert files.index("volatile_processes.txt") < files.index("volatile_kernel_ring.txt") < files.index("volatile_disk_logs.sha256")
+    assert files.index("volatile_ids_counters.txt") < files.index("volatile_open_files.txt") < files.index("volatile_disk_logs.sha256")
     assert files[-1] == "volatile_tool_check.txt"
     assert [n for n, _, _ in acq.steps] == [1, 2, 3, 4, 5, 6, 7]
     log = (master / "ACQUISITION.sha256").read_text().splitlines()
@@ -236,3 +237,15 @@ def test_a_pdf_failure_falls_back_to_a_text_report(tmp_path, monkeypatch, capsys
     path = cs.execute_forensic_action("volatile", {"id": "manual", "title": "t"}, cfg, base_dir=str(tmp_path / "ev"))
     assert path.endswith(".txt") and "Deviations from procedure" in open(path).read()
     assert not os.path.exists(path[:-4] + ".pdf") and "written as text" in capsys.readouterr().err
+
+
+def test_a_packaged_link_does_not_hide_the_real_file(tmp_path):
+    """As root, which('ip') is /usr/sbin/ip, a link; dpkg owns /sbin/ip as a link (no MD5) and /bin/ip as the file."""
+    info = tmp_path / "info"
+    info.mkdir()
+    (info / "iproute2.md5sums").write_text("3f1defbcd564f9bf003cbec6decc020b  bin/ip\n")
+    owned = {"/bin/ip": "iproute2: /bin/ip\n", "/sbin/ip": "iproute2: /sbin/ip\n"}
+    assert cs.dpkg_md5(["/usr/sbin/ip", "/usr/bin/ip"], runner=lambda c: owned.get(c[-1], ""),
+                       info_dir=str(info)) == ("iproute2", "3f1defbcd564f9bf003cbec6decc020b")
+    assert cs.dpkg_md5(["/usr/sbin/ip"], runner=lambda c: owned.get(c[-1], "") if c[-1] != "/bin/ip" else "",
+                       info_dir=str(info)) == ("iproute2", None)
