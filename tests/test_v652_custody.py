@@ -141,3 +141,19 @@ def test_old_cases_still_read(tmp_path, monkeypatch):
 def test_cli_wiring():
     assert cs.SUBCOMMANDS[("custody", "transfer")] == ["--custody-transfer"]
     assert cs.SUBCOMMANDS[("custody", "show")] == ["--custody"]
+
+
+def test_teaching_texts_follow_the_procedure():
+    guide = cs.report_guide_text()
+    assert "--custody" in guide and "deviation from procedure" in guide
+    assert "where it is kept" in guide and "NIST SP 800-86 3.1.2" in guide
+    assert all(cmds[0].startswith("sudo cybershield --volatile") for cmds in cs.VOLATILITY.values())
+    assert all(cmds[1] == "ss -tunap" for cmds in cs.VOLATILITY.values())          # network sessions first, by hand too
+    ui = cs.UI["EN"]
+    assert "c6" in ui and "from where" in ui["cus_obj"] and "7 logs on disk" in ui["vol_obj"]
+    import json
+    cases = open(os.path.join(os.path.dirname(__file__), "..", "rules", "learn", "cases.json")).read()
+    assert "Preserve the reports." not in cases and "--custody-transfer" in cases
+    m9 = next(m for m in json.load(open(os.path.join(os.path.dirname(__file__), "..", "rules", "learn", "academy.json")))
+              ["modules"] if m["id"] == "M9")
+    assert any(c.startswith("What a custody record holds") for c in m9["concept"])

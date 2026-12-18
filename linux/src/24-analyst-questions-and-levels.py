@@ -43,10 +43,15 @@ BLIND_SPOTS = {
     "health.log": "Health checks run every few minutes: a short spike between two checks is not seen.",
     "syslog": "syslog keeps what programs choose to log; a program that logs nothing leaves nothing.",
 }
-VOLATILITY = {
-    "network": ("ss -tunap", "who -a", "ps auxww --forest", "sudo journalctl --since '-1h' --no-pager | tail -200"),
-    "process": ("ps auxww --forest", "ss -tunap", "who -a", "sudo ausearch -ts recent -i | tail -100"),
-    "file": ("ps auxww --forest", "ss -tunap", "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
+VOLATILITY = {   # most volatile first: network sessions, ARP and routes, sessions and processes, buffers, then files and disk
+    "network": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show; ip -4 route show table all", "who -a", "ps auxww --forest",
+                "sudo dmesg --time-format iso | tail -50", "sudo journalctl --since '-1h' --no-pager | tail -200"),
+    "process": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show", "who -a", "ps auxww --forest", "sudo ausearch -ts recent -i | tail -100"),
+    "file": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+             "ss -tunap", "who -a", "ps auxww --forest",
+             "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
 }
 
 
@@ -199,8 +204,11 @@ def analyst_answers(alert, rule, card, lesson, juris="EU", cfg=None, books=None,
     first = list(VOLATILITY[kind])
     if vals.get("path"):
         first += [f"sudo stat -- '{vals['path']}'", f"sudo sha256sum -- '{vals['path']}'"]
-    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1): keep what disappears first. Here: network connections and logged-in users, "
-                    "then processes, then files and logs, then the disk. Save each output to a file and hash it at once.",
+    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1 applied to the network): keep what disappears "
+                    "first. 1 network sessions, 2 ARP and routes, 3 a packet capture only if approved, 4 sessions and "
+                    "processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on disk. sudo cybershield "
+                    "--volatile DIR does it in that order onto an external disk and records each exhibit's custody; by "
+                    "hand, save each output to a file and hash it at once.",
                     "\n".join(first))
     contacts = "CERT.PT (CNCS, cert@cert.pt) and the Polícia Judiciária (cybercrime unit, UNC3T)" if juris == "PT" else \
         "your national CSIRT and the police cybercrime unit"

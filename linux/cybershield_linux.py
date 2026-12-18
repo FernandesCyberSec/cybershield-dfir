@@ -4812,13 +4812,18 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
     ("B. System examined", "Host, OS, kernel, machine-id, hardware, serial, addresses, time zone, NTP and boot time.",
      ("ISO27037-5.4.2",), "Compare the machine-id and serial with the device you think you examined."),
     ("C. Tool and method", "Tool version with the SHA-256 of its engine and rules, the method mapped to its provisions, "
-     "the exact commands in order, the impact of live acquisition and deviations.",
-     ("ACPO-P3", "ISO27041", "RFC3227-2.1"), "Another examiner with the same tool version must be able to repeat it: "
-     "sha256sum $(which cybershield) and compare."),
-    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...) with its collection time, file, description, size, "
-     "digests and command; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder.",
-     ("ISO27037-5.4.3", "ISO27037-5.4.4", "CSF-RS.AN-07"),
-     "cd <evidence>/01_IMMUTABLE_MASTER && sha256sum -c ACQUISITION.sha256"),
+     "the exact commands, most volatile first, the impact of live acquisition, and every deviation from procedure (a step "
+     "skipped, a program missing, a tool that failed its check).",
+     ("ACPO-P3", "ISO27041", "ISO27037-6.8", "RFC3227-2.1", "SP80086-5.2.1"),
+     "Another examiner with the same tool version must be able to repeat it: sha256sum $(which cybershield) and compare. "
+     "Read the deviations: each one limits what the report can show."),
+    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...): what it is, where it came from, when it was taken (start "
+     "and end for a capture), with which tool and that tool's SHA-256, by whom, its size and digests, and where it is kept; "
+     "the order of collection by step; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder. "
+     "volatile_tool_check.txt says whether each program matched its package.",
+     ("ISO27037-5.4.3", "ISO27037-5.4.4", "SP80086-3.1.2", "CSF-RS.AN-07"),
+     "sudo cybershield --custody <case folder> (every exhibit checked now), or: cd <evidence>/01_IMMUTABLE_MASTER && "
+     "sha256sum -c ACQUISITION.sha256"),
     ("E. Observed facts", "The log line verbatim and excerpts of each exhibit: facts only, no opinions.",
      ("ISO27042-6.4",), "Each excerpt names its exhibit: open the full file and check it says the same."),
     ("F. Interpretation, alternatives and limitations", "What the facts are consistent with, the explanations to rule "
@@ -4826,8 +4831,12 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
      ("ISO27042-8.3", "NIS2-23-3"), "An interpretation that lists no alternatives is weaker: look for them."),
     ("G. Timeline (UTC)", "Alert, each acquisition, sealing, report and vault seal, in UTC with milliseconds.",
      ("ISO27001-A.8.17",), "Check section B: if NTP was not synchronised, every time here inherits that error."),
-    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand.",
-     ("ISO27037-6.1", "RFC3227-4.1"), "Every transfer of the evidence must add a row, signed."),
+    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand. "
+     "Movements made with CyberShield are also in the case's CUSTODY.log: who, when, from where, to where, why, and "
+     "whether every file matched on arrival.",
+     ("ISO27037-6.1", "SP80086-3.1.2", "RFC3227-4.1"),
+     "Every transfer must add a row: sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT records it; "
+     "sudo cybershield --custody CASE shows them all."),
     ("I. Report integrity", "How to verify this file: .sha256, vault seal, RFC 3161 token (.tsr), signature (.p7s).",
      ("CSF-RS.AN-06",), "cybershield --verify-report FILE (with sudo to compare with the vault)."),
     ("J. Glossary and data protection", "Terms, and the personal data the report holds with its legal basis.",
@@ -4936,12 +4945,15 @@ UI = {
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
         "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
+        "c6": "STEP 6 (Move the evidence only with a record — who, when, from where, to where, why — and check the chain):",
         "vol_obj": "OBJECTIVE: collect the most volatile state first (1 network sessions, 2 ARP and routes, 3 packet capture "
                    "when approved, 4 sessions and processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on "
                    "disk) before isolating or rebooting. The export button runs the steps a user may run; "
                    "sudo cybershield --volatile DIR runs all of them. Process memory dumps stay manual. "
                    "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
-        "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
+        "cus_obj": "OBJECTIVE: a chain of custody that says, for every exhibit, what it is, from where, when, with which tool, "
+                   "by whom, its SHA-256 and where it is kept, and records every later movement with its purpose "
+                   "(NIST SP 800-86 3.1.2). Master/working folder split, read-only master, work only on the copy.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE | AS IS, NO WARRANTY, NO LIABILITY",
         "ack": "Acknowledge", "close_case": "Close case…", "note": "Analyst note (optional):",
@@ -9412,10 +9424,15 @@ BLIND_SPOTS = {
     "health.log": "Health checks run every few minutes: a short spike between two checks is not seen.",
     "syslog": "syslog keeps what programs choose to log; a program that logs nothing leaves nothing.",
 }
-VOLATILITY = {
-    "network": ("ss -tunap", "who -a", "ps auxww --forest", "sudo journalctl --since '-1h' --no-pager | tail -200"),
-    "process": ("ps auxww --forest", "ss -tunap", "who -a", "sudo ausearch -ts recent -i | tail -100"),
-    "file": ("ps auxww --forest", "ss -tunap", "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
+VOLATILITY = {   # most volatile first: network sessions, ARP and routes, sessions and processes, buffers, then files and disk
+    "network": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show; ip -4 route show table all", "who -a", "ps auxww --forest",
+                "sudo dmesg --time-format iso | tail -50", "sudo journalctl --since '-1h' --no-pager | tail -200"),
+    "process": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show", "who -a", "ps auxww --forest", "sudo ausearch -ts recent -i | tail -100"),
+    "file": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+             "ss -tunap", "who -a", "ps auxww --forest",
+             "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
 }
 
 
@@ -9568,8 +9585,11 @@ def analyst_answers(alert, rule, card, lesson, juris="EU", cfg=None, books=None,
     first = list(VOLATILITY[kind])
     if vals.get("path"):
         first += [f"sudo stat -- '{vals['path']}'", f"sudo sha256sum -- '{vals['path']}'"]
-    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1): keep what disappears first. Here: network connections and logged-in users, "
-                    "then processes, then files and logs, then the disk. Save each output to a file and hash it at once.",
+    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1 applied to the network): keep what disappears "
+                    "first. 1 network sessions, 2 ARP and routes, 3 a packet capture only if approved, 4 sessions and "
+                    "processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on disk. sudo cybershield "
+                    "--volatile DIR does it in that order onto an external disk and records each exhibit's custody; by "
+                    "hand, save each output to a file and hash it at once.",
                     "\n".join(first))
     contacts = "CERT.PT (CNCS, cert@cert.pt) and the Polícia Judiciária (cybercrime unit, UNC3T)" if juris == "PT" else \
         "your national CSIRT and the police cybercrime unit"
@@ -17177,11 +17197,13 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
                                 '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256)')
     code_step(tabs[2], t["c4"], 'chmod a-w "$CASE"/01_IMMUTABLE_MASTER/*\nsudo chattr +i "$CASE"/01_IMMUTABLE_MASTER/* && lsattr "$CASE/01_IMMUTABLE_MASTER"')
-    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), "Relatorios-SOC"))
+    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), REPORTS_DIR))
     code_step(tabs[2], t["c5"], f'REPORT="$(ls -t {reports_dir}/*.pdf | head -1)"   # the export does steps a-b by itself\n'
                                 'sha256sum -- "$REPORT" > "$REPORT.sha256"            # a) hash (sha256sum format)\n'
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
+    code_step(tabs[2], t["c6"], 'sudo cybershield --custody-transfer "$CASE" --to /mnt/nas/evidence --purpose "Copy for analysis"\n'
+                                'sudo cybershield --custody "$CASE"      # each exhibit, its integrity now, every movement')
 
     # 4. Learn: questions and answers about this alert, with each step's command (copy icon) and its reason
     # (teaching, never part of the evidence). Scrollable: the lesson is longer than the window.

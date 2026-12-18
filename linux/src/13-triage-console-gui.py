@@ -47,12 +47,15 @@ UI = {
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
         "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
+        "c6": "STEP 6 (Move the evidence only with a record — who, when, from where, to where, why — and check the chain):",
         "vol_obj": "OBJECTIVE: collect the most volatile state first (1 network sessions, 2 ARP and routes, 3 packet capture "
                    "when approved, 4 sessions and processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on "
                    "disk) before isolating or rebooting. The export button runs the steps a user may run; "
                    "sudo cybershield --volatile DIR runs all of them. Process memory dumps stay manual. "
                    "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
-        "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
+        "cus_obj": "OBJECTIVE: a chain of custody that says, for every exhibit, what it is, from where, when, with which tool, "
+                   "by whom, its SHA-256 and where it is kept, and records every later movement with its purpose "
+                   "(NIST SP 800-86 3.1.2). Master/working folder split, read-only master, work only on the copy.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE | AS IS, NO WARRANTY, NO LIABILITY",
         "ack": "Acknowledge", "close_case": "Close case…", "note": "Analyst note (optional):",
