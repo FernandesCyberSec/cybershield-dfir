@@ -70,10 +70,11 @@
   },
   {
    "term": "Chain of custody",
-   "definition": "The record of who held the evidence, when, why and how its integrity was checked at each transfer.",
-   "in_cybershield": "Report section H and the custody report.",
+   "definition": "The record that lets anyone check the evidence was never out of control: for each exhibit, what it is, where it came from, when it was taken, with which tool (and its version and digest), by whom, its SHA-256 and where it is kept; then every later movement, with who, when, from where, to where, why, and whether every file still matched on arrival.",
+   "in_cybershield": "ACQUISITION.log (one row per exhibit, read-only from the moment it is hashed), CUSTODY.log (every movement: sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT), the vault and the RFC 3161 token; sudo cybershield --custody CASE shows the whole chain and checks it now.",
    "refs": [
     "ISO27037-6.1",
+    "SP80086-3.1.2",
     "RFC3227-4.1"
    ]
   },

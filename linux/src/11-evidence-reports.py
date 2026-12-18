@@ -52,7 +52,8 @@ METHOD_REFS = (  # step of the method -> reference ids (rules/references.json)
     ("Collection and acquisition: each file hashed when taken", ("ISO27037-5.4.3", "ISO27037-5.4.4", "RFC3227-3.2")),
     ("Live analysis on the running system", ("ISO27042-7.2",)),
     ("Preservation: originals locked, working copies re-hashed", ("ISO27037-5.4.5", "ISO27037-6.9")),
-    ("Chain of custody", ("ISO27037-6.1", "RFC3227-4.1")),
+    ("Chain of custody: what, from where, when, which tool, by whom, SHA-256, where kept; every movement after",
+     ("ISO27037-6.1", "SP80086-3.1.2", "RFC3227-4.1")),
     ("Documentation and audit trail: ACQUISITION.log, audit vault", ("ISO27037-6.6", "ACPO-P3", "CSF-RS.AN-06")),
     ("Integrity and provenance: SHA-256, HMAC-chained vault", ("CSF-RS.AN-07", "ISO27001-A.5.28")),
     ("Repeatability, reproducibility and continuity", ("ISO27037-5.3.3", "ISO27037-5.3.4", "ISO27042-5.2", "ISO27042-5.3")),
@@ -118,7 +119,8 @@ REPORT_TEXT = {
         "acq_cols": ["Exhibit", "Collected (UTC)", "File and description", "Bytes", "Digest", "Command"],
         "acq_hash_note": "SHA-256 is the reference digest. {extra} listed only to compare with tools that still use "
                          "{them}; {they} broken for collision resistance and must not be relied on alone.",
-        "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}",
+        "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}. Kept on: {stored}. "
+                    "Each exhibit was made read-only the moment its digest was taken (and immutable, chattr +i, as root).",
         "f_logline": "Log line that raised the alert (verbatim)", "f_iocs": "Indicators extracted from the log line",
         "ioc_cols": ["Type", "Observable", "Note"], "ioc_ip": "IP address", "ioc_actor": "Acting user (origin)",
         "ioc_target": "Target account", "ioc_cmd": "Command / vector", "ioc_none": "Not present in the log line",
@@ -410,13 +412,62 @@ def extra_hashes(cfg):
     return tuple(a for a in EXTRA_HASHES if a in want)
 
 
+# Where each kind of exhibit is read from ("from where" in the chain of custody; NIST SP 800-86 §3.1.2).
+EXHIBIT_SOURCES = {
+    "incident_sessions_who.txt": "login records in /var/run/utmp", "incident_recent_logins_last.txt": "/var/log/wtmp",
+    "volatile_network_sockets.txt": "kernel socket tables (netlink)", "volatile_conntrack.txt": "kernel connection tracking table",
+    "volatile_arp_cache.txt": "kernel neighbour (ARP/NDP) table", "volatile_routes_ipv4.txt": "kernel IPv4 routing tables",
+    "volatile_routes_ipv6.txt": "kernel IPv6 routing tables", "volatile_interfaces.txt": "kernel network interfaces",
+    "volatile_sessions.txt": "login records in /var/run/utmp", "volatile_processes.txt": "process table in /proc",
+    "volatile_kernel_modules.txt": "/proc/modules", "volatile_kernel_ring.txt": "kernel ring buffer (/dev/kmsg)",
+    "volatile_firewall_ruleset.txt": "nftables ruleset and counters in kernel memory",
+    "volatile_network_counters.txt": "/proc/net/snmp and /proc/net/netstat",
+    "volatile_ids_counters.txt": "Suricata's counters in memory, through its unix socket",
+    "volatile_open_files.txt": "open file descriptors of every process in /proc",
+    "volatile_disk_logs.sha256": "the log files listed in it, on this computer's disk",
+    "volatile_capture.pcap": "every network interface (tcpdump -i any)",
+    "volatile_tool_check.txt": "the programs used, and the package database in /var/lib/dpkg/info",
+    "memory.lime.compressed": "physical memory (/proc/kcore or /dev/crash)", "memory_kernel.txt": "the running kernel (uname)",
+    "memory_cmdline.txt": "/proc/cmdline", "memory_lockdown.txt": "/sys/kernel/security/lockdown",
+}
+ACQ_COLUMNS = ("exhibit", "utc", "file", "bytes", "sha256", "command", "collector")
+ACQ_CUSTODY_COLUMNS = ("source", "tool", "tool_sha256", "stored_on", "started_utc")
+
+
+def storage_label(path, runner=None):
+    """Where a file is kept, in words a custody record can be checked against later: the folder, the file system's
+    UUID and type, and the disk's model and serial number. Unknown parts are left out."""
+    run = runner or command_output
+    parts = [os.path.abspath(path)]
+    uuid, fstype = ((run(["findmnt", "-no", "UUID,FSTYPE", "-T", path]) or "").split() + ["", ""])[:2]
+    if uuid:
+        parts.append(f"file system UUID {uuid} ({fstype})" if fstype else f"file system UUID {uuid}")
+    disk, _ = _disk_of(path, runner=runner)
+    if disk:
+        model_serial = " ".join((run(["lsblk", "-dno", "MODEL,SERIAL", f"/dev/{disk}"]) or "").split())
+        parts.append(f"disk {disk}" + (f": {model_serial}" if model_serial else ""))
+    return "; ".join(parts)
+
+
+def _tool_of(cmd):
+    """The program a command runs: the one after a 'timeout N' wrapper; CyberShield itself for 'read' and 'sha256'."""
+    if not cmd:
+        return ""
+    if cmd[0] == "timeout" and len(cmd) > 2:
+        return cmd[2]
+    return cmd[0]
+
+
 class Acquisition:
-    """Takes each live artefact, hashes it at once and records when, how and by whom (ACQUISITION.log + .sha256).
+    """Takes each live artefact, hashes it at once and records what, from where, when, with which tool, by whom, its
+    SHA-256 and where it is kept (ACQUISITION.log + .sha256; NIST SP 800-86 §3.1.2, ISO/IEC 27037:2012 6.1).
 
-    Each artefact is an exhibit with a stable identifier (EX-01, EX-02, ...) used in every section of the report."""
+    Each artefact is an exhibit with a stable identifier (EX-01, EX-02, ...) used in every section of the report, and
+    is made read-only (0444) the moment its digest is taken."""
 
-    def __init__(self, master, collector, extra=()):
+    def __init__(self, master, collector, extra=(), tools=None, stored=None):
         self.master, self.collector, self.rows, self.extra = master, collector, [], tuple(extra)
+        self.tools, self.stored = dict(tools or {}), stored
 
     def take(self, filename, cmd, description=None):
         content = run_safe(cmd)
@@ -424,27 +475,49 @@ class Acquisition:
         self.add(filename, cmd, description)
         return content
 
-    def add(self, filename, cmd, description=None, utc=None, digests=None):
+    def _tool(self, cmd):
+        name = _tool_of(cmd)
+        if name in ("read", "sha256", ""):
+            return f"CyberShield DFIR {__version__} (built in)", ""
+        if name not in self.tools:
+            path = shutil.which(name) or (name if os.path.isabs(name) else "")
+            try:
+                self.tools[name] = sha256_file(os.path.realpath(path)) if path else ""
+            except OSError:
+                self.tools[name] = ""
+        return os.path.basename(name), self.tools[name]
+
+    def add(self, filename, cmd, description=None, utc=None, digests=None, started=None):
         """Records an exhibit already written to the master folder (by take, or by a tool such as AVML). `digests`, when
-        given, are the file's hashes already computed in one pass ({algo: hex})."""
+        given, are the file's hashes already computed in one pass ({algo: hex}); `started`, for an exhibit taken over a
+        period (a packet capture), is when it began."""
         path = os.path.join(self.master, filename)
         digests = digests or {}
+        if self.stored is None:
+            self.stored = storage_label(self.master)
+        tool, tool_sha = self._tool(cmd)
         row = {"exhibit": f"EX-{len(self.rows) + 1:02d}", "utc": utc or iso_utc(), "file": filename,
                "description": description or EXHIBIT_DESCRIPTIONS.get(filename, filename),
                "bytes": os.path.getsize(path), "sha256": digests.get("sha256") or sha256_file(path),
-               "command": shlex.join(cmd), "collector": self.collector}
+               "command": shlex.join(cmd), "collector": self.collector,
+               "source": f"{os.uname().nodename}: {EXHIBIT_SOURCES.get(filename, 'see the command')}",
+               "tool": tool, "tool_sha256": tool_sha, "stored_on": self.stored, "started_utc": started or ""}
         for algo in self.extra:
             row[algo] = digests.get(algo) or file_digest(path, algo)
+        try:
+            os.chmod(path, 0o444)                          # read-only from the moment its digest exists
+        except OSError:
+            pass
         self.rows.append(row)
+        cols = ACQ_COLUMNS + self.extra + ACQ_CUSTODY_COLUMNS
         log = os.path.join(self.master, "ACQUISITION.log")
         new = not os.path.exists(log)
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             if new:
-                f.write("# CyberShield DFIR acquisition log | exhibit\tutc\tfile\tbytes\tsha256\tcommand\tcollected_by"
-                        + "".join(f"\t{a}" for a in self.extra) + "\n")
-            f.write("\t".join(str(row[k]) for k in ("exhibit", "utc", "file", "bytes", "sha256", "command", "collector")
-                              + self.extra) + "\n")
+                f.write("# CyberShield DFIR acquisition log | " + "\t".join(
+                    "collected_by" if c == "collector" else c for c in cols) + "\n")
+            f.write("\t".join(str(row[k]).replace("\t", " ") for k in cols) + "\n")
         for algo in ("sha256",) + self.extra:
             fd = os.open(os.path.join(self.master, f"ACQUISITION.{algo}"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as f:
@@ -581,6 +654,16 @@ def dpkg_md5(paths, runner=None, info_dir="/var/lib/dpkg/info"):
     return owner_pkg, None
 
 
+def _pkg_version(pkg, runner=None):
+    """' <version>' of an installed package, for the record of which tool was used (repeatability), or ''."""
+    run = runner or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=10).stdout)
+    try:
+        v = (run(["dpkg-query", "-W", "-f=${Version}", pkg]) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+    return f" {v}" if re.fullmatch(r"[A-Za-z0-9.+:~-]{1,60}", v) else ""
+
+
 def preload_warnings(preload="/etc/ld.so.preload", environ=None):
     """A library forced into every program (/etc/ld.so.preload, LD_PRELOAD) is how userland rootkits hide sockets and
     processes from ss and ps; a clean dpkg check of the programs does not cover it."""
@@ -611,9 +694,9 @@ def tool_check_text(fps, runner=None, info_dir="/var/lib/dpkg/info", preload="/e
         elif not want:
             status = f"package {pkg}: no MD5 listed for this file"
         elif want == fp["md5"]:
-            status = f"OK: matches package {pkg}"
+            status = f"OK: matches package {pkg}{_pkg_version(pkg, runner)}"
         else:
-            status = f"MODIFIED: differs from package {pkg}"
+            status = f"MODIFIED: differs from package {pkg}{_pkg_version(pkg, runner)}"
             warns.append(f"{n} ({fp['real']}) differs from what package {pkg} installed: its output may be false.")
         rows.append(f"{n}\t{fp['real']}\tSHA-256 {fp['sha256']}\t{status}")
     pre = preload_warnings(preload, environ)
@@ -657,7 +740,8 @@ def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, w
     names = sorted({cmd[0] for _, _, items in VOLATILE_STEPS for _, cmd, _, _ in items if cmd[0] != "read"}
                    | ({"tcpdump", "timeout"} if pcap_seconds else set()))
     fps = tool_fingerprints(names, which=which)
-    captured, proc, pcap_cmd = {}, None, None
+    acq.tools.update({n: fp["sha256"] for n, fp in fps.items()})
+    captured, proc, pcap_cmd, pcap_started = {}, None, None, ""
     for step, title, items in VOLATILE_STEPS:
         done = []
         for fn, cmd, needs_root, core in items:
@@ -684,6 +768,7 @@ def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, w
             elif not root:
                 acq.notes.append("Step 3: packet capture needs root (sudo cybershield --volatile DIR --pcap SECONDS).")
             else:
+                pcap_started = iso_utc()
                 proc, pcap_cmd = _start_capture(master, min(int(pcap_seconds), PCAP_MAX_SECONDS), which=which, popen=popen)
                 if proc is None:
                     acq.notes.append(f"Step 3: {pcap_cmd}")
@@ -726,7 +811,7 @@ def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, w
             _, err = proc.communicate()
         path = os.path.join(master, "volatile_capture.pcap")
         if os.path.isfile(path):
-            acq.add("volatile_capture.pcap", pcap_cmd)
+            acq.add("volatile_capture.pcap", pcap_cmd, started=pcap_started)
             stats = " ".join(x.strip() for x in (err or "").splitlines() if "packets" in x)
             if stats:
                 acq.notes.append(f"Step 3: tcpdump: {stats}.")
@@ -776,7 +861,7 @@ def build_report_model(action, alert_data, cfg, ev):
     """Everything a forensic report states, as data: section A to K plus the summary page. Rendering is separate."""
     lang = report_lang(cfg)
     t = REPORT_TEXT[lang]
-    examiner, host = getpass.getuser(), os.uname().nodename
+    examiner, host = _acting_user(), os.uname().nodename
     kind = {"ram": "volatile"}.get(action, action)
     rid = str(alert_data.get("id", "manual"))
     title = str(alert_data.get("title", "Security event"))
@@ -806,6 +891,10 @@ def build_report_model(action, alert_data, cfg, ev):
         facts += [_excerpt(t, fn, text, exhibit=_exhibit_of(acq, fn)) for fn, text in captured.items()]
     t_end = iso_utc()
     acq_notes = seal_acquisition(ev["master"], cfg, ev.get("case_id", "manual"), system.get("ntp", "unknown"))
+    if kind != "custody" and os.geteuid() == 0:   # custody locks the whole master set itself, below
+        if not all([_chattr("+i", os.path.join(ev["master"], r["file"])) for r in acq.rows]):
+            getattr(acq, "notes", []).append("The exhibits are read-only (0444) but could not be made immutable "
+                                              "(chattr +i): the file system does not support it.")
     if acq_notes:
         facts.insert(0, ("Acquisition manifest: timestamp and seal", "\n".join(acq_notes)))
 
@@ -897,7 +986,7 @@ def build_report_model(action, alert_data, cfg, ev):
                  (t["tool_validated"], t["tool_validated_text"])],
         "commands": "\n".join(r["command"] for r in acq.rows),
         "deviations": list(getattr(acq, "notes", [])),
-        "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"]),
+        "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"], stored=acq.stored or ev["master"]),
         "logline": details or "—", "iocs": ioc_rows, "facts": facts,
         "interpretation": t["i_consistent"].format(title=title, mitre=alert_data.get("mitre", "n/a")
                                                    if alert_data.get("mitre") not in ("-", "", None) else t["no_technique"]),
@@ -974,8 +1063,9 @@ def render_report_text(model, path):
     rows(t["m_method"], model["method"])
     out += [t["m_commands"], model["commands"], t["m_impact_text"], ""]
     out += [t["m_deviations"]] + [f"  {x}" for x in (model.get("deviations") or [t["m_deviations_none"]])] + [""]
-    out += [t["s_acq"]] + ["\t".join(str(r.get(k, "")) for k in ("exhibit", "utc", "file", "description", "bytes", "sha256", "md5", "sha1",
-                                                                "command") if k in r) for r in model["acquisition"]]
+    out += [t["s_acq"]] + ["\t".join(str(r.get(k, "")) for k in ("exhibit", "started_utc", "utc", "file", "description", "source", "bytes",
+                                                                "sha256", "md5", "sha1", "command", "tool", "tool_sha256")
+                                     if k in r) for r in model["acquisition"]]
     out += ([model["hash_note"]] if model["hash_note"] else []) + [""]
     out += [t["s_facts"], t["f_logline"], model["logline"]] + [f"{a}\n{b}" for a, b in model["facts"]] + [""]
     out += [t["s_interp"], model["interpretation"]] + [f"- {a}" for a in model["alternatives"]] + [f"- {x}" for x in model["limits"]] + [""]
@@ -1166,7 +1256,16 @@ def render_report_pdf(model, pdf_path):
                                                              or [para(t["m_deviations_none"], st_body)])))
     def digests(r):
         return "\n".join([("SHA-256: " if ("md5" in r or "sha1" in r) else "") + r["sha256"]] + [f"{n}: {r[a]}" for a, n in (("md5", "MD5"), ("sha1", "SHA-1")) if a in r])
-    acq_rows = [(r.get("exhibit", ""), r["utc"].replace("T", "\n", 1), f"{r['file']}\n{r.get('description', '')}", f"{r['bytes']:,}", digests(r), r["command"])
+    def when(r):
+        return (f"{r['started_utc']}\nto {r['utc']}" if r.get("started_utc") else r["utc"]).replace("T", "\n", 1)
+
+    def what(r):
+        return f"{r['file']}\n{r.get('description', '')}" + (f"\nFrom: {r['source']}" if r.get("source") else "")
+
+    def how(r):
+        return r["command"] + (f"\nTool: {r['tool']}" + (f" SHA-256 {r['tool_sha256']}" if r.get("tool_sha256") else "")
+                               if r.get("tool") else "")
+    acq_rows = [(r.get("exhibit", ""), when(r), what(r), f"{r['bytes']:,}", digests(r), how(r))
                 for r in model["acquisition"]]
     acq_extra = [para(model["hash_note"], st_note)] if model.get("hash_note") else []
     story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [38, 70, 138, 40, 151, W - 437], mono=(1, 4, 5), right=(3,)),

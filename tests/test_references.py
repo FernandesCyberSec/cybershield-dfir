@@ -93,7 +93,10 @@ def report(tmp_path, monkeypatch):
 
     def build(juris):
         al = dict(rule, timestamp="2026-12-08T13:00:00Z", details='key="cs_honeytoken"')
-        return cs.build_report_model("incident", al, {"vault_log": str(tmp_path / "a.log"), "jurisdiction": juris}, ev)
+        master = tmp_path / f"m-{juris}-{len(os.listdir(tmp_path))}"     # each acquisition gets its own folder: exhibits
+        master.mkdir()                                                   # are read-only once hashed
+        return cs.build_report_model("incident", al, {"vault_log": str(tmp_path / "a.log"), "jurisdiction": juris},
+                                     dict(ev, master=str(master)))
     return build, tmp_path
 
 
@@ -102,7 +105,8 @@ def test_report_maps_its_method_and_lists_every_reference(report):
     m = build("PT")
     method = dict(m["method"])
     assert "RFC 3227 Section 2.1" in method["Order of collection: most volatile first"]
-    assert "ISO/IEC 27037:2012 6.1" in method["Chain of custody"] and "ACPO GPG v5 Principle 3" in " ".join(method.values())
+    custody = next(v for k, v in method.items() if k.startswith("Chain of custody"))
+    assert "ISO/IEC 27037:2012 6.1" in custody and "NIST SP 800-86 3.1.2" in custody and "ACPO GPG v5 Principle 3" in " ".join(method.values())
     assert "ISO/IEC 27041:2015" in method["Tool validation status"]
     labels = [label for label, _ in m["provisions"]]
     assert "RJC (DL 125/2025) Art. 42(1)" in labels and "Law 58/2019 Art. 3" in labels

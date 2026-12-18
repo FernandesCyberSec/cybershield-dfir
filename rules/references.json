@@ -1615,6 +1615,11 @@
    "provision": "ID.RA-02",
    "title": "Cyber threat intelligence is received from information sharing forums and sources"
   },
+  "SP80086-3.1.2": {
+   "doc": "SP80086",
+   "provision": "3.1.2",
+   "title": "Acquiring the Data"
+  },
   "SP80086-5.2.1": {
    "doc": "SP80086",
    "provision": "5.2.1",

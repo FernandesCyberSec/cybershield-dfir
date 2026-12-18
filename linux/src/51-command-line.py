@@ -31,6 +31,10 @@ def main(argv=None):
                    "routes, processes, logs held in memory, logs on disk), into DIR, ideally an external disk (sudo)")
     g.add_argument("--memory-image", metavar="DIR", help="image of the RAM with AVML onto an external disk, as a case: hashed, "
                    "timestamped and sealed at once (sudo)")
+    g.add_argument("--custody", metavar="CASE", help="the chain of custody of one case: each exhibit (what, when, from "
+                   "where, tool, by whom, SHA-256), its integrity now, every movement and the vault entries (sudo)")
+    g.add_argument("--custody-transfer", metavar="CASE", help="copy a case to --to DIR, check every file on arrival and "
+                   "record who, when, from where, to where and --purpose in CUSTODY.log and the vault (sudo)")
     g.add_argument("--offline-copy", metavar="DIR", help="copy the vault's chain, its seals and the black box to a disk you "
                    "plug in only for the copy (never the vault's key); the copy's SHA-256 goes into the vault (sudo)")
     g.add_argument("--evidence", metavar="REF", help="the raw records an alert rests on, checked against the SHA-256 sealed in "
@@ -200,6 +204,7 @@ def main(argv=None):
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--import-out", metavar="DIR", help="with --import-logs: where to write the results folder")
+    ap.add_argument("--purpose", metavar="TEXT", help="with --custody-transfer: why the evidence moves (recorded)")
     ap.add_argument("--pcap", metavar="SECONDS", type=int, default=0, help="with --volatile: also record the traffic for "
                     f"SECONDS (1 to {PCAP_MAX_SECONDS}), headers only; only with approval to record it (NIST SP 800-86 §6.3.1)")
     ap.add_argument("--allow-same-disk", action="store_true", help="with --memory-image: accept writing the image onto the computer's own disk")
@@ -212,7 +217,8 @@ def main(argv=None):
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
     ap.add_argument("--to", metavar="PATH", help="with --restore: where to put the file instead of its original path; with --archive-evidence: "
-                    "the folder for the archive (default: the evidence folder's Archives)")
+                    "the folder for the archive (default: the evidence folder's Archives); with --custody-transfer: "
+                    "where the case is copied")
     ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
     ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
@@ -295,6 +301,20 @@ def main(argv=None):
         else:
             print(timeline_text(rows, notes, a.hours, detail=a.all))
         return 0
+    if a.custody or a.custody_transfer:
+        if os.geteuid() != 0:
+            print("Run with sudo: cases are readable only by root.", file=sys.stderr)
+            return 1
+        if a.custody:
+            code, text = custody_text(cfg, a.custody)
+            print(text, file=sys.stdout if code == 0 else sys.stderr)
+            return code
+        if not a.to:
+            print("Add --to DIR (where the case is copied) and --purpose \"why\".", file=sys.stderr)
+            return 1
+        ok, lines = custody_transfer(cfg, a.custody_transfer, a.to, a.purpose)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.volatile:
         if os.geteuid() != 0:
             print("Run with sudo: several steps (firewall, kernel ring buffer, open files, packet capture) need root.",
