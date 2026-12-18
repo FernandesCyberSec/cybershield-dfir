@@ -104,11 +104,14 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", GUI_MIN_FONT), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
 
     case_var = f'CASE="$HOME/Desktop/evidence/{case_hint}"'
-    card(tabs[1], f"RFC 3227 Section 2.1 — {t['vol_obj']}")
-    code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
-                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
+    card(tabs[1], f"ISO/IEC 27037:2012 6.8 · RFC 3227 Section 2.1 — {t['vol_obj']}")
+    code_step(tabs[1], t["v1"], 'sudo cybershield --volatile /mnt/cs-offline            # all seven steps, as root, onto an external disk\n'
+                                f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
+                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"      # 1 sessions\n'
+                                'ip -s neigh show > "$CASE/01_IMMUTABLE_MASTER/volatile_arp_cache.txt"     # 2 ARP and routes\n'
+                                'ip -4 route show table all > "$CASE/01_IMMUTABLE_MASTER/volatile_routes_ipv4.txt"\n'
+                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"               # 4 sessions, processes\n'
                                 'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
-                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* >> ACQUISITION.sha256)   # hash at once')
     code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sudo sha256sum -- binary.dump | sudo tee -a ACQUISITION.sha256)')

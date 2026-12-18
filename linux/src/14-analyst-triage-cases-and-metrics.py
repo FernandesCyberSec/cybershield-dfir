@@ -127,7 +127,7 @@ def alert_evidence_text(cfg, ref, key=None):
         cmd = _proctitle_text(r)
         if cmd:
             out.append(f"      command line: {cmd[:300]}")
-    out += ["", "Why it matters: RFC 3227 section 2.1 (order of volatility) asks to collect the most volatile evidence first;",
+    out += ["", "Why it matters: ISO/IEC 27037:2012 6.8 and RFC 3227 section 2.1 (order of volatility) ask to collect the most volatile evidence first;",
             "auditd rotates its logs, so the records are copied when the alert fires and their hash is sealed in the vault",
             "(ISO/IEC 27037:2012, preservation of digital evidence)."]
     return ok, "\n".join(out)

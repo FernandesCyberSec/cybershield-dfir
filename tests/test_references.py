@@ -15,11 +15,11 @@ RULES = json.load(open(os.path.join(ROOT, "rules", "sigma_rules.json"), encoding
 
 # Provision formats: law articles with paragraph and point, ISO Annex A controls, ISO clauses, CSF subcategories, RFC sections.
 FORMATS = {"law": r"^Art\. \d+(\(\d+\))?(\([a-z]\))?$", "ISO27001": r"^(A\.[5-8]\.\d{1,2}|\d+(\.\d+)*( [a-z]\)( \d\))?)?)$", "ISO27037": r"^\d+(\.\d+){1,2}$",
-           "ISO27042": r"^\d+(\.\d+){1,2}$", "CSF": r"^(GV|ID|PR|DE|RS|RC)\.[A-Z]{2}-\d{2}$", "RFC3227": r"^Section \d\.\d$"}
+           "ISO27042": r"^\d+(\.\d+){1,2}$", "CSF": r"^(GV|ID|PR|DE|RS|RC)\.[A-Z]{2}-\d{2}$", "RFC3227": r"^Section \d(\.\d)?$"}
 
 
 def test_table_is_complete_and_well_formed():
-    assert TABLE["verified"] == "2026-12-17" and len(TABLE["refs"]) >= 70
+    assert TABLE["verified"] == "2026-12-18" and len(TABLE["refs"]) >= 70
     for rid, ref in TABLE["refs"].items():
         doc = TABLE["docs"][ref["doc"]]
         assert doc["url"].startswith("https://") and doc["edition"] and doc["short"] and ref["title"], rid

@@ -80,7 +80,7 @@ This is a **learning project**. The goal was to understand **how the tools of a 
 | **Triage console** | Tkinter, run **as the analyst** (`cybershield --triage`), never as root | WPF, run elevated by the analyst (`-Triage`) |
 | **Notifications** | Desktop notification per alert with an "Open triage" button; bursts summarised; the console opens by itself for scores ≥ 7.5 (one at a time, configurable) | — |
 | **Containment** | `--block IP` / console button → `ufw prepend deny` (placed before existing allow rules), through `pkexec` | `-Block IP` / console button → inbound + outbound Windows Firewall rules |
-| **Evidence** | Collects sockets, processes and sessions (RFC 3227 order), SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
+| **Evidence** | Collects the volatile state most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1 applied to the network: sessions, ARP and routes, optional packet capture, processes, logs held in memory, digests of the logs on disk; `sudo cybershield --volatile DIR`), programs checked against their package first, SHA-256 manifest in `sha256sum -c` format, working copy re-hashed, master set read-only (`chattr +i` when run as root) | Same collection and manifest; read-only attribute |
 | **Mapping** | Every rule tagged with **MITRE ATT&CK®** v20 (tactic + technique); coverage layer for the ATT&CK Navigator and `--coverage` | Same rules and layer, `-Coverage` |
 | **Reports** | Forensic PDF (summary page + annexes A–K) or text fallback; SHA-256 in `<report>.sha256` and sealed in the audit vault (`--seal-report`, `--verify-report`) | HTML; SHA-256 sidecar, sealed in the vault when run as administrator (`-VerifyReport`) |
 
@@ -572,7 +572,7 @@ Every report (incident, volatile state, chain of custody) is written for a case 
 | :- | :--- | :--- |
 | A | Request, scope and legal basis | who asked, when, why, what was in scope, under which authority (consent, policy, warrant) |
 | B | System examined | host, OS, kernel, machine-id, hardware and serial, IP and MAC addresses, time zone, **NTP sync**, last boot |
-| C | Tool and method | CyberShield version and **SHA-256 of the engine and rules**, the exact commands in RFC 3227 order, the impact of live acquisition, deviations |
+| C | Tool and method | CyberShield version and **SHA-256 of the engine and rules**, the exact commands, most volatile first (ISO/IEC 27037 6.8, RFC 3227 §2.1, NIST SP 800-86 §5.2.1), the deviations from procedure, the impact of live acquisition, deviations |
 | D | Exhibits and acquisition log | for **each exhibit** (EX-01, EX-02…): collected at (UTC, ms), file and description, bytes, SHA-256 (plus MD5/SHA-1 if enabled), command — also in `ACQUISITION.log` and `ACQUISITION.sha256` in the evidence folder |
 | E | Observed facts | the log line verbatim (never cut), indicators, excerpts of each evidence file |
 | F | Interpretation | "consistent with", alternative explanations (the rule's known false positives), recommended actions *not performed*, limitations |

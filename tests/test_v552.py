@@ -39,7 +39,7 @@ def test_scope_provisions_are_in_the_table():
     r = TABLE["refs"]
     assert r["GDPR-2-2-c"]["provision"] == "Art. 2(2)(c)" and "purely personal or household activity" in r["GDPR-2-2-c"]["title"]
     assert r["NIS2-2-1"]["provision"] == "Art. 2(1)" and "Annex I or II" in r["NIS2-2-1"]["title"]
-    assert r["NIS2-3"]["title"] == "Essential and important entities" and TABLE["verified"] == "2026-12-17"
+    assert r["NIS2-3"]["title"] == "Essential and important entities" and TABLE["verified"] == "2026-12-18"
 
 
 def test_every_document_says_what_it_means_for_each_framing():

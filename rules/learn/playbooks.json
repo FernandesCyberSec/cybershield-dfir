@@ -4,7 +4,7 @@
   "phase": "Preserve",
   "title": "Keep the evidence before changing anything",
   "cmd": "cybershield --triage",
-  "why": "Export the incident and volatile-state reports from the console first (RFC 3227: most volatile first). Steps marked [CHANGES] alter the system and the evidence.",
+  "why": "Export the incident and volatile-state reports first, most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1): from the console, or with sudo cybershield --volatile DIR for all seven steps as root. Steps marked [CHANGES] alter the system and the evidence.",
   "changes_system": false
  },
  "playbooks": {

@@ -699,14 +699,25 @@ function Get-CsEvidenceBase($Cfg) {
 }
 
 function Save-CsVolatile([string]$Master) {
+    # Most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1 applied to the network; NIST SP 800-86 5.2.1):
+    # 1 active sessions, 2 neighbour cache and routes, 4 login sessions and processes. Each file is hashed the moment it
+    # is written, into ACQUISITION.sha256. Step 3 (packet capture), 5 (logs in memory), 6 (NetFlow, on the network
+    # devices) and 7 (logs on disk) are listed in the report; on Linux, sudo cybershield --volatile DIR runs all seven.
     $ErrorActionPreference = "Continue"   # partial output is better than none during live response
-    Get-NetTCPConnection -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess |
-        Format-Table -AutoSize | Out-String -Width 300 | Set-Content -LiteralPath (Join-Path $Master "volatile_network.txt") -Encoding UTF8
-    Get-Process | Select-Object Id, ProcessName, Path | Format-Table -AutoSize | Out-String -Width 300 |
-        Set-Content -LiteralPath (Join-Path $Master "volatile_processes.txt") -Encoding UTF8
-    $sessions = "quser unavailable"
-    try { $sessions = (& quser 2>&1 | Out-String) } catch { $sessions = "quser unavailable: $_" }
-    Set-Content -LiteralPath (Join-Path $Master "volatile_sessions.txt") -Value $sessions -Encoding UTF8
+    $steps = @(
+        @("volatile_network.txt", { Get-NetTCPConnection -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess }),
+        @("volatile_udp_endpoints.txt", { Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, OwningProcess }),
+        @("volatile_arp_cache.txt", { Get-NetNeighbor -ErrorAction SilentlyContinue | Select-Object InterfaceAlias, IPAddress, LinkLayerAddress, State }),
+        @("volatile_routes.txt", { Get-NetRoute -ErrorAction SilentlyContinue | Select-Object DestinationPrefix, NextHop, InterfaceAlias, RouteMetric }),
+        @("volatile_sessions.txt", { try { & quser 2>&1 } catch { "quser unavailable: $_" } }),
+        @("volatile_processes.txt", { Get-Process | Select-Object Id, ProcessName, Path })
+    )
+    foreach ($s in $steps) {
+        $file = Join-Path $Master $s[0]
+        & $s[1] | Format-Table -AutoSize | Out-String -Width 300 | Set-Content -LiteralPath $file -Encoding UTF8
+        $line = "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower())  $($s[0])`n"
+        [System.IO.File]::AppendAllText((Join-Path $Master "ACQUISITION.sha256"), $line, $script:CsUtf8)
+    }
 }
 
 function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir = "") {
@@ -738,11 +749,9 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     if ($Mode -eq "volatile" -or $Mode -eq "custody") {
         New-Item -ItemType Directory -Force -Path $master, $work | Out-Null
         Save-CsVolatile $master
-        # Hash at acquisition: live state changes constantly, so only the digest taken now proves the file was not altered later.
-        $acq = @(Get-ChildItem -LiteralPath $master -File -Filter "volatile_*" | Sort-Object Name | ForEach-Object {
-            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" })
-        [System.IO.File]::AppendAllText((Join-Path $master "ACQUISITION.sha256"), (($acq -join "`n") + "`n"), $script:CsUtf8)
-        $body += "<h3>Volatile state (RFC 3227)</h3><p>Network connections, processes and sessions saved to <code>$(ConvertTo-HtmlSafe $master)</code> and hashed right after acquisition (ACQUISITION.sha256). Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem, and hash its output at once).</p><pre>$(ConvertTo-HtmlSafe ($acq -join "`n"))</pre>"
+        # Hashed at acquisition, file by file: live state changes constantly, so only the digest taken then proves the file was not altered later.
+        $acq = @(Get-Content -LiteralPath (Join-Path $master "ACQUISITION.sha256"))
+        $body += "<h3>Volatile state, most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1)</h3><p>1 TCP connections and UDP endpoints, 2 neighbour (ARP) cache and routes, 4 sessions and processes saved to <code>$(ConvertTo-HtmlSafe $master)</code> and hashed right after acquisition (ACQUISITION.sha256). Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem, and hash its output at once). Not collected here: 3 packet capture (only with approval to record traffic, NIST SP 800-86 6.3.1), 5 logs held in memory, 6 NetFlow (kept by the router or switch: ask for an export of the incident window), 7 event logs on disk (export them with wevtutil epl).</p><pre>$(ConvertTo-HtmlSafe ($acq -join "`n"))</pre>"
     }
     if ($Mode -eq "custody") {
         $manifest = @(); $verif = @()

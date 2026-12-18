@@ -40,15 +40,17 @@ UI = {
         "s3_ip": "STEP 3 (Block the source IP — prepended so it beats existing allow rules):",
         "s3_local": "STEP 3 (If this was not you, change the password and review sudoers):",
         "s3_inspect": "STEP 3 (Inspect the change before removing anything — read-only):",
-        "v1": "STEP 1 (Volatile network, process and session state):",
+        "v1": "STEP 1 (Volatile state, most volatile first):",
         "v2": "STEP 2 (Manual — copy a suspicious process binary):",
         "v3": "STEP 3 (Manual — dump one process's memory without stopping it):",
         "v4": "STEP 4 (Verify the working copy, then look for indicators in it):",
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
         "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
-        "vol_obj": "OBJECTIVE: collect the most volatile state (connections, processes, sessions) before isolating or rebooting. "
-                   "The export button captures sockets, processes and sessions; process memory dumps stay manual. "
+        "vol_obj": "OBJECTIVE: collect the most volatile state first (1 network sessions, 2 ARP and routes, 3 packet capture "
+                   "when approved, 4 sessions and processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on "
+                   "disk) before isolating or rebooting. The export button runs the steps a user may run; "
+                   "sudo cybershield --volatile DIR runs all of them. Process memory dumps stay manual. "
                    "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
         "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",

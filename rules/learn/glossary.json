@@ -300,10 +300,12 @@
   },
   {
    "term": "Order of volatility",
-   "definition": "Collect what disappears first first: memory and network state, then processes, then disk.",
-   "in_cybershield": "RFC 3227 order of the volatile-state report.",
+   "definition": "Collect what disappears first first. General order (RFC 3227 Section 2.1): registers and cache; routing table, ARP cache, process table, kernel statistics, memory; temporary files; disk; remote logs; topology; archives. On a network: 1 active sessions, 2 ARP and routes, 3 live capture, 4 processes and sessions, 5 logs held in memory, 6 NetFlow on the network devices, 7 logs on disk.",
+   "in_cybershield": "sudo cybershield --volatile DIR collects the seven steps in this order; section D of the report lists them; cybershield --academy M9 explains each.",
    "refs": [
-    "RFC3227-2.1"
+    "ISO27037-6.8",
+    "RFC3227-2.1",
+    "SP80086-5.2.1"
    ]
   },
   {
@@ -611,6 +613,40 @@
    "in_cybershield": "cybershield --insurance: what cyber and home contents insurers ask, answered from this computer.",
    "refs": [
     "ISO31000-6.5.2"
+   ]
+  },
+  {
+   "term": "ARP cache",
+   "definition": "The table that maps IP addresses to MAC addresses on the local network. It changes constantly and shows which device was behind an IP at that moment, so it is taken right after the active sessions.",
+   "in_cybershield": "Step 2 of --volatile (ip -s neigh show).",
+   "refs": [
+    "RFC3227-2.1"
+   ]
+  },
+  {
+   "term": "NetFlow",
+   "definition": "Flow records (who talked to whom, when, how much) kept by routers, switches or a flow collector, not by the host. How long they last depends on that device's settings.",
+   "in_cybershield": "Step 6 of --volatile: a note asking you to request the export; Suricata's own flow records are in eve.json (step 7).",
+   "refs": [
+    "SP80086-6.2"
+   ]
+  },
+  {
+   "term": "Packet capture",
+   "definition": "Recording the traffic itself (pcap). It captures what is in progress, but it records other people's communications, so it starts only with approval, and only the headers are kept when they are enough.",
+   "in_cybershield": "--volatile DIR --pcap SECONDS: tcpdump on every interface, 96 bytes per packet, at most 600 s.",
+   "refs": [
+    "SP80086-6.3.1",
+    "GDPR-5-1-c"
+   ]
+  },
+  {
+   "term": "Trusted tools",
+   "definition": "Programs whose output you can rely on: ideally static binaries on read-only media you brought. On a live system, the next best is to check them against their package before use and to look for libraries forced into every program.",
+   "in_cybershield": "--volatile checks each program against its Debian package and /etc/ld.so.preload (volatile_tool_check.txt).",
+   "refs": [
+    "RFC3227-2.2",
+    "RFC3227-5"
    ]
   }
  ]

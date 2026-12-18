@@ -27,6 +27,8 @@ def main(argv=None):
     g.add_argument("--timeline-csv", metavar="FILE", help="the same timeline as CSV in Timesketch's import format")
     g.add_argument("--install-avml", action="store_true", help=f"download AVML {AVML_VERSION} (Microsoft, MIT) for memory "
                    "images, kept only if its SHA-256 matches the pinned one (sudo)")
+    g.add_argument("--volatile", metavar="DIR", help="volatile-state report, most volatile first (network sessions, ARP and "
+                   "routes, processes, logs held in memory, logs on disk), into DIR, ideally an external disk (sudo)")
     g.add_argument("--memory-image", metavar="DIR", help="image of the RAM with AVML onto an external disk, as a case: hashed, "
                    "timestamped and sealed at once (sudo)")
     g.add_argument("--offline-copy", metavar="DIR", help="copy the vault's chain, its seals and the black box to a disk you "
@@ -198,6 +200,8 @@ def main(argv=None):
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--import-out", metavar="DIR", help="with --import-logs: where to write the results folder")
+    ap.add_argument("--pcap", metavar="SECONDS", type=int, default=0, help="with --volatile: also record the traffic for "
+                    f"SECONDS (1 to {PCAP_MAX_SECONDS}), headers only; only with approval to record it (NIST SP 800-86 §6.3.1)")
     ap.add_argument("--allow-same-disk", action="store_true", help="with --memory-image: accept writing the image onto the computer's own disk")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold; with --timeline: also the "
@@ -291,6 +295,14 @@ def main(argv=None):
         else:
             print(timeline_text(rows, notes, a.hours, detail=a.all))
         return 0
+    if a.volatile:
+        if os.geteuid() != 0:
+            print("Run with sudo: several steps (firewall, kernel ring buffer, open files, packet capture) need root.",
+                  file=sys.stderr)
+            return 1
+        ok, lines = volatile_cli(cfg, os.path.abspath(a.volatile), a.pcap)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.install_avml or a.memory_image:
         if os.geteuid() != 0:
             print("Run with sudo.", file=sys.stderr)

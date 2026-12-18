@@ -30,7 +30,8 @@ def test_the_manifest_is_timestamped_and_sealed_at_once(tmp_path, monkeypatch, p
     info = cs.tsa_reply_info(man + ".tsr")
     assert info["status"].startswith("Granted") and info["imprint"] == cs.sha256_file(man)
     vault = open(cfg["vault_log"]).read()
-    assert f"Acquisition sealed: CASE-cs-lin-019-1 SHA256:{cs.sha256_file(man)} EXHIBITS:3 CLOCK_NTP:yes TSA:tsa.example" in vault
+    n = len(open(man).read().splitlines())                                       # one row per exhibit
+    assert n >= 10 and f"Acquisition sealed: CASE-cs-lin-019-1 SHA256:{cs.sha256_file(man)} EXHIBITS:{n} CLOCK_NTP:yes TSA:tsa.example" in vault
     assert cs.check_vault(cfg)[0] == 0 and any("sealed in the vault" in n for n in notes)
 
 

@@ -1,6 +1,6 @@
 {
  "_comment": "Every legal, standard and framework reference CyberShield prints. Each provision was checked against the source document named in 'docs' (official text, or the standard's published table of contents) on 'verified'. Mappings from rules to provisions show what a detection supports; they are not a statement of compliance. Each document's 'applicability' says, for each framing (home, business, nis2), whether a provision is mandatory, conditional, good practice, a method reference or context.",
- "verified": "2026-12-17",
+ "verified": "2026-12-18",
  "docs": {
   "NIS2": {
    "name": "Directive (EU) 2022/2555 (NIS2)",
@@ -220,6 +220,27 @@
    "url": "https://www.rfc-editor.org/rfc/rfc3227",
    "kind": "guidance",
    "short": "RFC 3227",
+   "applicability": {
+    "home": [
+     "method",
+     "Method reference: how the work is done (evidence, incident handling); it creates no obligation."
+    ],
+    "business": [
+     "method",
+     "Method reference: how the work is done; it creates no obligation by itself."
+    ],
+    "nis2": [
+     "method",
+     "Method reference: how the work is done; it supports the NIS2/RJC incident duties."
+    ]
+   }
+  },
+  "SP80086": {
+   "name": "NIST SP 800-86, Guide to Integrating Forensic Techniques into Incident Response",
+   "edition": "August 2006",
+   "url": "https://csrc.nist.gov/pubs/sp/800/86/final",
+   "kind": "guidance",
+   "short": "NIST SP 800-86",
    "applicability": {
     "home": [
      "method",
@@ -589,6 +610,11 @@
    "provision": "Art. 5(1)(f)",
    "title": "Principle of integrity and confidentiality of personal data"
   },
+  "GDPR-5-1-c": {
+   "doc": "GDPR",
+   "provision": "Art. 5(1)(c)",
+   "title": "Principle of data minimisation"
+  },
   "GDPR-32-1-b": {
    "doc": "GDPR",
    "provision": "Art. 32(1)(b)",
@@ -887,6 +913,11 @@
    "provision": "Section 2.1",
    "title": "Order of Volatility"
   },
+  "RFC3227-2.2": {
+   "doc": "RFC3227",
+   "provision": "Section 2.2",
+   "title": "Things to avoid"
+  },
   "RFC3227-2.3": {
    "doc": "RFC3227",
    "provision": "Section 2.3",
@@ -906,6 +937,11 @@
    "doc": "RFC3227",
    "provision": "Section 4.1",
    "title": "Chain of Custody"
+  },
+  "RFC3227-5": {
+   "doc": "RFC3227",
+   "provision": "Section 5",
+   "title": "Tools you'll need"
   },
   "SWGDE-18-Q-002": {
    "doc": "SWGDE2",
@@ -1578,6 +1614,21 @@
    "doc": "CSF",
    "provision": "ID.RA-02",
    "title": "Cyber threat intelligence is received from information sharing forums and sources"
+  },
+  "SP80086-5.2.1": {
+   "doc": "SP80086",
+   "provision": "5.2.1",
+   "title": "Collecting Volatile OS Data"
+  },
+  "SP80086-6.2": {
+   "doc": "SP80086",
+   "provision": "6.2",
+   "title": "Network Traffic Data Sources"
+  },
+  "SP80086-6.3.1": {
+   "doc": "SP80086",
+   "provision": "6.3.1",
+   "title": "Legal Considerations (collecting network traffic data)"
   }
  }
 }

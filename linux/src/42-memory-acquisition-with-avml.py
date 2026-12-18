@@ -78,11 +78,33 @@ def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None
     return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
 
 
+def volatile_cli(cfg, dest, pcap=0, runner=None, action=None):
+    """sudo cybershield --volatile DIR [--pcap SECONDS]: the volatile-state report as a case in DIR. Returns (ok, lines)."""
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if pcap and not 1 <= pcap <= PCAP_MAX_SECONDS:
+        return False, [f"[ERROR] --pcap takes 1 to {PCAP_MAX_SECONDS} seconds."]
+    lines = []
+    here, _ = _disk_of("/", runner=runner)
+    there, _ = _disk_of(dest, runner=runner)
+    if here and here == there:
+        lines.append(f"[NOTE] {dest} is on the computer's own disk ({here}): the files are small, but an external disk "
+                     "keeps the evidence off the system you examine (RFC 3227 §2.2).")
+    cfg = dict(cfg, volatile_pcap_seconds=pcap)
+    if pcap:
+        lines.append(f"Recording traffic for {pcap} s (headers only) while the other steps run.")
+    path = (action or execute_forensic_action)("volatile", {"id": "manual", "title": "Volatile state collection"}, cfg,
+                                               base_dir=dest)
+    lines += [f"Report: {path}", "Next, if the memory matters, image it now (same order of volatility): "
+              f"sudo cybershield --memory-image {shlex.quote(dest)}"]
+    return True, lines
+
+
 def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, lockdown=None, meminfo="/proc/meminfo",
                  now=None, popen=None, show=None):
     """sudo cybershield --memory-image DIR: an image of the physical memory with AVML, onto a disk other than the
     computer's own (writing tens of GiB onto the examined disk overwrites the free space where deleted files lie; RFC
-    3227 §3.1 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
+    3227 §2.1 and §2.2 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
     the kernel's details become exhibits of a case, hashed, timestamped (RFC 3161) and sealed in the vault the moment
     the acquisition ends, then locked read-only. Returns (ok, lines)."""
     run = runner or subprocess.run

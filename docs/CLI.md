@@ -8,11 +8,11 @@ The same text as `cybershield --help` and `cybershield --commands`.
 ```text
 usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--blackbox-verify]
                    [--timeline] [--intel [{status,on,off}]] [--intel-hunt] [--stix-export FILE]
-                   [--import-logs DIR] [--timeline-csv FILE] [--install-avml] [--memory-image DIR]
-                   [--offline-copy DIR] [--evidence REF] [--close-rule RULE] [--prove-it [RULE ...]]
-                   [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases] [--quarantine PATH]
-                   [--restore QID] [--quarantine-list] [--metrics] [--triage [N]] [--demo] [--block IP]
-                   [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
+                   [--import-logs DIR] [--timeline-csv FILE] [--install-avml] [--volatile DIR]
+                   [--memory-image DIR] [--offline-copy DIR] [--evidence REF] [--close-rule RULE]
+                   [--prove-it [RULE ...]] [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases]
+                   [--quarantine PATH] [--restore QID] [--quarantine-list] [--metrics] [--triage [N]]
+                   [--demo] [--block IP] [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
                    [--verify-report FILE] [--timestamp-report FILE] [--sign-report FILE]
                    [--review-report FILE] [--supplement FILE] [--reports] [--report-guide] [--coverage]
                    [--top N] [--actors] [--explain RULE] [--scan {quick,full}] [--dashboard] [--doctor]
@@ -35,8 +35,8 @@ usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close 
                    [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
                    [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
                    [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
-                   [--verdict {benign,fp,tp,undetermined}] [--import-out DIR] [--allow-same-disk]
-                   [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
+                   [--verdict {benign,fp,tp,undetermined}] [--import-out DIR] [--pcap SECONDS]
+                   [--allow-same-disk] [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
                    [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
                    [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
                    [--level {beginner,practitioner,expert}] [--rto RTO] [--rpo RPO] [--mtpd MTPD]
@@ -73,6 +73,9 @@ options:
   --timeline-csv FILE   the same timeline as CSV in Timesketch's import format
   --install-avml        download AVML 0.21.0 (Microsoft, MIT) for memory images, kept only if its SHA-256
                         matches the pinned one (sudo)
+  --volatile DIR        volatile-state report, most volatile first (network sessions, ARP and routes,
+                        processes, logs held in memory, logs on disk), into DIR, ideally an external disk
+                        (sudo)
   --memory-image DIR    image of the RAM with AVML onto an external disk, as a case: hashed, timestamped and
                         sealed at once (sudo)
   --offline-copy DIR    copy the vault's chain, its seals and the black box to a disk you plug in only for
@@ -267,6 +270,8 @@ options:
   --verdict {benign,fp,tp,undetermined}
                         verdict for --close
   --import-out DIR      with --import-logs: where to write the results folder
+  --pcap SECONDS        with --volatile: also record the traffic for SECONDS (1 to 600), headers only; only
+                        with approval to record it (NIST SP 800-86 §6.3.1)
   --allow-same-disk     with --memory-image: accept writing the image onto the computer's own disk
   --note NOTE           analyst note for --ack/--close/--reopen, or the comment of --review-report
   --all                 with --list: every detection in the SIEM export, also below the threshold; with
@@ -351,6 +356,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield logs origin                  = cybershield --log-origin
 
   cybershield host memory                  = cybershield --memory-image
+  cybershield host volatile                = cybershield --volatile
   cybershield host timeline                = cybershield --timeline
   cybershield host import                  = cybershield --import-logs
   cybershield host install-avml            = cybershield --install-avml

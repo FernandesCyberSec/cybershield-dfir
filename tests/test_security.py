@@ -216,7 +216,7 @@ def test_log_follower_partial_lines_rotation_and_late_files(tmp_path):
 # ---------------------------------------------------------------- evidence
 
 def test_custody_export(cfg, tmp_path, monkeypatch):
-    monkeypatch.setattr(cs, "run_safe", lambda argv: f"output of {argv[0]}\n")
+    monkeypatch.setattr(cs, "run_safe", lambda argv, **k: f"output of {argv[0]}\n")
     monkeypatch.setattr(cs.os, "geteuid", lambda: 1000)  # never chattr +i inside the test tree
     report = cs.execute_forensic_action("custody", {"id": "cs-lin-003", "title": "Unit Test", "cvss": 7.5, "mitre": "T1059",
                                                     "details": "from 185.220.101.42"}, cfg, base_dir=str(tmp_path / "ev"))
@@ -224,8 +224,10 @@ def test_custody_export(cfg, tmp_path, monkeypatch):
     case = next(p for p in (tmp_path / "ev").iterdir() if p.name.startswith("CASE-cs-lin-003-"))
     master = case / "01_IMMUTABLE_MASTER"
     manifest = (master / "CHAIN-OF-CUSTODY.sha256").read_text().splitlines()
-    assert sorted(r.split("  ", 1)[1] for r in manifest) == ["ACQUISITION.log", "ACQUISITION.sha256", "volatile_network_sockets.txt",
-                                                              "volatile_processes.txt", "volatile_sessions.txt"]
+    names = sorted(r.split("  ", 1)[1] for r in manifest)
+    assert names == sorted(p.name for p in master.iterdir() if p.name != "CHAIN-OF-CUSTODY.sha256")
+    assert {"ACQUISITION.log", "ACQUISITION.sha256", "volatile_network_sockets.txt", "volatile_arp_cache.txt",
+            "volatile_processes.txt", "volatile_sessions.txt", "volatile_tool_check.txt"} <= set(names)
     for row in manifest:
         digest, name = row.split("  ", 1)
         assert cs.sha256_file(master / name) == digest == cs.sha256_file(case / "02_WORKING_COPY" / name)
@@ -235,7 +237,7 @@ def test_custody_export(cfg, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("action", ["incident", "volatile"])
 def test_other_exports(cfg, tmp_path, monkeypatch, action):
-    monkeypatch.setattr(cs, "run_safe", lambda argv: "x\n")
+    monkeypatch.setattr(cs, "run_safe", lambda argv, **k: "x\n")
     report = cs.execute_forensic_action(action, dict(cs.DEMO_ALERT), cfg, base_dir=str(tmp_path / "ev"))
     assert os.path.exists(report)
 
@@ -475,7 +477,8 @@ def test_volatile_capture_is_hashed_at_acquisition(cfg, tmp_path):
     case = next(p for p in (tmp_path / "ev").iterdir() if p.name.startswith("CASE-"))
     master = case / "01_IMMUTABLE_MASTER"
     acq = (master / "ACQUISITION.sha256").read_text().splitlines()
-    assert [l.split("  ")[1] for l in acq] == sorted(p.name for p in master.glob("volatile_*"))
+    assert sorted(l.split("  ")[1] for l in acq) == sorted(p.name for p in master.glob("volatile_*"))
+    assert acq[0].endswith("  volatile_network_sockets.txt")                    # active sessions first
     assert subprocess.run(["sha256sum", "-c", "ACQUISITION.sha256"], cwd=master, capture_output=True).returncode == 0
     assert os.path.isfile(path + ".sha256")
 
@@ -566,7 +569,8 @@ def test_forensic_report_states_what_a_court_report_needs(action, lang, cfg, tmp
     assert all(any(i in title for title, _ in m["facts"]) for i in ids)          # each exhibit's excerpt is labelled
     assert m["limits"] and m["interpretation"] and "sha256sum -c" in m["integrity"]
     if action == "custody":
-        assert m["custody"][1][5] == t["c_copies"].format(ok=5, n=5)
+        n = len(m["acquisition"]) + 2                                            # exhibits + ACQUISITION.log/.sha256
+        assert m["custody"][1][5] == t["c_copies"].format(ok=n, n=n)
 
 
 def test_report_fields_come_from_the_config(cfg, tmp_path, monkeypatch):

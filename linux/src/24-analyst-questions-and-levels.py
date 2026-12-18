@@ -199,7 +199,7 @@ def analyst_answers(alert, rule, card, lesson, juris="EU", cfg=None, books=None,
     first = list(VOLATILITY[kind])
     if vals.get("path"):
         first += [f"sudo stat -- '{vals['path']}'", f"sudo sha256sum -- '{vals['path']}'"]
-    out["first"] = ("Order of volatility (RFC 3227): keep what disappears first. Here: network connections and logged-in users, "
+    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1): keep what disappears first. Here: network connections and logged-in users, "
                     "then processes, then files and logs, then the disk. Save each output to a file and hash it at once.",
                     "\n".join(first))
     contacts = "CERT.PT (CNCS, cert@cert.pt) and the Polícia Judiciária (cybercrime unit, UNC3T)" if juris == "PT" else \
