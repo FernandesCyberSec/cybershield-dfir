@@ -7,6 +7,62 @@ $env:CYBERSHIELD_EVIDENCE_DIR = Join-Path $tmp "evidence"
 
 . (Join-Path $PSScriptRoot "..\windows\cybershield_win.ps1")   # must only load functions
 
+
+# Off Windows (pwsh on Linux), the Windows-only cmdlets and programs are replaced by fakes with realistic output, so the
+# logic (order, digests, custody, deviations) is tested here; on Windows (CI) the real ones run.
+$onWindows = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
+if (-not $onWindows) {
+    $script:fakeSys = Join-Path $tmp "System32"
+    New-Item -ItemType Directory -Path $script:fakeSys | Out-Null
+    foreach ($exe in "quser.exe", "netstat.exe", "wevtutil.exe", "pktmon.exe", "icacls.exe") { [System.IO.File]::WriteAllText((Join-Path $script:fakeSys $exe), "fake $exe") }
+    function Get-CsSystemTool([string]$Name) { $p = Join-Path $script:fakeSys $Name; if (Test-Path -LiteralPath $p) { return $p }; return "" }
+    function Invoke-CsNative([string]$Path, [string[]]$Arguments) {
+        switch (Split-Path -Leaf $Path) {
+            "quser.exe" { return " USERNAME  SESSIONNAME  ID  STATE`r`n>alice     console      1   Active`r`n" }
+            "netstat.exe" { return "IPv4 Statistics`r`n  Packets Received = 12345`r`n" }
+            "wevtutil.exe" { if ($Arguments[1] -eq "Security") { [System.IO.File]::WriteAllText($Arguments[2], "ElfFile"); return "" }; return "[Unavailable: exit code 15] The specified channel could not be found." }
+            "pktmon.exe" {
+                if ($Arguments[0] -eq "start") { $script:etl = $Arguments[-1]; return "Logger Parameters:" }
+                if ($Arguments[0] -eq "stop") { [System.IO.File]::WriteAllBytes($script:etl, [byte[]](1, 2, 3)); return "Flushing logs..." }
+                if ($Arguments[0] -eq "etl2pcap") { [System.IO.File]::WriteAllBytes($Arguments[3], [byte[]](10, 13)); return "Processed 3 packets" }
+            }
+            "icacls.exe" { return "processed file: $($Arguments[0])" }
+        }
+        return "[Unavailable: unknown program]"
+    }
+    function Test-CsAdmin { return $true }
+    function Get-CsRegValue([string]$Key, [string]$Name) {
+        if ($Key -like "*WOW6432Node*") { return $null }
+        if ($Name -eq "AppInit_DLLs") { return "C:\lab\hide.dll" }
+        if ($Name -eq "LoadAppInit_DLLs") { return 1 }
+        return $null
+    }
+    function Get-NetTCPConnection { [pscustomobject]@{ LocalAddress = "192.0.2.10"; LocalPort = 49812; RemoteAddress = "198.51.100.7"; RemotePort = 443; State = "Established"; OwningProcess = 4242; CreationTime = (Get-Date) } }
+    function Get-NetUDPEndpoint { [pscustomobject]@{ LocalAddress = "0.0.0.0"; LocalPort = 5353; OwningProcess = 1200; CreationTime = (Get-Date) } }
+    function Get-NetNeighbor { [pscustomobject]@{ InterfaceAlias = "Ethernet"; IPAddress = "192.0.2.1"; LinkLayerAddress = "00-00-5E-00-53-01"; State = "Reachable" } }
+    function Get-DnsClientCache { throw "The DNS Client service is not running." }
+    function Get-NetRoute { [pscustomobject]@{ DestinationPrefix = "0.0.0.0/0"; NextHop = "192.0.2.1"; InterfaceAlias = "Ethernet"; RouteMetric = 0 } }
+    function Get-NetAdapter { [pscustomobject]@{ Name = "Ethernet"; InterfaceDescription = "Example NIC"; Status = "Up"; MacAddress = "00-00-5E-00-53-10"; PromiscuousMode = $false; LinkSpeed = "1 Gbps" } }
+    function Get-NetIPAddress { [pscustomobject]@{ InterfaceAlias = "Ethernet"; IPAddress = "192.0.2.10"; PrefixLength = 24; AddressFamily = "IPv4" } }
+    function Get-CimInstance([string]$ClassName) {
+        switch ($ClassName) {
+            "Win32_Process" { [pscustomobject]@{ ProcessId = 4242; ParentProcessId = 800; Name = "powershell.exe"; CreationDate = (Get-Date); ExecutablePath = "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"; CommandLine = "powershell -enc AAAA" } }
+            "Win32_Service" { [pscustomobject]@{ Name = "EventLog"; State = "Running"; StartMode = "Auto"; ProcessId = 1200; PathName = "svchost.exe -k LocalServiceNetworkRestricted"; StartName = "LocalSystem" } }
+            "Win32_SystemDriver" { [pscustomobject]@{ Name = "tcpip"; PathName = "C:\Windows\system32\drivers\tcpip.sys"; State = "Running"; StartMode = "Boot" } }
+        }
+    }
+    function Get-NetFirewallProfile { [pscustomobject]@{ Name = "Domain"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow"; LogBlocked = "True"; LogFileName = "%systemroot%\system32\LogFiles\Firewall\pfirewall.log" } }
+    function Get-MpComputerStatus { [pscustomobject]@{ AMRunningMode = "Normal"; RealTimeProtectionEnabled = $true; AntivirusSignatureVersion = "1.401.0.0"; AntivirusSignatureLastUpdated = (Get-Date); IsTamperProtected = $true } }
+    function Get-WinEvent([string]$ListLog) {
+        if ($ListLog -eq "Security" -or $ListLog -eq "System") { return [pscustomobject]@{ RecordCount = 10; FileSize = 69632; MaximumSizeInBytes = 20971520; LogMode = "Circular"; LastWriteTime = (Get-Date) } }
+        throw "There is not an event log on the localhost computer that matches `"$ListLog`"."
+    }
+    function Get-AuthenticodeSignature([string]$LiteralPath) {
+        $st = if ($LiteralPath -like "*quser*") { "HashMismatch" } else { "Valid" }
+        return [pscustomobject]@{ Status = $st; SignerCertificate = [pscustomobject]@{ Subject = "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" } }
+    }
+}
+
 $script:failed = 0
 function Assert([bool]$Cond, [string]$Name) {
     if ($Cond) { Write-Host "[PASS] $Name" } else { Write-Host "[FAIL] $Name"; $script:failed++ }
@@ -164,11 +220,68 @@ try {
         $d, $name = $row -split "  ", 2
         if ((Get-FileHash (Join-Path $case.FullName "02_WORKING_COPY\$name") -Algorithm SHA256).Hash.ToLower() -ne $d) { $ok = $false }
     }
-    Assert ($manifest.Count -eq 4 -and $ok) "custody manifest (3 volatile files + ACQUISITION.sha256) matches working copy"
+    Assert ($manifest.Count -eq ($acq.Count + 2) -and $ok) "custody manifest (every exhibit + ACQUISITION.log and .sha256) matches working copy ($($manifest.Count))"
+
+    # v7.0: the volatile state most volatile first, each exhibit with its custody fields (NIST SP 800-86 3.1.2)
+    $vm = Join-Path $tmp "vcase\01_IMMUTABLE_MASTER"
+    New-Item -ItemType Directory -Force -Path $vm | Out-Null
+    $pcapSec = if ($onWindows) { 3 } else { 1 }
+    $acqV = Save-CsVolatile $vm $null $pcapSec
+    $files = @($acqV.Rows | ForEach-Object { $_.file })
+    Assert ($files[0] -eq "volatile_network.txt" -and $files[1] -eq "volatile_udp_endpoints.txt") "volatile: active sessions first ($($files[0..1] -join ', '))"
+    Assert ($files.IndexOf("volatile_arp_cache.txt") -lt $files.IndexOf("volatile_sessions.txt") -and $files.IndexOf("volatile_processes.csv") -lt [Math]::Max($files.IndexOf("volatile_network_counters.txt"), $files.IndexOf("volatile_eventlogs.txt"))) "volatile: ARP before sessions, processes before counters and logs"
+    Assert ($files[-1] -eq "volatile_tool_check.txt" -and $acqV.Steps.Count -eq 7) "volatile: seven steps, tool check last"
+    $logLines = [System.IO.File]::ReadAllLines((Join-Path $vm "ACQUISITION.log"))
+    Assert ($logLines[0] -like "*| exhibit`tutc`tfile`tbytes`tsha256`tcommand`tcollected_by`tsource`ttool`ttool_sha256`tstored_on`tstarted_utc") "custody: the log has the same columns as Linux"
+    Assert (-not ($logLines | Select-Object -Skip 1 | Where-Object { ($_ -split "`t").Count -ne 12 })) "custody: every row has twelve fields"
+    $chk = Test-CsMaster $vm
+    Assert ($chk.Ok.Count -eq $files.Count -and $chk.Changed.Count -eq 0) "custody: every exhibit matches its acquisition digest ($($chk.Ok.Count))"
+    Assert (-not (Get-ChildItem -LiteralPath $vm -File | Where-Object { $files -contains $_.Name -and -not $_.IsReadOnly })) "custody: exhibits are read-only once hashed"
+    Assert ($acqV.Rows[0].source -like "*: TCP connection table*" -and $acqV.Rows[0].stored_on) "custody: from where and where kept are recorded"
+    $tc = [System.IO.File]::ReadAllText((Join-Path $vm "volatile_tool_check.txt"))
+    Assert ($tc -like "*Authenticode*" -and $tc -like "*Limits:*") "tool check: signatures and their limits"
+    if ($onWindows) {
+        Assert ($tc -like "*netstat.exe*OK: valid signature, Microsoft Corporation*") "tool check (real Windows): netstat.exe has a valid Microsoft signature"
+        $pc = @($acqV.Rows | Where-Object { $_.file -eq "volatile_capture.etl" })
+        Assert ($pc.Count -eq 1 -or @($acqV.Notes | Where-Object { $_ -like "Step 3:*pktmon*" }).Count -ge 1) "pktmon (real Windows): a capture, or a note saying why not"
+        Write-Host "  (real Windows) exhibits: $($files -join ', ')"
+        Write-Host "  (real Windows) deviations: $($acqV.Notes -join ' | ')"
+    } else {
+        Assert ($files -notcontains "volatile_dns_cache.txt" -and @($acqV.Notes | Where-Object { $_ -like "Step 2: volatile_dns_cache.txt not collected*" }).Count -eq 1) "deviation: a failed optional step is recorded, not kept"
+        $pc = @($acqV.Rows | Where-Object { $_.file -eq "volatile_capture.etl" })
+        Assert ($pc.Count -eq 1 -and $pc[0].started_utc -and $files -contains "volatile_capture.pcapng") "pktmon: capture kept as ETL and pcapng, with its start time"
+        Assert ($files -contains "eventlog_Security.evtx" -and @($acqV.Notes | Where-Object { $_ -like "Step 7: System not exported*" }).Count -eq 1) "step 7: event logs exported, failures recorded"
+        Assert (@($acqV.Notes | Where-Object { $_ -like "*AppInit_DLLs forces*" }).Count -eq 1) "tool check: AppInit_DLLs is a warning"
+        Assert (@($acqV.Notes | Where-Object { $_ -like "quser*HashMismatch*" }).Count -eq 1) "tool check: a bad signature is a warning"
+        Assert (@($acqV.Notes | Where-Object { $_ -like "Step 5: open files*" }).Count -eq 1) "deviation: no lsof on Windows is said, not hidden"
+    }
+    $html = ConvertTo-CsEvidenceHtml $acqV
+    Assert ($html -like "*Order of collection*" -and $html -like "*Deviations from procedure*" -and $html -like "*NetFlow*") "report: order, exhibits and deviations"
+
+    # v7.0: custody transfer, refusal of changed evidence, and the custody view
+    $dest = Join-Path $tmp "nas"; New-Item -ItemType Directory -Path $dest | Out-Null
+    $vcase = Split-Path -Parent $vm
+    $t1 = Invoke-CsCustodyTransfer $vcase $dest "Copy to the NAS for analysis"
+    Assert ($t1.Ok -and $t1.Lines[0] -like "[[]OK[]] vcase:*") "transfer: copied and checked on arrival ($($t1.Lines[0]))"
+    $copy = Join-Path $dest "vcase"
+    Assert (([System.IO.File]::ReadAllLines((Join-Path $vcase "CUSTODY.log")) -join "|") -eq ([System.IO.File]::ReadAllLines((Join-Path $copy "CUSTODY.log")) -join "|")) "transfer: the same row in the case and in the copy"
+    Assert ([System.IO.File]::ReadAllText((Get-CsPaths).Log) -like "*Custody transfer: vcase FILES:*") "transfer: recorded in the vault"
+    $view = Get-CsCustodyText $copy
+    Assert ($view.Code -eq 0 -and $view.Text -like "*INTEGRITY NOW: $($files.Count) of $($files.Count)*" -and $view.Text -like "*Copy to the NAS for analysis*") "custody view: integrity now and movements"
+    Assert ((Invoke-CsCustodyTransfer $vcase $dest "Second copy").Lines[0] -like "*already exists*") "transfer: never overwrites"
+    Assert ((Invoke-CsCustodyTransfer $vcase $dest "").Lines[0] -like "*-Purpose*") "transfer: the purpose is required"
+    $victim = Get-Item -LiteralPath (Join-Path $copy "01_IMMUTABLE_MASTER\volatile_network.txt")
+    $victim.IsReadOnly = $false; [System.IO.File]::AppendAllText($victim.FullName, "lab tamper")
+    $dest2 = Join-Path $tmp "nas2"; New-Item -ItemType Directory -Path $dest2 | Out-Null
+    $t2 = Invoke-CsCustodyTransfer $copy $dest2 "Altered copy must be refused"
+    Assert (-not $t2.Ok -and $t2.Lines[0] -like "*1 changed*" -and -not (Test-Path (Join-Path $dest2 "vcase"))) "transfer: changed evidence is refused"
+    Assert ([System.IO.File]::ReadAllText((Get-CsPaths).Log) -like "*Custody check failed: vcase CHANGED:1*") "transfer: the failed check is in the vault"
+    Assert ((Get-CsCustodyText $copy).Code -eq 2) "custody view: a changed exhibit is an error"
     $cov = Get-CsCoverage
     Assert ($cov -like "*T1110.001*" -and $cov -like "*cs-win-4625*" -and $cov -like "*Windows: samples*") "-Coverage lists techniques, rules and validation"
 } finally {
-    Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
+    if ($onWindows) { try { & icacls.exe $tmp /remove:d "*S-1-1-0" /T /C /Q 2>&1 | Out-Null } catch { } }   # the exhibits' delete protection
+    Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { try { $_.IsReadOnly = $false } catch { } }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 

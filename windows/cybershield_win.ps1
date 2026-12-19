@@ -15,6 +15,13 @@ License: MIT | Purpose: Educational & lab use only (provided as-is, no warrantie
   -Block <IP>         Block a public IPv4/IPv6 address in Windows Defender Firewall and record it (Administrator).
   -VerifyReport <F>   Check a report against its .sha256 sidecar and the digest sealed in the vault (Administrator).
   -Coverage           MITRE ATT&CK coverage of the installed rules and how each detection was validated.
+  -Volatile <DIR> [-Pcap N]  Collect the volatile state most volatile first into DIR, ideally an external disk (Administrator):
+                     sessions; ARP and DNS caches, routes, interfaces; a packet capture with pktmon only with -Pcap
+                     (approval needed, headers only); sessions, processes, services, drivers; kernel counters and security
+                     state; event logs exported last. Each exhibit records what, from where, when, which tool, by whom,
+                     its SHA-256 and where it is kept, and is read-only from the moment it is hashed.
+  -Custody <CASE>    The chain of custody of a case: every exhibit, its integrity now, every movement, the vault entries.
+  -CustodyTransfer <CASE> -To <DIR> -Purpose <TEXT>  Copy a case, check every file on arrival, record the movement.
 
 Dot-sourcing the script (". .\cybershield_win.ps1") only loads the functions; nothing runs.
 #>
@@ -24,10 +31,12 @@ param(
     [int]$Index = 1,
     [string]$Block = "",
     [string]$VerifyReport = "",
+    [string]$Volatile = "", [int]$Pcap = 0,
+    [string]$Custody = "", [string]$CustodyTransfer = "", [string]$To = "", [string]$Purpose = "",
     [string]$ConfigPath = ""
 )
 
-$CsVersion  = "6.5.0"
+$CsVersion  = "6.5.2"
 $CsVaultDir = if ($env:CYBERSHIELD_VAULT_DIR) { $env:CYBERSHIELD_VAULT_DIR } else { Join-Path $env:ProgramData "CyberShield-Vault" }
 $CsRepoRules = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\sigma_rules.json"
 $CsGenesis  = "0" * 64
@@ -152,8 +161,10 @@ function Test-SafePublicIP([string]$IpStr) {
 }
 
 function Test-CsAdmin {
-    $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-    return (New-Object System.Security.Principal.WindowsPrincipal $id).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+    try {
+        $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        return (New-Object System.Security.Principal.WindowsPrincipal $id).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }                 # not Windows (the tests on Linux)
 }
 
 function Block-AttackerIP([string]$IpStr) {
@@ -698,29 +709,447 @@ function Get-CsEvidenceBase($Cfg) {
     return (Join-Path ([Environment]::GetFolderPath("Desktop")) "evidence")
 }
 
-function Save-CsVolatile([string]$Master) {
-    # Most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1 applied to the network; NIST SP 800-86 5.2.1):
-    # 1 active sessions, 2 neighbour cache and routes, 4 login sessions and processes. Each file is hashed the moment it
-    # is written, into ACQUISITION.sha256. Step 3 (packet capture), 5 (logs in memory), 6 (NetFlow, on the network
-    # devices) and 7 (logs on disk) are listed in the report; on Linux, sudo cybershield --volatile DIR runs all seven.
-    $ErrorActionPreference = "Continue"   # partial output is better than none during live response
-    $steps = @(
-        @("volatile_network.txt", { Get-NetTCPConnection -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess }),
-        @("volatile_udp_endpoints.txt", { Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Select-Object LocalAddress, LocalPort, OwningProcess }),
-        @("volatile_arp_cache.txt", { Get-NetNeighbor -ErrorAction SilentlyContinue | Select-Object InterfaceAlias, IPAddress, LinkLayerAddress, State }),
-        @("volatile_routes.txt", { Get-NetRoute -ErrorAction SilentlyContinue | Select-Object DestinationPrefix, NextHop, InterfaceAlias, RouteMetric }),
-        @("volatile_sessions.txt", { try { & quser 2>&1 } catch { "quser unavailable: $_" } }),
-        @("volatile_processes.txt", { Get-Process | Select-Object Id, ProcessName, Path })
-    )
-    foreach ($s in $steps) {
-        $file = Join-Path $Master $s[0]
-        & $s[1] | Format-Table -AutoSize | Out-String -Width 300 | Set-Content -LiteralPath $file -Encoding UTF8
-        $line = "$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower())  $($s[0])`n"
-        [System.IO.File]::AppendAllText((Join-Path $Master "ACQUISITION.sha256"), $line, $script:CsUtf8)
-    }
+# ------------------------------------------------------------------ evidence: order of volatility and chain of custody (v7.0)
+# The same procedure as the Linux engine: the volatile state collected most volatile first (ISO/IEC 27037:2012 6.8;
+# RFC 3227 Section 2.1 applied to the network; NIST SP 800-86 5.2.1), each exhibit hashed the moment it is written and
+# recorded with what, from where, when, with which tool, by whom, its SHA-256 and where it is kept (NIST SP 800-86 3.1.2;
+# ISO/IEC 27037:2012 6.1); every later movement in CUSTODY.log. Works in Windows PowerShell 5.1 and PowerShell 7.
+
+$CsPcapMaxSeconds = 600
+$CsPcapSnapLen = 128          # bytes kept per packet: headers, not content (GDPR Art. 5(1)(c))
+$CsAcqColumns = @("exhibit", "utc", "file", "bytes", "sha256", "command", "collected_by", "source", "tool", "tool_sha256", "stored_on", "started_utc")
+$CsCustodyColumns = @("utc", "action", "by", "from", "to", "purpose", "files", "result", "manifest_sha256")
+$CsEventLogs = @("Security", "System", "Microsoft-Windows-PowerShell/Operational", "Microsoft-Windows-Sysmon/Operational")
+$CsExhibitSources = @{
+    "volatile_network.txt" = "TCP connection table (NetTCPIP)"; "volatile_udp_endpoints.txt" = "UDP endpoint table (NetTCPIP)"
+    "volatile_arp_cache.txt" = "neighbour (ARP/NDP) cache"; "volatile_dns_cache.txt" = "DNS client cache"
+    "volatile_routes.txt" = "routing tables"; "volatile_interfaces.txt" = "network adapters and IP addresses"
+    "volatile_capture.etl" = "network adapters (pktmon, NIC level)"; "volatile_capture.pcapng" = "volatile_capture.etl, converted by pktmon"
+    "volatile_sessions.txt" = "logon sessions (quser)"; "volatile_processes.csv" = "process table (Win32_Process)"
+    "volatile_services.csv" = "service table (Win32_Service)"; "volatile_drivers.csv" = "loaded kernel drivers (Win32_SystemDriver)"
+    "volatile_network_counters.txt" = "kernel protocol statistics (netstat -s)"; "volatile_firewall.txt" = "Windows Defender Firewall profiles"
+    "volatile_defender.txt" = "Microsoft Defender status"; "volatile_eventlogs.txt" = "event log metadata (Get-WinEvent -ListLog)"
+    "volatile_tool_check.txt" = "the programs used, their Authenticode signatures, AppInit_DLLs and IFEO"
 }
 
-function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir = "") {
+function Get-CsSystemTool([string]$Name) {
+    # Full path of a program in System32, or "" (the tests replace this off Windows).
+    if (-not $env:SystemRoot) { return "" }
+    $p = Join-Path (Join-Path $env:SystemRoot "System32") $Name
+    if (Test-Path -LiteralPath $p) { return $p }
+    return ""
+}
+
+function Invoke-CsNative([string]$Path, [string[]]$Arguments) {
+    # Text output of a native program; a failure is "[Unavailable: ...]" (the tests replace this off Windows).
+    if (-not $Path) { return "[Unavailable: program not found]" }
+    try {
+        $global:LASTEXITCODE = 0
+        $out = & $Path @Arguments 2>&1 | Out-String -Width 400
+        if ($LASTEXITCODE -ne 0) { return "[Unavailable: exit code $LASTEXITCODE] $out" }
+        return $out
+    } catch { return "[Unavailable: $($_.Exception.Message)]" }
+}
+
+function Get-CsRegValue([string]$Key, [string]$Name) {
+    try { return (Get-ItemProperty -LiteralPath "Registry::$Key" -Name $Name -ErrorAction Stop).$Name } catch { return $null }
+}
+
+function Format-CsText($Objects) { return ($Objects | Format-Table -AutoSize | Out-String -Width 400) }
+function Format-CsCsv($Objects) {
+    # Windows PowerShell 5.1 needs -NoTypeInformation; PowerShell 7 has it as the default and warns that it is obsolete.
+    if ($PSVersionTable.PSVersion.Major -ge 6) { $csv = $Objects | ConvertTo-Csv } else { $csv = $Objects | ConvertTo-Csv -NoTypeInformation }
+    return (($csv) -join "`r`n") + "`r`n"
+}
+
+function Get-CsVolatileSteps {
+    # Step, title, and per exhibit: file, the command shown in the report, the tool (cmdlet:Name or exe:file.exe),
+    # whether it needs an elevated session, whether it is core (kept even when it fails), and how to run it.
+    return @(
+        @{ Step = 1; Title = "Active TCP/UDP sessions: they disappear when the connection closes"; Items = @(
+            @{ File = "volatile_network.txt"; Show = "Get-NetTCPConnection"; Tool = "cmdlet:Get-NetTCPConnection"; Admin = $false; Core = $true
+               Run = { Format-CsText (Get-NetTCPConnection -ErrorAction Stop | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime) } },
+            @{ File = "volatile_udp_endpoints.txt"; Show = "Get-NetUDPEndpoint"; Tool = "cmdlet:Get-NetUDPEndpoint"; Admin = $false; Core = $true
+               Run = { Format-CsText (Get-NetUDPEndpoint -ErrorAction Stop | Select-Object LocalAddress, LocalPort, OwningProcess, CreationTime) } }) },
+        @{ Step = 2; Title = "ARP and DNS caches, routing tables and interfaces: they change constantly"; Items = @(
+            @{ File = "volatile_arp_cache.txt"; Show = "Get-NetNeighbor"; Tool = "cmdlet:Get-NetNeighbor"; Admin = $false; Core = $true
+               Run = { Format-CsText (Get-NetNeighbor -ErrorAction Stop | Select-Object InterfaceAlias, IPAddress, LinkLayerAddress, State) } },
+            @{ File = "volatile_dns_cache.txt"; Show = "Get-DnsClientCache"; Tool = "cmdlet:Get-DnsClientCache"; Admin = $false; Core = $false
+               Run = { Format-CsText (Get-DnsClientCache -ErrorAction Stop | Select-Object Entry, RecordName, Type, Data, TimeToLive) } },
+            @{ File = "volatile_routes.txt"; Show = "Get-NetRoute"; Tool = "cmdlet:Get-NetRoute"; Admin = $false; Core = $true
+               Run = { Format-CsText (Get-NetRoute -ErrorAction Stop | Select-Object DestinationPrefix, NextHop, InterfaceAlias, RouteMetric) } },
+            @{ File = "volatile_interfaces.txt"; Show = "Get-NetAdapter; Get-NetIPAddress"; Tool = "cmdlet:Get-NetAdapter"; Admin = $false; Core = $true
+               Run = { (Format-CsText (Get-NetAdapter -ErrorAction Stop | Select-Object Name, InterfaceDescription, Status, MacAddress, PromiscuousMode, LinkSpeed)) +
+                       (Format-CsText (Get-NetIPAddress -ErrorAction Stop | Select-Object InterfaceAlias, IPAddress, PrefixLength, AddressFamily)) } }) },
+        @{ Step = 3; Title = "Live packet capture: traffic in progress (only when asked, with -Pcap SECONDS)"; Items = @() },
+        @{ Step = 4; Title = "Logon sessions, processes, services and drivers: the memory tier of RFC 3227"; Items = @(
+            @{ File = "volatile_sessions.txt"; Show = "quser"; Tool = "exe:quser.exe"; Admin = $false; Core = $true
+               Run = { Invoke-CsNative (Get-CsSystemTool "quser.exe") @() } },
+            @{ File = "volatile_processes.csv"; Show = "Get-CimInstance Win32_Process"; Tool = "cmdlet:Get-CimInstance"; Admin = $false; Core = $true
+               Run = { Format-CsCsv (Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, Name, CreationDate, ExecutablePath, CommandLine) } },
+            @{ File = "volatile_services.csv"; Show = "Get-CimInstance Win32_Service"; Tool = "cmdlet:Get-CimInstance"; Admin = $false; Core = $false
+               Run = { Format-CsCsv (Get-CimInstance Win32_Service -ErrorAction Stop | Select-Object Name, State, StartMode, ProcessId, PathName, StartName) } },
+            @{ File = "volatile_drivers.csv"; Show = "Get-CimInstance Win32_SystemDriver"; Tool = "cmdlet:Get-CimInstance"; Admin = $false; Core = $false
+               Run = { Format-CsCsv (Get-CimInstance Win32_SystemDriver -ErrorAction Stop | Where-Object { $_.State -eq "Running" } | Select-Object Name, PathName, State, StartMode) } }) },
+        @{ Step = 5; Title = "Kernel counters and security state held in memory"; Items = @(
+            @{ File = "volatile_network_counters.txt"; Show = "netstat -s"; Tool = "exe:netstat.exe"; Admin = $false; Core = $false
+               Run = { Invoke-CsNative (Get-CsSystemTool "netstat.exe") @("-s") } },
+            @{ File = "volatile_firewall.txt"; Show = "Get-NetFirewallProfile"; Tool = "cmdlet:Get-NetFirewallProfile"; Admin = $false; Core = $false
+               Run = { Format-CsText (Get-NetFirewallProfile -ErrorAction Stop | Select-Object Name, Enabled, DefaultInboundAction, DefaultOutboundAction, LogBlocked, LogFileName) } },
+            @{ File = "volatile_defender.txt"; Show = "Get-MpComputerStatus"; Tool = "cmdlet:Get-MpComputerStatus"; Admin = $false; Core = $false
+               Run = { (Get-MpComputerStatus -ErrorAction Stop | Select-Object AMRunningMode, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated, IsTamperProtected | Format-List | Out-String -Width 400) } }) },
+        @{ Step = 6; Title = "NetFlow and session metadata: kept by the router, switch or flow collector, not by this host"; Items = @() },
+        @{ Step = 7; Title = "Event logs on disk (Security, System, PowerShell, Sysmon): exported and hashed, collected last"; Items = @() }
+    )
+}
+
+$CsNetflowNote = "Step 6 (NetFlow and session metadata) is not on this host: flow records are kept by the router, switch, firewall or flow collector, for as long as that device is set to keep them (check its retention; do not assume). Ask its owner for an export of the incident window now, before it rotates."
+
+function Get-CsToolFile([string]$Tool) {
+    # The file behind a tool: a System32 program, or the module file of a cmdlet.
+    if ($Tool -like "exe:*") { return Get-CsSystemTool $Tool.Substring(4) }
+    if ($Tool -like "cmdlet:*") {
+        $c = Get-Command $Tool.Substring(7) -ErrorAction SilentlyContinue
+        if ($c -and $c.Module -and $c.Module.Path -and (Test-Path -LiteralPath $c.Module.Path)) { return $c.Module.Path }
+        if ($c -and $c.DLL -and (Test-Path -LiteralPath $c.DLL)) { return $c.DLL }
+    }
+    return ""
+}
+
+function Get-CsToolName([string]$Tool) {
+    if ($Tool -like "exe:*" -or $Tool -like "cmdlet:*") { return $Tool.Substring($Tool.IndexOf(":") + 1) }
+    if ($Tool) { return $Tool }
+    return "CyberShield DFIR $script:CsVersion (built in)"
+}
+
+function Get-CsStorageLabel([string]$Path) {
+    # Where evidence is kept, in words a custody record can be checked against later: folder, volume, disk and serial.
+    $full = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $parts = @($full)
+    try {
+        $letter = ([System.IO.Path]::GetPathRoot($full)).Substring(0, 1)
+        $vol = Get-Volume -DriveLetter $letter -ErrorAction Stop
+        $label = if ($vol.FileSystemLabel) { ", label $($vol.FileSystemLabel)" } else { "" }
+        $parts += "volume $($vol.UniqueId) ($($vol.FileSystem)$label)"
+        $disk = Get-Partition -DriveLetter $letter -ErrorAction Stop | Get-Disk -ErrorAction Stop
+        $parts += "disk $($disk.Number): $($disk.FriendlyName), serial $(([string]$disk.SerialNumber).Trim())"
+    } catch { }
+    return ($parts -join "; ")
+}
+
+function New-CsAcquisition([string]$Master, [string]$Collector) {
+    return @{ Master = $Master; Collector = $Collector; Rows = (New-Object System.Collections.ArrayList); Stored = $null
+              Tools = @{}; Notes = (New-Object System.Collections.ArrayList); Steps = (New-Object System.Collections.ArrayList) }
+}
+
+function Add-CsExhibit($Acq, [string]$File, [string]$Show, [string]$Tool = "", [string]$Started = "") {
+    # Records an exhibit already written to the master folder: hashed now, read-only now, one row in ACQUISITION.log.
+    $path = Join-Path $Acq.Master $File
+    if (-not $Acq.Stored) { $Acq.Stored = Get-CsStorageLabel $Acq.Master }
+    $toolSha = ""
+    if ($Tool) {
+        if (-not $Acq.Tools.ContainsKey($Tool)) {
+            $f = Get-CsToolFile $Tool
+            $Acq.Tools[$Tool] = @{ Path = $f; Sha = $(if ($f) { (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() } else { "" }) }
+        }
+        $toolSha = $Acq.Tools[$Tool].Sha
+    }
+    $src = if ($script:CsExhibitSources.ContainsKey($File)) { $script:CsExhibitSources[$File] } elseif ($File -like "eventlog_*") { "event log, exported with wevtutil epl" } else { "see the command" }
+    $row = [ordered]@{
+        exhibit = "EX-{0:D2}" -f ($Acq.Rows.Count + 1); utc = Get-UtcStamp "yyyy-MM-ddTHH:mm:ss.fffZ"; file = $File
+        bytes = (Get-Item -LiteralPath $path).Length; sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower()
+        command = $Show; collected_by = $Acq.Collector; source = "$($env:COMPUTERNAME): $src"; tool = (Get-CsToolName $Tool)
+        tool_sha256 = $toolSha; stored_on = $Acq.Stored; started_utc = $Started
+    }
+    (Get-Item -LiteralPath $path).IsReadOnly = $true          # read-only from the moment its digest exists
+    $log = Join-Path $Acq.Master "ACQUISITION.log"
+    if (-not (Test-Path -LiteralPath $log)) {
+        [System.IO.File]::AppendAllText($log, "# CyberShield DFIR acquisition log | $($script:CsAcqColumns -join "`t")`n", $script:CsUtf8)
+    }
+    $line = ($script:CsAcqColumns | ForEach-Object { ([string]$row[$_]) -replace "[`t`r`n]", " " }) -join "`t"
+    [System.IO.File]::AppendAllText($log, "$line`n", $script:CsUtf8)
+    [System.IO.File]::AppendAllText((Join-Path $Acq.Master "ACQUISITION.sha256"), "$($row.sha256)  $File`n", $script:CsUtf8)
+    [void]$Acq.Rows.Add($row)
+    return $row
+}
+
+function Start-CsCapture([string]$Master, [int]$Seconds) {
+    # pktmon (Windows 10 2004 and later) on the network adapters only, headers only. Returns a capture or a note.
+    $pk = Get-CsSystemTool "pktmon.exe"
+    if (-not $pk) { return @{ Ok = $false; Note = "Step 3: packet capture asked but pktmon is not available (Windows 10 version 2004 or later): not started." } }
+    $etl = Join-Path $Master "volatile_capture.etl"
+    $cmdArgs = @("start", "--capture", "--comp", "nics", "--pkt-size", "$script:CsPcapSnapLen", "--file-name", $etl)
+    $out = Invoke-CsNative $pk $cmdArgs
+    if (([string]$out).StartsWith("[Unavailable")) { return @{ Ok = $false; Note = "Step 3: pktmon could not start ($(($out.Trim() -split "`n")[0]))." } }
+    return @{ Ok = $true; Tool = $pk; Etl = $etl; Seconds = $Seconds; T0 = (Get-Date); Started = (Get-UtcStamp "yyyy-MM-ddTHH:mm:ss.fffZ")
+              Show = "pktmon $($cmdArgs -join ' ')" }
+}
+
+function Stop-CsCapture($Acq, $Cap) {
+    $left = $Cap.Seconds - ((Get-Date) - $Cap.T0).TotalSeconds
+    if ($left -gt 0) { Start-Sleep -Milliseconds ([int]($left * 1000)) }
+    $stop = Invoke-CsNative $Cap.Tool @("stop")
+    if (-not (Test-Path -LiteralPath $Cap.Etl)) { [void]$Acq.Notes.Add("Step 3: pktmon wrote no file ($(($stop.Trim() -split "`n")[0]))."); return }
+    [void](Add-CsExhibit $Acq "volatile_capture.etl" $Cap.Show "exe:pktmon.exe" $Cap.Started)
+    $pcap = Join-Path $Acq.Master "volatile_capture.pcapng"
+    $conv = Invoke-CsNative $Cap.Tool @("etl2pcap", $Cap.Etl, "--out", $pcap)
+    if (Test-Path -LiteralPath $pcap) { [void](Add-CsExhibit $Acq "volatile_capture.pcapng" "pktmon etl2pcap volatile_capture.etl --out volatile_capture.pcapng" "exe:pktmon.exe") }
+    else { [void]$Acq.Notes.Add("Step 3: the capture was kept as ETL only; conversion to pcapng failed ($(($conv.Trim() -split "`n")[0])).") }
+}
+
+function Get-CsToolCheck($Acq) {
+    # Each program checked by its Authenticode signature (a signature cannot be forged from the examined machine, unlike
+    # a list of digests kept on it), plus the Windows ways to force code into every program: AppInit_DLLs (T1546.010)
+    # and an Image File Execution Options debugger on a tool (T1546.012). Returns @{ Text; Warnings }.
+    $rows = @(); $warns = @()
+    foreach ($t in ($Acq.Tools.Keys | Sort-Object)) {
+        $f = $Acq.Tools[$t].Path
+        if (-not $f) { $rows += "$(Get-CsToolName $t)`t(not found)"; continue }
+        $status = "unknown"; $signer = ""
+        try {
+            $sig = Get-AuthenticodeSignature -LiteralPath $f -ErrorAction Stop
+            $status = [string]$sig.Status
+            if ($sig.SignerCertificate) { $signer = [string]$sig.SignerCertificate.Subject }
+        } catch { $status = "not checked ($($_.Exception.Message))" }
+        if ($status -eq "Valid" -and $signer -match "O=Microsoft Corporation") { $verdict = "OK: valid signature, Microsoft Corporation" }
+        elseif ($status -eq "Valid") { $verdict = "signed, but not by Microsoft: $signer"; $warns += "$(Get-CsToolName $t) ($f) is signed by $signer, not Microsoft." }
+        else { $verdict = "NOT VALID: $status"; $warns += "$(Get-CsToolName $t) ($f): signature $status. Its output may be false." }
+        $rows += "$(Get-CsToolName $t)`t$f`tSHA-256 $($Acq.Tools[$t].Sha)`t$verdict"
+    }
+    $pre = @()
+    foreach ($k in "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", "HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows") {
+        $dlls = [string](Get-CsRegValue $k "AppInit_DLLs"); $load = Get-CsRegValue $k "LoadAppInit_DLLs"
+        if ($dlls.Trim() -and [int]("0" + $load) -eq 1) { $pre += "WARNING: AppInit_DLLs forces '$($dlls.Trim())' into every program that loads user32 ($k): the tools may be hiding things. Treat this collection as untrusted and image the memory." }
+    }
+    foreach ($t in $Acq.Tools.Keys) {
+        if ($t -notlike "exe:*") { continue }
+        $exe = $t.Substring(4)
+        $dbg = Get-CsRegValue "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$exe" "Debugger"
+        if ($dbg) { $pre += "WARNING: Image File Execution Options runs '$dbg' instead of $exe." }
+    }
+    $warns += $pre
+    $text = "# Programs used by this collection, fingerprinted before it started, checked by their Authenticode signature`r`n" +
+            ($rows -join "`r`n") + "`r`n`r`n" +
+            $(if ($pre) { $pre -join "`r`n" } else { "No code is forced into every program (AppInit_DLLs off, no Image File Execution Options debugger on the tools)." }) +
+            "`r`n`r`nLimits: the signature is checked by this Windows itself, so a kernel-level rootkit could still lie; DLLs loaded by the programs are not checked one by one. A valid signature lowers the risk of a replaced program; it does not prove the system is clean. RFC 3227 Sections 2.2 and 5 ask for trusted programs on read-only media.`r`n"
+    return @{ Text = $text; Warnings = $warns }
+}
+
+function Save-CsVolatile([string]$Master, $Acq = $null, [int]$PcapSeconds = 0) {
+    # Collects the volatile state in the order of Get-CsVolatileSteps and returns the acquisition (rows, notes, steps).
+    $ErrorActionPreference = "Continue"   # partial output is better than none during live response
+    if (-not $Acq) { $Acq = New-CsAcquisition $Master "$env:USERNAME@$env:COMPUTERNAME" }
+    $admin = Test-CsAdmin
+    $steps = Get-CsVolatileSteps
+    foreach ($s in $steps) {                 # fingerprint every program first: milliseconds, never delays step 1
+        foreach ($it in $s.Items) {
+            if (-not $Acq.Tools.ContainsKey($it.Tool)) {
+                $f = Get-CsToolFile $it.Tool
+                $Acq.Tools[$it.Tool] = @{ Path = $f; Sha = $(if ($f) { (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() } else { "" }) }
+            }
+        }
+    }
+    $cap = $null
+    foreach ($s in $steps) {
+        $done = @()
+        foreach ($it in $s.Items) {
+            if ($it.Admin -and -not $admin) { [void]$Acq.Notes.Add("Step $($s.Step): $($it.File) skipped, it needs an elevated session."); continue }
+            try { $content = [string](& $it.Run) } catch { $content = "[Unavailable: $($_.Exception.Message)]" }
+            if (([string]$content).StartsWith("[Unavailable") -or -not $content.Trim()) {
+                $why = if ($content.Trim()) { ($content.Trim() -split "`n")[0] } else { "no output" }
+                [void]$Acq.Notes.Add("Step $($s.Step): $($it.File) $(if ($it.Core) { 'recorded as unavailable' } else { 'not collected' }) ($why).")
+                if (-not $it.Core) { continue }
+                if (-not $content.Trim()) { $content = "[Unavailable: no output]`r`n" }
+            }
+            [System.IO.File]::WriteAllText((Join-Path $Master $it.File), $content, $script:CsUtf8)
+            [void](Add-CsExhibit $Acq $it.File $it.Show $it.Tool)
+            $done += $it.File
+        }
+        if ($s.Step -eq 3) {
+            if ($PcapSeconds -le 0) { [void]$Acq.Notes.Add("Step 3: no packet capture (not asked). Recording traffic needs approval first (NIST SP 800-86 6.3.1): add -Pcap SECONDS when you have it.") }
+            elseif (-not $admin) { [void]$Acq.Notes.Add("Step 3: packet capture needs an elevated session.") }
+            else {
+                $cap = Start-CsCapture $Master ([Math]::Min($PcapSeconds, $script:CsPcapMaxSeconds))
+                if ($cap.Ok) { $done += "volatile_capture.etl (running $($cap.Seconds) s)" } else { [void]$Acq.Notes.Add($cap.Note); $cap = $null }
+            }
+        }
+        if ($s.Step -eq 5) {
+            [void]$Acq.Notes.Add("Step 5: open files are not listed: Windows has no built-in equivalent of lsof (Sysinternals handle.exe, by hand).")
+        }
+        if ($s.Step -eq 6) { $done += "not on this host (see the note on NetFlow)" }
+        if ($s.Step -eq 7) {
+            $meta = @()
+            foreach ($ln in $script:CsEventLogs) {
+                try {
+                    $l = Get-WinEvent -ListLog $ln -ErrorAction Stop
+                    $meta += [pscustomobject]@{ Log = $ln; Records = $l.RecordCount; Bytes = $l.FileSize; MaxBytes = $l.MaximumSizeInBytes; Mode = $l.LogMode; LastWrite = $l.LastWriteTime }
+                } catch { continue }
+                $name = "eventlog_" + ($ln -replace '[^A-Za-z0-9]+', '_') + ".evtx"
+                $dst = Join-Path $Master $name
+                $out = Invoke-CsNative (Get-CsSystemTool "wevtutil.exe") @("epl", $ln, $dst)
+                if (Test-Path -LiteralPath $dst) {
+                    if (-not $Acq.Tools.ContainsKey("exe:wevtutil.exe")) { $wf = Get-CsSystemTool "wevtutil.exe"; $Acq.Tools["exe:wevtutil.exe"] = @{ Path = $wf; Sha = $(if ($wf) { (Get-FileHash -LiteralPath $wf -Algorithm SHA256).Hash.ToLower() } else { "" }) } }
+                    [void](Add-CsExhibit $Acq $name "wevtutil epl `"$ln`" $name" "exe:wevtutil.exe"); $done += $name
+                } else { [void]$Acq.Notes.Add("Step 7: $ln not exported ($(($out.Trim() -split "`n")[0]))$(if (-not $admin) { '; the Security log needs an elevated session' }).") }
+            }
+            if ($meta) {
+                [System.IO.File]::WriteAllText((Join-Path $Master "volatile_eventlogs.txt"), (Format-CsText $meta), $script:CsUtf8)
+                [void](Add-CsExhibit $Acq "volatile_eventlogs.txt" "Get-WinEvent -ListLog" "cmdlet:Get-WinEvent"); $done += "volatile_eventlogs.txt"
+            }
+        }
+        [void]$Acq.Steps.Add(@{ Step = $s.Step; Title = $s.Title; Done = $done })
+    }
+    if ($cap) { Stop-CsCapture $Acq $cap }
+    $check = Get-CsToolCheck $Acq
+    [System.IO.File]::WriteAllText((Join-Path $Master "volatile_tool_check.txt"), $check.Text, $script:CsUtf8)
+    [void](Add-CsExhibit $Acq "volatile_tool_check.txt" "Get-FileHash; Get-AuthenticodeSignature (each program)" "cmdlet:Get-AuthenticodeSignature")
+    foreach ($w in $check.Warnings) { [void]$Acq.Notes.Add($w) }
+    if ($admin) {                             # immutable for everyone, as chattr +i on Linux; undo: icacls FILE /remove:d *S-1-1-0
+        $ic = Get-CsSystemTool "icacls.exe"; $bad = 0
+        foreach ($r in $Acq.Rows) { if (([string](Invoke-CsNative $ic @((Join-Path $Master $r.file), "/deny", "*S-1-1-0:(W,D)"))).StartsWith("[Unavailable")) { $bad++ } }
+        if ($bad) { [void]$Acq.Notes.Add("$bad exhibit(s) are read-only but could not be protected against deletion (icacls).") }
+    }
+    return $Acq
+}
+
+# ------------------------------------------------------------------ chain of custody after acquisition
+
+function Get-CsCasePaths([string]$Case) {
+    $root = (Resolve-Path -LiteralPath $Case).ProviderPath.TrimEnd('\', '/')
+    if ((Split-Path -Leaf $root) -eq "01_IMMUTABLE_MASTER") { $root = Split-Path -Parent $root }
+    return @{ Root = $root; Master = (Join-Path $root "01_IMMUTABLE_MASTER"); Id = (Split-Path -Leaf $root) }
+}
+
+function Test-CsMaster([string]$Master) {
+    # The exhibits of a case checked against ACQUISITION.sha256: @{ Ok; Changed; Missing }.
+    $res = @{ Ok = @(); Changed = @(); Missing = @() }
+    foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $Master "ACQUISITION.sha256"))) {
+        $parts = $line -split "  ", 2
+        if ($parts.Count -lt 2) { continue }
+        $p = Join-Path $Master $parts[1]
+        if (-not (Test-Path -LiteralPath $p)) { $res.Missing += $parts[1] }
+        elseif ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() -ne $parts[0]) { $res.Changed += $parts[1] }
+        else { $res.Ok += $parts[1] }
+    }
+    return $res
+}
+
+function Add-CsCustodyRow([string]$Root, $Row) {
+    $p = Join-Path $Root "CUSTODY.log"
+    if (-not (Test-Path -LiteralPath $p)) { [System.IO.File]::AppendAllText($p, "# CyberShield DFIR custody log | $($script:CsCustodyColumns -join "`t")`n", $script:CsUtf8) }
+    $line = ($script:CsCustodyColumns | ForEach-Object { (([string]$Row[$_]) -replace "\s+", " ").Trim() }) -join "`t"
+    [System.IO.File]::AppendAllText($p, "$line`n", $script:CsUtf8)
+}
+
+function Invoke-CsCustodyTransfer([string]$Case, [string]$To, [string]$Purpose) {
+    # Copies a case to -To, only if it still matches its acquisition digests; checks every file on arrival; records the
+    # movement in CUSTODY.log (in the case and in the copy) and in the vault. Returns @{ Ok; Lines }.
+    if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $Case "01_IMMUTABLE_MASTER") "ACQUISITION.sha256")) -and
+        -not (Test-Path -LiteralPath (Join-Path $Case "ACQUISITION.sha256"))) {
+        return @{ Ok = $false; Lines = @("[ERROR] $Case is not a CyberShield case (no 01_IMMUTABLE_MASTER\ACQUISITION.sha256).") }
+    }
+    $c = Get-CsCasePaths $Case
+    $Purpose = ($Purpose -replace "\s+", " ").Trim()
+    if ($Purpose.Length -lt 5) { return @{ Ok = $false; Lines = @("[ERROR] Say why the evidence moves: -Purpose `"...`" (the custody record must state the purpose).") } }
+    if (-not (Test-Path -LiteralPath $To -PathType Container)) { return @{ Ok = $false; Lines = @("[ERROR] $To not found: is the disk connected?") } }
+    $dest = (Resolve-Path -LiteralPath $To).ProviderPath.TrimEnd('\', '/')
+    if ($dest -eq $c.Root -or $dest.StartsWith($c.Root + [System.IO.Path]::DirectorySeparatorChar)) { return @{ Ok = $false; Lines = @("[ERROR] The destination is inside the case itself.") } }
+    $target = Join-Path $dest $c.Id
+    if (Test-Path -LiteralPath $target) { return @{ Ok = $false; Lines = @("[ERROR] $target already exists: a copy is never overwritten. Use another folder.") } }
+    $who = "$env:USERNAME@$env:COMPUTERNAME"
+    $chk = Test-CsMaster $c.Master
+    if ($chk.Changed.Count -or $chk.Missing.Count) {
+        try { Write-TamperEvidentLog 0 "SEALED" "-" "Custody check failed: $($c.Id) CHANGED:$($chk.Changed.Count) MISSING:$($chk.Missing.Count) BY:$who" $null $false | Out-Null } catch { }
+        return @{ Ok = $false; Lines = @("[ERROR] The master no longer matches its acquisition digests ($($chk.Changed.Count) changed, $($chk.Missing.Count) missing: $((@($chk.Changed) + @($chk.Missing) | Select-Object -First 5) -join ', ')). Nothing was copied, and the failed check is in the vault. Treat this as an integrity incident.") }
+    }
+    $files = @(Get-ChildItem -LiteralPath $c.Root -Recurse -File | ForEach-Object { $_.FullName.Substring($c.Root.Length + 1) } | Sort-Object)
+    $before = @{}; foreach ($rel in $files) { $before[$rel] = (Get-FileHash -LiteralPath (Join-Path $c.Root $rel) -Algorithm SHA256).Hash.ToLower() }
+    Copy-Item -LiteralPath $c.Root -Destination $target -Recurse
+    $bad = @(); $manifest = @()
+    foreach ($rel in $files) {
+        $p = Join-Path $target $rel
+        $h = if (Test-Path -LiteralPath $p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() } else { "" }
+        if ($h -ne $before[$rel]) { $bad += $rel }
+        $manifest += "$h  $($rel -replace '\\', '/')"
+    }
+    $manPath = Join-Path $target ("TRANSFER-" + (Get-UtcStamp "yyyyMMddTHHmmssZ") + ".sha256")
+    [System.IO.File]::WriteAllText($manPath, (($manifest -join "`n") + "`n"), $script:CsUtf8)
+    $msha = (Get-FileHash -LiteralPath $manPath -Algorithm SHA256).Hash.ToLower()
+    Get-ChildItem -LiteralPath (Join-Path $target "01_IMMUTABLE_MASTER") -File | ForEach-Object { $_.IsReadOnly = $true }
+    (Get-Item -LiteralPath $manPath).IsReadOnly = $true
+    $result = if ($bad.Count) { "MISMATCH $($bad.Count) of $($files.Count)" } else { "OK $($files.Count)/$($files.Count) verified" }
+    $row = @{ utc = (Get-UtcStamp "yyyy-MM-ddTHH:mm:ss.fffZ"); action = "transfer (copy)"; by = $who; from = (Get-CsStorageLabel $c.Root)
+              to = (Get-CsStorageLabel $target); purpose = $Purpose; files = $files.Count; result = $result; manifest_sha256 = $msha }
+    Add-CsCustodyRow $c.Root $row
+    Add-CsCustodyRow $target $row
+    try { Write-TamperEvidentLog 0 "SEALED" "-" "Custody transfer: $($c.Id) FILES:$($files.Count) RESULT:$(if ($bad.Count) { 'MISMATCH' } else { 'OK' }) TO:$($target -replace ' ', '_') BY:$who MANIFEST_SHA256:$msha" $null $false | Out-Null }
+    catch { Write-Warning "Transfer not recorded in the vault: $($_.Exception.Message)" }
+    $head = if ($bad.Count) { "[MISMATCH] $($c.Id): $($files.Count) file(s) copied to $target, $($bad.Count) differ: $(($bad | Select-Object -First 5) -join ', ')." } else { "[OK] $($c.Id): $($files.Count) file(s) copied to $target, each one checked on arrival." }
+    return @{ Ok = ($bad.Count -eq 0); Lines = @($head, "  from: $($row.from)", "  to:   $($row.to)", "  why:  $Purpose",
+                                                 "  manifest of the copy: $manPath (SHA-256 $msha)", "Recorded in CUSTODY.log (in the case and in the copy) and in the vault.") }
+}
+
+function Get-CsCustodyText([string]$Case) {
+    # The whole chain of custody of one case, checked now. Returns @{ Code; Text }.
+    if (-not (Test-Path -LiteralPath $Case)) { return @{ Code = 2; Text = "[ERROR] $Case not found." } }
+    $c = Get-CsCasePaths $Case
+    if (-not (Test-Path -LiteralPath (Join-Path $c.Master "ACQUISITION.sha256"))) { return @{ Code = 2; Text = "[ERROR] $($c.Root) is not a CyberShield case (no 01_IMMUTABLE_MASTER\ACQUISITION.sha256)." } }
+    $out = @("CHAIN OF CUSTODY: $($c.Id)", "Kept on: $(Get-CsStorageLabel $c.Root)", "", "ACQUISITION (what, when, from where, with which tool, by whom, SHA-256)")
+    $logPath = Join-Path $c.Master "ACQUISITION.log"
+    if (Test-Path -LiteralPath $logPath) {
+        $lines = [System.IO.File]::ReadAllLines($logPath)
+        $cols = ($lines[0] -split " \| ", 2)[-1] -split "`t"
+        foreach ($l in ($lines | Select-Object -Skip 1)) {
+            $v = $l -split "`t"; $r = @{}
+            for ($i = 0; $i -lt [Math]::Min($cols.Count, $v.Count); $i++) { $r[$cols[$i]] = $v[$i] }
+            $sha = [string]$r["sha256"]; $short = if ($sha.Length -ge 16) { $sha.Substring(0, 16) } else { $sha }
+            $when = if ($r["started_utc"]) { "$($r['started_utc']) -> $($r['utc'])" } else { $r["utc"] }
+            $out += "  $($r['exhibit'])  $when  $($r['file'])  SHA-256 $short...  by $($r['collected_by'])"
+            if ($r["source"] -or $r["tool"]) { $out += "        from $($r['source']); tool $($r['tool'])" }
+        }
+    }
+    $chk = Test-CsMaster $c.Master
+    $n = $chk.Ok.Count + $chk.Changed.Count + $chk.Missing.Count
+    $line = "INTEGRITY NOW: $($chk.Ok.Count) of $n exhibit(s) match their acquisition digests"
+    if ($chk.Changed.Count) { $line += "; CHANGED: $($chk.Changed -join ', ')" }
+    if ($chk.Missing.Count) { $line += "; MISSING: $($chk.Missing -join ', ')" }
+    $out += @("", $line, "", "MOVEMENTS (CUSTODY.log)")
+    $cl = Join-Path $c.Root "CUSTODY.log"
+    $moves = @()
+    if (Test-Path -LiteralPath $cl) { $moves = @([System.IO.File]::ReadAllLines($cl) | Select-Object -Skip 1) }
+    foreach ($m in $moves) {
+        $v = $m -split "`t"; $r = @{}
+        for ($i = 0; $i -lt [Math]::Min($script:CsCustodyColumns.Count, $v.Count); $i++) { $r[$script:CsCustodyColumns[$i]] = $v[$i] }
+        $out += @("  $($r['utc'])  $($r['action']) by $($r['by']): $($r['result'])", "        from $($r['from'])", "        to   $($r['to'])", "        why  $($r['purpose'])")
+    }
+    if (-not $moves) { $out += "  none since acquisition" }
+    try {
+        $seals = @([System.IO.File]::ReadAllLines((Get-CsPaths).Log) | Where-Object { $_ -like "*$($c.Id)*" } | ForEach-Object { (($_ -split "\] \[-\] ", 2)[-1] -split " \| PREV_HASH")[0] })
+        $out += @("", "IN THE VAULT") + @($seals | Select-Object -Last 10 | ForEach-Object { "  $_" })
+    } catch { $out += @("", "IN THE VAULT: not readable (run elevated)") }
+    $code = if ($chk.Changed.Count -or $chk.Missing.Count) { 2 } else { 0 }
+    return @{ Code = $code; Text = ($out -join "`n") }
+}
+
+function ConvertTo-CsEvidenceHtml($Acq) {
+    # The report's sections for a collection: order of collection, exhibits with their custody fields, deviations.
+    $steps = ($Acq.Steps | ForEach-Object { "<tr><td>$($_.Step)</td><td>$(ConvertTo-HtmlSafe $_.Title)</td><td>$(ConvertTo-HtmlSafe $(if ($_.Done) { $_.Done -join ', ' } else { 'nothing collected in this step (see Deviations from procedure)' }))</td></tr>" }) -join ""
+    $ex = ($Acq.Rows | ForEach-Object {
+        $when = if ($_.started_utc) { "$($_.started_utc)<br>to $($_.utc)" } else { $_.utc }
+        $tool = "$(ConvertTo-HtmlSafe $_.tool)$(if ($_.tool_sha256) { '<br><small>SHA-256 ' + $_.tool_sha256 + '</small>' })"
+        "<tr><td>$($_.exhibit)</td><td>$when</td><td><b>$(ConvertTo-HtmlSafe $_.file)</b><br><small>From: $(ConvertTo-HtmlSafe $_.source)</small></td><td>$($_.bytes)</td><td><code>$($_.sha256)</code></td><td><code>$(ConvertTo-HtmlSafe $_.command)</code><br>$tool</td></tr>"
+    }) -join ""
+    $dev = if ($Acq.Notes.Count) { "<ul>" + (($Acq.Notes | ForEach-Object { "<li>$(ConvertTo-HtmlSafe $_)</li>" }) -join "") + "</ul>" } else { "<p>None recorded.</p>" }
+    return "<h3>Order of collection: most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1 applied to the network; NIST SP 800-86 5.2.1)</h3>" +
+           "<table><tr><th>Step</th><th>What and why</th><th>Collected</th></tr>$steps</table>" +
+           "<p>$(ConvertTo-HtmlSafe $script:CsNetflowNote)</p>" +
+           "<h3>Exhibits and acquisition log (NIST SP 800-86 3.1.2; ISO/IEC 27037:2012 6.1)</h3>" +
+           "<p>Each exhibit was hashed the moment it was written and made read-only. Recorded in ACQUISITION.log and ACQUISITION.sha256. Collected by $(ConvertTo-HtmlSafe $Acq.Collector). Kept on: $(ConvertTo-HtmlSafe $Acq.Stored).</p>" +
+           "<table><tr><th>Exhibit</th><th>UTC</th><th>File and source</th><th>Bytes</th><th>SHA-256</th><th>Command and tool</th></tr>$ex</table>" +
+           "<h3>Deviations from procedure</h3>$dev"
+}
+
+function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir = "", [int]$PcapSeconds = 0) {
     # Mode: incident | volatile | custody. Returns the HTML report path.
     $cfg = Get-CsConfig
     $tsId = Get-UtcStamp "yyyyMMdd-HHmmss-fffZ"; $utcNow = Get-UtcStamp "yyyy-MM-dd HH:mm:ss UTC"
@@ -728,7 +1157,7 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     $ruleId = ([string]$Alert.id) -replace '[^A-Za-z0-9-]', ''
     if (-not $ruleId) { $ruleId = "manual" }
     $caseId = "CASE-$ruleId-$tsId"
-    $outDir = Join-Path $base "Relatorios-SOC"; $caseDir = Join-Path $base $caseId
+    $outDir = Join-Path $base "SOC-Reports"; $caseDir = Join-Path $base $caseId
     $master = Join-Path $caseDir "01_IMMUTABLE_MASTER"; $work = Join-Path $caseDir "02_WORKING_COPY"
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     $iocs = Extract-IoCs $Alert.details
@@ -748,10 +1177,10 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
     $body = ""
     if ($Mode -eq "volatile" -or $Mode -eq "custody") {
         New-Item -ItemType Directory -Force -Path $master, $work | Out-Null
-        Save-CsVolatile $master
-        # Hashed at acquisition, file by file: live state changes constantly, so only the digest taken then proves the file was not altered later.
-        $acq = @(Get-Content -LiteralPath (Join-Path $master "ACQUISITION.sha256"))
-        $body += "<h3>Volatile state, most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 Section 2.1)</h3><p>1 TCP connections and UDP endpoints, 2 neighbour (ARP) cache and routes, 4 sessions and processes saved to <code>$(ConvertTo-HtmlSafe $master)</code> and hashed right after acquisition (ACQUISITION.sha256). Process memory was not dumped (use a dedicated tool such as ProcDump or WinPmem, and hash its output at once). Not collected here: 3 packet capture (only with approval to record traffic, NIST SP 800-86 6.3.1), 5 logs held in memory, 6 NetFlow (kept by the router or switch: ask for an export of the incident window), 7 event logs on disk (export them with wevtutil epl).</p><pre>$(ConvertTo-HtmlSafe ($acq -join "`n"))</pre>"
+        $acqObj = Save-CsVolatile $master $null $PcapSeconds
+        $rows["Exhibits"] = "$($acqObj.Rows.Count), hashed at acquisition and read-only (ACQUISITION.log, ACQUISITION.sha256)"
+        $body += ConvertTo-CsEvidenceHtml $acqObj
+        $body += "<p>Process memory was not dumped (WinPmem or ProcDump by hand, hashing their output at once). Chain of custody: Invoke the engine with -Custody `"$(ConvertTo-HtmlSafe $caseDir)`" to show and check it.</p>"
     }
     if ($Mode -eq "custody") {
         $manifest = @(); $verif = @()
@@ -761,7 +1190,7 @@ function Export-ForensicBrief([string]$Mode, [hashtable]$Alert, [string]$BaseDir
             Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
             $ok = ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLower() -eq $h)
             $verif += "$($f.Name): $(if ($ok) { 'OK' } else { 'MISMATCH' }) (working copy re-hashed)"
-            $f.IsReadOnly = $true
+            if (-not $f.IsReadOnly) { $f.IsReadOnly = $true }   # exhibits are already read-only (and protected, elevated)
             $manifest += "$h  $($f.Name)"
         }
         $manPath = Join-Path $master "CHAIN-OF-CUSTODY.sha256"
@@ -939,7 +1368,7 @@ function Show-TriageConsole([hashtable]$Alert, $Cfg) {
         (& $f "BoxRam").Text = "$ev`nNew-Item -ItemType Directory -Force `"`$Case\01_IMMUTABLE_MASTER`", `"`$Case\02_WORKING_COPY`"`n# Most volatile first (ISO/IEC 27037 6.8; RFC 3227 2.1): 1 sessions, 2 neighbours and routes, 4 sessions and processes`nGet-NetTCPConnection | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_network.txt`"`nGet-NetUDPEndpoint | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_udp_endpoints.txt`"`nGet-NetNeighbor | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_arp_cache.txt`"`nGet-NetRoute | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_routes.txt`"`nquser | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_sessions.txt`"`nGet-Process | Select Id,ProcessName,Path | Out-File `"`$Case\01_IMMUTABLE_MASTER\volatile_processes.txt`"`n`n# Hash at once (memory changes constantly; only the digest taken now proves the file was not altered later)`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\volatile_*`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`"`n`n# Process memory (manual, Sysinternals): procdump -ma <PID> `"`$Case\01_IMMUTABLE_MASTER`"`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER\*.dmp`" | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Add-Content `"`$Case\01_IMMUTABLE_MASTER\ACQUISITION.sha256`""
         (& $f "BoxCus").Text = "$ev`nGet-ChildItem `"`$Case\01_IMMUTABLE_MASTER`" -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { `"`$(`$_.Hash.ToLower())  `$(Split-Path -Leaf `$_.Path)`" } | Set-Content `"`$Case\CHAIN-OF-CUSTODY.sha256`"`nCopy-Item `"`$Case\01_IMMUTABLE_MASTER\*`" `"`$Case\02_WORKING_COPY`"`nattrib +R `"`$Case\01_IMMUTABLE_MASTER\*`"`n`n" +
             $("# Report: the hash and the vault seal are done at export (elevated console); verify before handing it over:") +
-            "`n`$Report = Get-ChildItem `"$(Get-CsEvidenceBase $Cfg)\Relatorios-SOC\*.html`" | Sort-Object LastWriteTime | Select-Object -Last 1`n" +
+            "`n`$Report = Get-ChildItem `"$(Get-CsEvidenceBase $Cfg)\SOC-Reports\*.html`" | Sort-Object LastWriteTime | Select-Object -Last 1`n" +
             "Get-Content `"`$(`$Report.FullName).sha256`"; (Get-FileHash `$Report.FullName -Algorithm SHA256).Hash.ToLower()`n" +
             "& `"$env:ProgramFiles\CyberShield\cybershield_win.ps1`" -VerifyReport `$Report.FullName"
         (& $f "BtnClose").Content = "Close"
@@ -983,6 +1412,18 @@ if ($VerifyReport) { $r = Test-CsReport $VerifyReport; Write-Host $r.Message; ex
 if ($Block) { $r = Block-AttackerIP $Block; Write-Host $r.Message; if ($r.Ok) { exit 0 } else { exit 1 } }
 if ($Monitor) { Invoke-CsMonitor; exit 0 }
 if ($Intel) { Show-CsIntel; exit 0 }
+if ($Custody) { $r = Get-CsCustodyText $Custody; Write-Host $r.Text; exit $r.Code }
+if ($CustodyTransfer) {
+    if (-not $To) { Write-Host "Add -To DIR (where the case is copied) and -Purpose `"why`"."; exit 1 }
+    $r = Invoke-CsCustodyTransfer $CustodyTransfer $To $Purpose; Write-Host ($r.Lines -join "`n"); if ($r.Ok) { exit 0 } else { exit 1 }
+}
+if ($Volatile) {
+    if (-not (Test-CsAdmin)) { Write-Host "Run from an elevated PowerShell: several steps (packet capture, Security log, drivers) need it."; exit 1 }
+    if (-not (Test-Path -LiteralPath $Volatile -PathType Container)) { Write-Host "[ERROR] $Volatile not found: is the disk connected?"; exit 1 }
+    if ($Pcap -and ($Pcap -lt 1 -or $Pcap -gt $CsPcapMaxSeconds)) { Write-Host "[ERROR] -Pcap takes 1 to $CsPcapMaxSeconds seconds."; exit 1 }
+    $out = Export-ForensicBrief "volatile" @{ id = "manual"; title = "Volatile state collection" } $Volatile $Pcap
+    Write-Host "Report: $out"; exit 0
+}
 if ($List -or $Triage) {
     $alerts = @(Get-CsAlerts ([Math]::Max($Index, 10)))
     if ($alerts.Count -eq 0) { Write-Host "No queued alerts."; exit 0 }
