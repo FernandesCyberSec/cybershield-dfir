@@ -716,6 +716,7 @@ function Get-CsEvidenceBase($Cfg) {
 # ISO/IEC 27037:2012 6.1); every later movement in CUSTODY.log. Works in Windows PowerShell 5.1 and PowerShell 7.
 
 $CsPcapMaxSeconds = 600
+$CsDenyChange = "*S-1-1-0:(DE,WD,AD,WEA,WA)"   # Everyone: no delete, write, append or attribute change; reading stays allowed
 $CsPcapSnapLen = 128          # bytes kept per packet: headers, not content (GDPR Art. 5(1)(c))
 $CsAcqColumns = @("exhibit", "utc", "file", "bytes", "sha256", "command", "collected_by", "source", "tool", "tool_sha256", "stored_on", "started_utc")
 $CsCustodyColumns = @("utc", "action", "by", "from", "to", "purpose", "files", "result", "manifest_sha256")
@@ -1005,8 +1006,10 @@ function Save-CsVolatile([string]$Master, $Acq = $null, [int]$PcapSeconds = 0) {
     [void](Add-CsExhibit $Acq "volatile_tool_check.txt" "Get-FileHash; Get-AuthenticodeSignature (each program)" "cmdlet:Get-AuthenticodeSignature")
     foreach ($w in $check.Warnings) { [void]$Acq.Notes.Add($w) }
     if ($admin) {                             # immutable for everyone, as chattr +i on Linux; undo: icacls FILE /remove:d *S-1-1-0
+        # Deny only the rights that change or delete (delete, write data, append, write extended attributes, write
+        # attributes). Not the generic (W): it includes SYNCHRONIZE, which Windows also asks for to open a file just to read.
         $ic = Get-CsSystemTool "icacls.exe"; $bad = 0
-        foreach ($r in $Acq.Rows) { if (([string](Invoke-CsNative $ic @((Join-Path $Master $r.file), "/deny", "*S-1-1-0:(W,D)"))).StartsWith("[Unavailable")) { $bad++ } }
+        foreach ($r in $Acq.Rows) { if (([string](Invoke-CsNative $ic @((Join-Path $Master $r.file), "/deny", $script:CsDenyChange))).StartsWith("[Unavailable")) { $bad++ } }
         if ($bad) { [void]$Acq.Notes.Add("$bad exhibit(s) are read-only but could not be protected against deletion (icacls).") }
     }
     return $Acq

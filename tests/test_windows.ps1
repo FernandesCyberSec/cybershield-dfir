@@ -11,6 +11,7 @@ $env:CYBERSHIELD_EVIDENCE_DIR = Join-Path $tmp "evidence"
 # Off Windows (pwsh on Linux), the Windows-only cmdlets and programs are replaced by fakes with realistic output, so the
 # logic (order, digests, custody, deviations) is tested here; on Windows (CI) the real ones run.
 $onWindows = ($PSVersionTable.PSVersion.Major -le 5) -or $IsWindows
+$script:icaclsRights = @()
 if (-not $onWindows) {
     $script:fakeSys = Join-Path $tmp "System32"
     New-Item -ItemType Directory -Path $script:fakeSys | Out-Null
@@ -26,7 +27,7 @@ if (-not $onWindows) {
                 if ($Arguments[0] -eq "stop") { [System.IO.File]::WriteAllBytes($script:etl, [byte[]](1, 2, 3)); return "Flushing logs..." }
                 if ($Arguments[0] -eq "etl2pcap") { [System.IO.File]::WriteAllBytes($Arguments[3], [byte[]](10, 13)); return "Processed 3 packets" }
             }
-            "icacls.exe" { return "processed file: $($Arguments[0])" }
+            "icacls.exe" { $script:icaclsRights += @($Arguments[2]); return "processed file: $($Arguments[0])" }
         }
         return "[Unavailable: unknown program]"
     }
@@ -238,6 +239,10 @@ try {
     Assert ($chk.Ok.Count -eq $files.Count -and $chk.Changed.Count -eq 0) "custody: every exhibit matches its acquisition digest ($($chk.Ok.Count))"
     Assert (-not (Get-ChildItem -LiteralPath $vm -File | Where-Object { $files -contains $_.Name -and -not $_.IsReadOnly })) "custody: exhibits are read-only once hashed"
     Assert ($acqV.Rows[0].source -like "*: TCP connection table*" -and $acqV.Rows[0].stored_on) "custody: from where and where kept are recorded"
+    $unreadable = @($files | Where-Object { try { [void](Get-FileHash -LiteralPath (Join-Path $vm $_) -Algorithm SHA256 -ErrorAction Stop); $false } catch { $true } })
+    Assert ($unreadable.Count -eq 0) "custody: every protected exhibit can still be read and hashed ($($unreadable -join ', '))"
+    Assert ($CsDenyChange -notmatch "\(W[,)]" -and $CsDenyChange -notmatch "[(,]S[,)]" -and $CsDenyChange -like "*DE*") "custody: the protection denies changes and deletion, never SYNCHRONIZE (which reading needs)"
+    if (-not $onWindows) { Assert (@($script:icaclsRights | Select-Object -Unique) -join "" -eq $CsDenyChange) "custody: icacls is given exactly those rights" }
     $tc = [System.IO.File]::ReadAllText((Join-Path $vm "volatile_tool_check.txt"))
     Assert ($tc -like "*Authenticode*" -and $tc -like "*Limits:*") "tool check: signatures and their limits"
     if ($onWindows) {
