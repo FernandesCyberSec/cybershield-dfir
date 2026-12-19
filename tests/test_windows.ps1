@@ -259,7 +259,15 @@ try {
         Assert (@($acqV.Notes | Where-Object { $_ -like "*AppInit_DLLs forces*" }).Count -eq 1) "tool check: AppInit_DLLs is a warning"
         Assert (@($acqV.Notes | Where-Object { $_ -like "quser*HashMismatch*" }).Count -eq 1) "tool check: a bad signature is a warning"
         Assert (@($acqV.Notes | Where-Object { $_ -like "Step 5: open files*" }).Count -eq 1) "deviation: no lsof on Windows is said, not hidden"
+        Assert (@($acqV.Notes | Where-Object { $_ -like "Step 7: Microsoft-Windows-Sysmon/Operational is not present*Sysmon is not installed*" }).Count -eq 1) "deviation: a missing Sysmon log is said, not skipped silently"
     }
+    # PowerShell 7's generated proxy for a Windows-only module is not the program: the real module is checked
+    $realMod = Join-Path $tmp "ConfigDefender.psd1"; [System.IO.File]::WriteAllText($realMod, "@{}")
+    $origModuleFile = ${function:Get-CsModuleFile}
+    function Get-CsModuleFile([string]$Name) { if ($Name -eq "ConfigDefender") { return $realMod }; return "" }
+    Assert ((Resolve-CsModulePath "C:\Users\x\AppData\Local\Temp\remoteIpMoProxy_ConfigDefender_1.0_localhost_ba5c\remoteIpMoProxy_ConfigDefender_1.0_localhost_ba5c.psm1") -eq $realMod) "tool check: a PowerShell 7 module proxy resolves to the real module"
+    Assert ((Resolve-CsModulePath $realMod) -eq $realMod -and (Resolve-CsModulePath (Join-Path $tmp "none.psm1")) -eq "") "tool check: other module paths are kept as they are"
+    ${function:Get-CsModuleFile} = $origModuleFile
     $html = ConvertTo-CsEvidenceHtml $acqV
     Assert ($html -like "*Order of collection*" -and $html -like "*Deviations from procedure*" -and $html -like "*NetFlow*") "report: order, exhibits and deviations"
 

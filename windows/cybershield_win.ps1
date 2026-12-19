@@ -806,12 +806,29 @@ function Get-CsVolatileSteps {
 
 $CsNetflowNote = "Step 6 (NetFlow and session metadata) is not on this host: flow records are kept by the router, switch, firewall or flow collector, for as long as that device is set to keep them (check its retention; do not assume). Ask its owner for an export of the incident window now, before it rotates."
 
+function Get-CsModuleFile([string]$Name) {
+    # The installed module's own file (its signed manifest), wherever the running session loaded it from.
+    $m = $null
+    try { $m = Get-Module -ListAvailable -Name $Name -SkipEditionCheck -ErrorAction Stop | Select-Object -First 1 }
+    catch { $m = Get-Module -ListAvailable -Name $Name -ErrorAction SilentlyContinue | Select-Object -First 1 }   # 5.1: no -SkipEditionCheck
+    if ($m -and $m.Path -and (Test-Path -LiteralPath $m.Path)) { return $m.Path }
+    return ""
+}
+
+function Resolve-CsModulePath([string]$Path) {
+    # PowerShell 7 loads Windows-only modules (Defender, ...) through a generated, unsigned proxy in %TEMP%
+    # (remoteIpMoProxy_<Module>_<version>_localhost_<guid>.psm1). The program that runs is the real module: check that one.
+    if ($Path -match 'remoteIpMoProxy_(.+?)_\d') { $real = Get-CsModuleFile $Matches[1]; if ($real) { return $real } }
+    if ($Path -and (Test-Path -LiteralPath $Path)) { return $Path }
+    return ""
+}
+
 function Get-CsToolFile([string]$Tool) {
     # The file behind a tool: a System32 program, or the module file of a cmdlet.
     if ($Tool -like "exe:*") { return Get-CsSystemTool $Tool.Substring(4) }
     if ($Tool -like "cmdlet:*") {
         $c = Get-Command $Tool.Substring(7) -ErrorAction SilentlyContinue
-        if ($c -and $c.Module -and $c.Module.Path -and (Test-Path -LiteralPath $c.Module.Path)) { return $c.Module.Path }
+        if ($c -and $c.Module -and $c.Module.Path) { $r = Resolve-CsModulePath $c.Module.Path; if ($r) { return $r } }
         if ($c -and $c.DLL -and (Test-Path -LiteralPath $c.DLL)) { return $c.DLL }
     }
     return ""
@@ -984,7 +1001,10 @@ function Save-CsVolatile([string]$Master, $Acq = $null, [int]$PcapSeconds = 0) {
                 try {
                     $l = Get-WinEvent -ListLog $ln -ErrorAction Stop
                     $meta += [pscustomobject]@{ Log = $ln; Records = $l.RecordCount; Bytes = $l.FileSize; MaxBytes = $l.MaximumSizeInBytes; Mode = $l.LogMode; LastWrite = $l.LastWriteTime }
-                } catch { continue }
+                } catch {
+                    $why = if ($ln -like "*Sysmon*") { " (Sysmon is not installed)" } else { "" }
+                    [void]$Acq.Notes.Add("Step 7: $ln is not present on this computer$why`: nothing to export."); continue
+                }
                 $name = "eventlog_" + ($ln -replace '[^A-Za-z0-9]+', '_') + ".evtx"
                 $dst = Join-Path $Master $name
                 $out = Invoke-CsNative (Get-CsSystemTool "wevtutil.exe") @("epl", $ln, $dst)
