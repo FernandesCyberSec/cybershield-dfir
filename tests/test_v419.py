@@ -95,7 +95,7 @@ def test_exhibits_and_extra_digests(tmp_path, monkeypatch):
     for algo in ("sha256", "md5", "sha1"):
         assert (tmp_path / f"ACQUISITION.{algo}").read_text().count("\n") == 2
     head = (tmp_path / "ACQUISITION.log").read_text().splitlines()[0]
-    assert head.startswith("# CyberShield DFIR acquisition log | exhibit") and head.endswith("md5\tsha1")
+    assert head.startswith("# CyberShield DFIR acquisition log | exhibit") and head.endswith("md5\tsha1\tsource\ttool\ttool_sha256\tstored_on\tstarted_utc")
     t = cs.REPORT_TEXT["EN"]
     assert "SHA-256 is the reference digest. MD5 and SHA-1 are" in cs.hash_note(t, ("md5", "sha1"))
     assert "SHA-1 is" in cs.hash_note(t, ("sha1",)) and cs.hash_note(t, ()) == ""

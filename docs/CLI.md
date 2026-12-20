@@ -8,34 +8,36 @@ The same text as `cybershield --help` and `cybershield --commands`.
 ```text
 usage: cybershield [-h] [--daemon] [--verify] [--list [N]] [--ack REF] [--close REF] [--blackbox-verify]
                    [--timeline] [--intel [{status,on,off}]] [--intel-hunt] [--stix-export FILE]
-                   [--import-logs DIR] [--timeline-csv FILE] [--install-avml] [--memory-image DIR]
-                   [--offline-copy DIR] [--evidence REF] [--close-rule RULE] [--prove-it [RULE ...]]
-                   [--proofs] [--attack-map [FILE]] [--reopen REF] [--cases] [--quarantine PATH]
-                   [--restore QID] [--quarantine-list] [--metrics] [--triage [N]] [--demo] [--block IP]
-                   [--seal-report FILE] [--opensnitch-logging] [--set-auto-open SCORE]
-                   [--verify-report FILE] [--timestamp-report FILE] [--sign-report FILE]
-                   [--review-report FILE] [--supplement FILE] [--reports] [--report-guide] [--coverage]
-                   [--top N] [--actors] [--explain RULE] [--scan {quick,full}] [--dashboard] [--doctor]
-                   [--notify] [--version] [--update-content [PACK]] [--check-content [PACK]]
-                   [--rollback-content] [--trust-content-key FILE.pub] [--case-studies] [--replay CASE]
-                   [--academy [MODULE]] [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]]
-                   [--except RULE] [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE]
-                   [--controls [CTL-ID]] [--set-evidence-dir FOLDER] [--archive-evidence FOLDER]
-                   [--risks [RSK-ID]] [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia]
-                   [--bia-set AST-ID] [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]]
-                   [--fair-set RSK-ID] [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]]
-                   [--detection-health] [--log-origin [HOURS]] [--log-review]
-                   [--host-accept FILE [FILE ...]] [--alerts-ask QUESTION] [--summary [DAY]] [--leads]
-                   [--lead-confirm L-ID] [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui]
-                   [--cite ID] [--framing {business,home,nis2}] [--findings] [--commands]
-                   [--assistant-setup] [--assistant-status] [--assistant-harden] [--assistant-verify]
-                   [--session-story SES] [--session-start SESSION_START] [--report-coverage FILE]
-                   [--assistant-redteam] [--ask QUESTION] [--assistant-eval [N]] [--insurance]
-                   [--third-parties] [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]]
-                   [--treat RSK-ID] [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
+                   [--import-logs DIR] [--timeline-csv FILE] [--install-avml] [--volatile DIR]
+                   [--memory-image DIR] [--custody CASE] [--custody-transfer CASE] [--offline-copy DIR]
+                   [--evidence REF] [--close-rule RULE] [--prove-it [RULE ...]] [--proofs]
+                   [--attack-map [FILE]] [--reopen REF] [--cases] [--quarantine PATH] [--restore QID]
+                   [--quarantine-list] [--metrics] [--triage [N]] [--demo] [--block IP] [--seal-report FILE]
+                   [--opensnitch-logging] [--set-auto-open SCORE] [--verify-report FILE]
+                   [--timestamp-report FILE] [--sign-report FILE] [--review-report FILE] [--supplement FILE]
+                   [--reports] [--report-guide] [--coverage] [--top N] [--actors] [--explain RULE]
+                   [--scan {quick,full}] [--dashboard] [--doctor] [--notify] [--version]
+                   [--update-content [PACK]] [--check-content [PACK]] [--rollback-content]
+                   [--trust-content-key FILE.pub] [--case-studies] [--replay CASE] [--academy [MODULE]]
+                   [--lesson RULE|ALERT] [--glossary [TERM]] [--lab [RULE]] [--except RULE]
+                   [--unexcept EXC-ID] [--exceptions] [--playbook ALERT|RULE] [--controls [CTL-ID]]
+                   [--set-evidence-dir FOLDER] [--archive-evidence FOLDER] [--risks [RSK-ID]]
+                   [--risk-centre [RSK-ID]] [--risk-centre-gui [RSK-ID]] [--bia] [--bia-set AST-ID]
+                   [--gap-analysis [{ALL,CIS,ISO27001,CSF}]] [--fair [RSK-ID]] [--fair-set RSK-ID]
+                   [--host-analyse [{quick,deep}]] [--host-review FILE [FILE ...]] [--detection-health]
+                   [--log-origin [HOURS]] [--log-review] [--host-accept FILE [FILE ...]]
+                   [--alerts-ask QUESTION] [--summary [DAY]] [--leads] [--lead-confirm L-ID]
+                   [--lead-reject L-ID] [--desktop-icon [{add,remove}]] [--host-gui] [--cite ID]
+                   [--framing {business,home,nis2}] [--findings] [--commands] [--assistant-setup]
+                   [--assistant-status] [--assistant-harden] [--assistant-verify] [--session-story SES]
+                   [--session-start SESSION_START] [--report-coverage FILE] [--assistant-redteam]
+                   [--ask QUESTION] [--assistant-eval [N]] [--insurance] [--third-parties]
+                   [--third-party-set TP-ID] [--risk-standards] [--risk-report [FILE]] [--treat RSK-ID]
+                   [--appetite {Low,Medium,High}] [--privacy-scan] [--risk-profile]
                    [--learn-level {beginner,practitioner,expert,auto}] [--think-first {on,off}]
                    [--maintenance MINUTES] [--seal] [--decoys] [--changes] [--explained] [--disclaimer]
-                   [--verdict {benign,fp,tp,undetermined}] [--import-out DIR] [--allow-same-disk]
+                   [--verdict {benign,fp,tp,undetermined}] [--import-out DIR] [--purpose TEXT]
+                   [--approved-by WHO] [--approval-ref REF] [--pcap SECONDS] [--allow-same-disk]
                    [--note NOTE] [--all] [--hours HOURS] [--cert PEM] [--key PEM]
                    [--outcome {agreed,agreed-with-comments,disagreed}] [--yes] [--to PATH] [--step STEP]
                    [--result {done,skipped,not-applicable}] [--match MATCH] [--days DAYS] [--reason REASON]
@@ -73,8 +75,16 @@ options:
   --timeline-csv FILE   the same timeline as CSV in Timesketch's import format
   --install-avml        download AVML 0.21.0 (Microsoft, MIT) for memory images, kept only if its SHA-256
                         matches the pinned one (sudo)
+  --volatile DIR        volatile-state report, most volatile first (network sessions, ARP and routes,
+                        processes, logs held in memory, logs on disk), into DIR, ideally an external disk
+                        (sudo)
   --memory-image DIR    image of the RAM with AVML onto an external disk, as a case: hashed, timestamped and
                         sealed at once (sudo)
+  --custody CASE        the chain of custody of one case: each exhibit (what, when, from where, tool, by
+                        whom, SHA-256), its integrity now, every movement and the vault entries (sudo)
+  --custody-transfer CASE
+                        copy a case to --to DIR, check every file on arrival and record who, when, from
+                        where, to where and --purpose in CUSTODY.log and the vault (sudo)
   --offline-copy DIR    copy the vault's chain, its seals and the black box to a disk you plug in only for
                         the copy (never the vault's key); the copy's SHA-256 goes into the vault (sudo)
   --evidence REF        the raw records an alert rests on, checked against the SHA-256 sealed in its vault
@@ -267,6 +277,13 @@ options:
   --verdict {benign,fp,tp,undetermined}
                         verdict for --close
   --import-out DIR      with --import-logs: where to write the results folder
+  --purpose TEXT        with --custody-transfer: why the evidence moves (recorded)
+  --approved-by WHO     with --pcap: who approved recording the traffic (recorded as an exhibit, in the
+                        report and in the vault)
+  --approval-ref REF    with --pcap: where the approval can be checked (ticket, e-mail, note; 'own lab' on
+                        your own machine)
+  --pcap SECONDS        with --volatile: also record the traffic for SECONDS (1 to 600), headers only; needs
+                        --approved-by and --approval-ref (NIST SP 800-86 §6.3.1)
   --allow-same-disk     with --memory-image: accept writing the image onto the computer's own disk
   --note NOTE           analyst note for --ack/--close/--reopen, or the comment of --review-report
   --all                 with --list: every detection in the SIEM export, also below the threshold; with
@@ -278,7 +295,8 @@ options:
                         with --review-report
   --yes                 with --lab: start without asking
   --to PATH             with --restore: where to put the file instead of its original path; with --archive-
-                        evidence: the folder for the archive (default: the evidence folder's Archives)
+                        evidence: the folder for the archive (default: the evidence folder's Archives); with
+                        --custody-transfer: where the case is copied
   --step STEP           with --playbook: the step number to record
   --result {done,skipped,not-applicable}
                         with --playbook --step: done, skipped or not-applicable
@@ -351,6 +369,7 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield logs origin                  = cybershield --log-origin
 
   cybershield host memory                  = cybershield --memory-image
+  cybershield host volatile                = cybershield --volatile
   cybershield host timeline                = cybershield --timeline
   cybershield host import                  = cybershield --import-logs
   cybershield host install-avml            = cybershield --install-avml
@@ -364,6 +383,9 @@ SUBCOMMANDS (each is the same as its flag; the flags keep working)
   cybershield host review                  = cybershield --host-review
   cybershield host gui                     = cybershield --host-gui
   cybershield host accept                  = cybershield --host-accept
+
+  cybershield custody show                 = cybershield --custody
+  cybershield custody transfer             = cybershield --custody-transfer
 
   cybershield intel status                 = cybershield --intel
   cybershield intel hunt                   = cybershield --intel-hunt

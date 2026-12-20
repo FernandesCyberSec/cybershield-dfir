@@ -2,7 +2,7 @@ name: CyberShield DFIR CI (Linux & Windows)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, windows-dev ]   # windows-dev: a temporary branch to run the Windows tests on real Windows
   pull_request:
     branches: [ main, master ]
 

@@ -181,6 +181,163 @@ def _disk_of(path, runner=None):
     return (disk[-1].lstrip("└─├│ ") if disk else ""), fstype
 
 
+# Chain of custody after acquisition (v6.5.2). ACQUISITION.log records how each exhibit was taken; CUSTODY.log, next to
+# 01_IMMUTABLE_MASTER, records every later movement: who, when, from where to where, why, and whether every file still
+# matched its digest on arrival (NIST SP 800-86 §3.1.2: a log of everyone who had custody and what they did;
+# ISO/IEC 27037:2012 6.1). A transfer copies only evidence that still matches its acquisition digests.
+CUSTODY_LOG = "CUSTODY.log"
+CUSTODY_COLUMNS = ("utc", "action", "by", "from", "to", "purpose", "files", "result", "manifest_sha256")
+
+
+def _case_paths(case):
+    root = os.path.abspath(str(case).rstrip("/"))
+    if os.path.basename(root) == "01_IMMUTABLE_MASTER":
+        root = os.path.dirname(root)
+    return root, os.path.join(root, "01_IMMUTABLE_MASTER")
+
+
+def verify_master(master):
+    """(ok, changed, missing): the exhibits of a case checked against ACQUISITION.sha256."""
+    ok, changed, missing = [], [], []
+    with open(os.path.join(master, "ACQUISITION.sha256"), encoding="utf-8") as f:
+        for line in f:
+            digest, _, name = line.rstrip("\n").partition("  ")
+            if not name:
+                continue
+            path = os.path.join(master, name)
+            if not os.path.isfile(path):
+                missing.append(name)
+            elif sha256_file(path) != digest:
+                changed.append(name)
+            else:
+                ok.append(name)
+    return ok, changed, missing
+
+
+def _append_custody(root, row):
+    path = os.path.join(root, CUSTODY_LOG)
+    new = not os.path.exists(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        if new:
+            f.write("# CyberShield DFIR custody log | " + "\t".join(CUSTODY_COLUMNS) + "\n")
+        f.write("\t".join(" ".join(str(row[c]).split()) for c in CUSTODY_COLUMNS) + "\n")
+
+
+def _case_files(root):
+    out = []
+    for d, _, files in os.walk(root):
+        out += [os.path.relpath(os.path.join(d, f), root) for f in files]
+    return sorted(out)
+
+
+def custody_transfer(cfg, case, dest, purpose, runner=None):
+    """sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT: copies a case to DIR (another disk, the NAS),
+    checks every file on arrival against the digest taken before the copy, and records the movement in CUSTODY.log
+    (in the case and in the copy) and in the vault. Returns (ok, lines)."""
+    root, master = _case_paths(case)
+    if not os.path.isfile(os.path.join(master, "ACQUISITION.sha256")):
+        return False, [f"[ERROR] {root} is not a CyberShield case (no 01_IMMUTABLE_MASTER/ACQUISITION.sha256)."]
+    purpose = " ".join(str(purpose or "").split())
+    if len(purpose) < 5:
+        return False, ["[ERROR] Say why the evidence moves: --purpose \"...\" (the custody record must state the purpose)."]
+    dest = os.path.abspath(dest)
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
+    if dest == root or dest.startswith(root + os.sep):
+        return False, ["[ERROR] The destination is inside the case itself."]
+    case_id = os.path.basename(root)
+    target = os.path.join(dest, case_id)
+    if os.path.exists(target):
+        return False, [f"[ERROR] {target} already exists: a copy is never overwritten. Use another folder."]
+    ok, changed, missing = verify_master(master)
+    who = f"{_acting_user()}@{sanitize_field(os.uname().nodename, 64)}"
+    if changed or missing:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Custody check failed: {sanitize_field(case_id, 80)} CHANGED:"
+                                  f"{len(changed)} MISSING:{len(missing)} BY:{who}", queue=False)
+        return False, [f"[ERROR] The master no longer matches its acquisition digests ({len(changed)} changed, "
+                       f"{len(missing)} missing: {', '.join((changed + missing)[:5])}). Nothing was copied, and the "
+                       "failed check is in the vault. Treat this as an integrity incident."]
+    files = _case_files(root)
+    before = {rel: sha256_file(os.path.join(root, rel)) for rel in files}
+    shutil.copytree(root, target, copy_function=shutil.copy2)
+    os.chmod(target, 0o700)
+    after = {rel: sha256_file(os.path.join(target, rel)) if os.path.isfile(os.path.join(target, rel)) else ""
+             for rel in files}
+    bad = [rel for rel in files if after[rel] != before[rel]]
+    manifest = os.path.join(target, f"TRANSFER-{utc_stamp('%Y%m%dT%H%M%SZ')}.sha256")
+    _write_private(manifest, "".join(f"{after[rel]}  {rel}\n" for rel in files))
+    msha = sha256_file(manifest)
+    for name in os.listdir(os.path.join(target, "01_IMMUTABLE_MASTER")):
+        os.chmod(os.path.join(target, "01_IMMUTABLE_MASTER", name), 0o444)
+    os.chmod(manifest, 0o444)
+    result = f"OK {len(files)}/{len(files)} verified" if not bad else f"MISMATCH {len(bad)} of {len(files)}"
+    row = {"utc": iso_utc(), "action": "transfer (copy)", "by": who, "from": storage_label(root, runner),
+           "to": storage_label(target, runner), "purpose": purpose, "files": len(files), "result": result,
+           "manifest_sha256": msha}
+    _append_custody(root, row)
+    _append_custody(target, row)
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Custody transfer: {sanitize_field(case_id, 80)} FILES:{len(files)} "
+                              f"RESULT:{'OK' if not bad else 'MISMATCH'} TO:{sanitize_field(target, 120).replace(' ', '_')} "
+                              f"BY:{who} MANIFEST_SHA256:{msha}", queue=False)
+    lines = [f"[{'OK' if not bad else 'MISMATCH'}] {case_id}: {len(files)} file(s) copied to {target}, "
+             + ("each one checked on arrival." if not bad else f"{len(bad)} differ: {', '.join(bad[:5])}."),
+             f"  from: {row['from']}", f"  to:   {row['to']}", f"  why:  {purpose}",
+             f"  manifest of the copy: {manifest} (SHA-256 {msha})",
+             "Recorded in CUSTODY.log (in the case and in the copy) and in the vault."]
+    return not bad, lines
+
+
+def custody_text(cfg, case):
+    """sudo cybershield --custody CASE: the whole chain of custody of one case, checked now."""
+    root, master = _case_paths(case)
+    if not os.path.isfile(os.path.join(master, "ACQUISITION.sha256")):
+        return 2, f"[ERROR] {root} is not a CyberShield case (no 01_IMMUTABLE_MASTER/ACQUISITION.sha256)."
+    case_id = os.path.basename(root)
+    out = [f"CHAIN OF CUSTODY: {case_id}", f"Kept on: {storage_label(root)}", "", "ACQUISITION (what, when, from where, "
+           "with which tool, by whom, SHA-256)"]
+    try:
+        with open(os.path.join(master, "ACQUISITION.log"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        cols = lines[0].split(" | ", 1)[-1].split("\t") if lines else []
+        for line in lines[1:]:
+            r = dict(zip(cols, line.split("\t")))
+            when = f"{r['started_utc']} → {r.get('utc', '')}" if r.get("started_utc") else r.get("utc", "")
+            out.append(f"  {r.get('exhibit', '')}  {when}  {r.get('file', '')}  SHA-256 {r.get('sha256', '')[:16]}…  "
+                       f"by {r.get('collected_by', '')}")
+            if r.get("source") or r.get("tool"):
+                out.append(f"        from {r.get('source', '?')}; tool {r.get('tool', '?')}"
+                           + (f" (SHA-256 {r['tool_sha256'][:16]}…)" if r.get("tool_sha256") else ""))
+    except OSError as e:
+        out.append(f"  ACQUISITION.log unreadable: {e}")
+    ok, changed, missing = verify_master(master)
+    out += ["", f"INTEGRITY NOW: {len(ok)} of {len(ok) + len(changed) + len(missing)} exhibit(s) match their acquisition "
+                "digests" + (f"; CHANGED: {', '.join(changed)}" if changed else "") + (f"; MISSING: {', '.join(missing)}" if missing else "")]
+    if os.path.isfile(os.path.join(master, "ACQUISITION.sha256.tsr")):
+        out.append("  RFC 3161 token for the manifest: ACQUISITION.sha256.tsr")
+    out += ["", "MOVEMENTS (CUSTODY.log)"]
+    try:
+        with open(os.path.join(root, CUSTODY_LOG), encoding="utf-8") as f:
+            moves = [dict(zip(CUSTODY_COLUMNS, x.split("\t"))) for x in f.read().splitlines()[1:]]
+    except OSError:
+        moves = []
+    for m in moves:
+        out += [f"  {m.get('utc', '')}  {m.get('action', '')} by {m.get('by', '')}: {m.get('result', '')}",
+                f"        from {m.get('from', '')}", f"        to   {m.get('to', '')}", f"        why  {m.get('purpose', '')}"]
+    if not moves:
+        out.append("  none since acquisition")
+    try:
+        with open(cfg["vault_log"], encoding="utf-8", errors="replace") as f:
+            seals = [x.split("] [-] ", 1)[-1].split(" | PREV_HASH")[0] for x in f if case_id in x]
+        out += ["", "IN THE VAULT"] + [f"  {x}" for x in seals[-10:]]
+    except (OSError, KeyError):
+        out += ["", "IN THE VAULT: not readable (run with sudo)"]
+    out += ["", "What a custody record holds, and why: cybershield --academy M9."]
+    return (0 if not changed and not missing else 2), "\n".join(out)
+
+
 def offline_copy(cfg, dest, now=None, runner=None):
     """sudo cybershield --offline-copy DIR: the vault's chain, its seals and the black box copied to a disk that is plugged
     in only for the copy, then unplugged (an offline copy, the '1' of the 3-2-1 rule; CISA #StopRansomware Guide, 2023;

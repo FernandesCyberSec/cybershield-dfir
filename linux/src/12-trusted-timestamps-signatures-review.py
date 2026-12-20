@@ -478,13 +478,18 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
     ("B. System examined", "Host, OS, kernel, machine-id, hardware, serial, addresses, time zone, NTP and boot time.",
      ("ISO27037-5.4.2",), "Compare the machine-id and serial with the device you think you examined."),
     ("C. Tool and method", "Tool version with the SHA-256 of its engine and rules, the method mapped to its provisions, "
-     "the exact commands in order, the impact of live acquisition and deviations.",
-     ("ACPO-P3", "ISO27041", "RFC3227-2.1"), "Another examiner with the same tool version must be able to repeat it: "
-     "sha256sum $(which cybershield) and compare."),
-    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...) with its collection time, file, description, size, "
-     "digests and command; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder.",
-     ("ISO27037-5.4.3", "ISO27037-5.4.4", "CSF-RS.AN-07"),
-     "cd <evidence>/01_IMMUTABLE_MASTER && sha256sum -c ACQUISITION.sha256"),
+     "the exact commands, most volatile first, the impact of live acquisition, and every deviation from procedure (a step "
+     "skipped, a program missing, a tool that failed its check).",
+     ("ACPO-P3", "ISO27041", "ISO27037-6.8", "RFC3227-2.1", "SP80086-5.2.1"),
+     "Another examiner with the same tool version must be able to repeat it: sha256sum $(which cybershield) and compare. "
+     "Read the deviations: each one limits what the report can show."),
+    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...): what it is, where it came from, when it was taken (start "
+     "and end for a capture), with which tool and that tool's SHA-256, by whom, its size and digests, and where it is kept; "
+     "the order of collection by step; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder. "
+     "volatile_tool_check.txt says whether each program matched its package.",
+     ("ISO27037-5.4.3", "ISO27037-5.4.4", "SP80086-3.1.2", "CSF-RS.AN-07"),
+     "sudo cybershield --custody <case folder> (every exhibit checked now), or: cd <evidence>/01_IMMUTABLE_MASTER && "
+     "sha256sum -c ACQUISITION.sha256"),
     ("E. Observed facts", "The log line verbatim and excerpts of each exhibit: facts only, no opinions.",
      ("ISO27042-6.4",), "Each excerpt names its exhibit: open the full file and check it says the same."),
     ("F. Interpretation, alternatives and limitations", "What the facts are consistent with, the explanations to rule "
@@ -492,8 +497,12 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
      ("ISO27042-8.3", "NIS2-23-3"), "An interpretation that lists no alternatives is weaker: look for them."),
     ("G. Timeline (UTC)", "Alert, each acquisition, sealing, report and vault seal, in UTC with milliseconds.",
      ("ISO27001-A.8.17",), "Check section B: if NTP was not synchronised, every time here inherits that error."),
-    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand.",
-     ("ISO27037-6.1", "RFC3227-4.1"), "Every transfer of the evidence must add a row, signed."),
+    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand. "
+     "Movements made with CyberShield are also in the case's CUSTODY.log: who, when, from where, to where, why, and "
+     "whether every file matched on arrival.",
+     ("ISO27037-6.1", "SP80086-3.1.2", "RFC3227-4.1"),
+     "Every transfer must add a row: sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT records it; "
+     "sudo cybershield --custody CASE shows them all."),
     ("I. Report integrity", "How to verify this file: .sha256, vault seal, RFC 3161 token (.tsr), signature (.p7s).",
      ("CSF-RS.AN-06",), "cybershield --verify-report FILE (with sudo to compare with the vault)."),
     ("J. Glossary and data protection", "Terms, and the personal data the report holds with its legal basis.",
@@ -539,7 +548,14 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     if kind == "custody":
         record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
         _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
-    path = render_report_pdf(model, ev["report_path"])
+    try:
+        path = render_report_pdf(model, ev["report_path"])
+    except Exception as e:  # noqa: BLE001 - the evidence is already taken and sealed: never leave it without a report
+        path = render_report_text(model, ev["report_path"][:-4] + ".txt")
+        print(f"[WARN] The PDF could not be laid out ({type(e).__name__}: {str(e)[:160]}); the report was written as "
+              f"text instead: {path}", file=sys.stderr)
+        if os.path.exists(ev["report_path"]):
+            os.remove(ev["report_path"])                                # a half-written PDF is not a report
     _LAST_MODEL[path] = model
     return path
 

@@ -4,6 +4,21 @@ All notable changes to **CyberShield DFIR** are documented here.
 
 > 🤖 Written with AI assistance (Claude, by Anthropic) under the author's direction; see the [Transparency Note](README.md#-transparency-note).
 
+## [Unreleased] (local tests 6.5.1 and 6.5.2, to be released in 7.0.0)
+
+### Added
+- `sudo cybershield --volatile DIR [--pcap SECONDS]`: the volatile state collected most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1 applied to the network; NIST SP 800-86 §5.2.1) in seven steps: active sessions; ARP cache, routes and interfaces; a packet capture only when asked (headers only, at most 600 s; NIST SP 800-86 §6.3.1, GDPR Art. 5(1)(c)); login sessions, processes and kernel modules; logs and counters held in memory (kernel ring buffer, nftables, Suricata), then open files; a note on NetFlow (kept by the network devices); the digests of the logs on disk.
+- Programs checked before use: each one fingerprinted before the collection and compared with what its Debian package installed (following packaged links), with `/etc/ld.so.preload` and `LD_PRELOAD` checked (RFC 3227 §2.2 and §5); the result is an exhibit of its own.
+- Chain of custody per exhibit (NIST SP 800-86 §3.1.2; ISO/IEC 27037:2012 6.1): from where, with which tool and that tool's SHA-256, where it is kept (folder, file system UUID, disk model and serial) and, for a capture, its start and end, next to what, when, by whom and the SHA-256. Exhibits are read-only the moment they are hashed, and immutable as root.
+- `sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT`: a case copied only if it still matches its acquisition digests, every file checked on arrival, the movement recorded in `CUSTODY.log` (in the case and the copy) and in the vault; a failed check is recorded too. `sudo cybershield --custody CASE` shows and checks the whole chain. `--archive-evidence` of a case also adds a custody row.
+- A packet capture needs its approval: `--pcap` requires `--approved-by` and `--approval-ref` (Windows: `-ApprovedBy`, `-ApprovalRef`); without them nothing is collected. The approval is written and hashed as an exhibit before the capture starts, shown in the report and sealed in the vault ("Capture approved: ..."); CyberShield records it and says it does not verify it (NIST SP 800-86 §6.3.1).
+- The report's "Deviations from procedure" lists what was skipped or failed, and why. Academy M9, the glossary (ARP cache, NetFlow, Packet capture, Trusted tools, Chain of custody), the report guide, the triage console's steps, the playbooks and the case studies teach the seven steps and the custody record. NIST SP 800-86 added to the references.
+
+- Windows at the same level for evidence: `-Volatile DIR [-Pcap N]` collects most volatile first (TCP and UDP sessions; ARP and DNS caches, routes, interfaces; a pktmon capture only with -Pcap, headers only; logon sessions, processes, services and drivers; kernel counters, firewall and Defender state; Security, System, PowerShell and Sysmon logs exported last), each exhibit with the same twelve custody fields as Linux, read-only once hashed and protected against deletion when elevated; programs checked by their Authenticode signature, with AppInit_DLLs (T1546.010) and Image File Execution Options debuggers (T1546.012) checked; deviations in the report; `-Custody CASE` and `-CustodyTransfer CASE -To DIR -Purpose TEXT` with CUSTODY.log and the vault. Reports go to SOC-Reports, as on Linux. The Windows tests now run end to end off Windows with realistic fakes of the Windows-only commands, and on real Windows in CI.
+
+### Fixed
+- A single very long line in an exhibit (a JSON dump of counters) no longer stops the PDF; if the PDF still fails, the report is written as text. A read-only destination is a clear error, not a traceback. The console's custody steps pointed at the pre-v4.18 reports folder.
+
 ## [6.5.0] - 2026-12-17 (content 2026.12.17.2)
 CyberShield DFIR 6.5.0 adds threat indicators from local feeds on Linux and Windows, and brings the Windows preview to minimal parity: four logs, a file integrity check and eight new rules. The Linux part was tested on a real Linux Mint computer through local builds; the Windows part is tested in CI.
 

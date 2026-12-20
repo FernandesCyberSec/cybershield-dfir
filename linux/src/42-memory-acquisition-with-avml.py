@@ -78,11 +78,54 @@ def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None
     return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
 
 
+def read_only_problem(dest, statvfs=os.statvfs):
+    """A clear message when DIR sits on a file system mounted read-only (a write-protected disk, or one the kernel
+    remounted read-only after errors), instead of a traceback halfway through an acquisition. None when writable."""
+    try:
+        ro = bool(statvfs(dest).f_flag & os.ST_RDONLY)
+    except OSError:
+        return None
+    if not ro:
+        return None
+    return (f"[ERROR] {dest} is on a file system mounted read-only: nothing was collected. If the disk has a "
+            "write-protect switch, slide it off; otherwise see why with: findmnt -T " + shlex.quote(dest)
+            + " ; sudo dmesg | grep -iE 'write.protect|remount|I/O error' | tail")
+
+
+def volatile_cli(cfg, dest, pcap=0, runner=None, action=None, approved_by="", approval_ref=""):
+    """sudo cybershield --volatile DIR [--pcap SECONDS --approved-by WHO --approval-ref REF]: the volatile-state report as
+    a case in DIR. Returns (ok, lines)."""
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
+    if pcap and not 1 <= pcap <= PCAP_MAX_SECONDS:
+        return False, [f"[ERROR] --pcap takes 1 to {PCAP_MAX_SECONDS} seconds."]
+    if pcap and capture_approval_problem(approved_by, approval_ref):
+        return False, ["[ERROR] " + capture_approval_problem(approved_by, approval_ref) + " Nothing was collected."]
+    lines = []
+    here, _ = _disk_of("/", runner=runner)
+    there, _ = _disk_of(dest, runner=runner)
+    if here and here == there:
+        lines.append(f"[NOTE] {dest} is on the computer's own disk ({here}): the files are small, but an external disk "
+                     "keeps the evidence off the system you examine (RFC 3227 §2.2).")
+    cfg = dict(cfg, volatile_pcap_seconds=pcap,
+               volatile_pcap_approval=(" ".join(approved_by.split()), " ".join(approval_ref.split())) if pcap else None)
+    if pcap:
+        lines.append(f"Recording traffic for {pcap} s (headers only) while the other steps run; approved by "
+                     f"{' '.join(approved_by.split())} ({' '.join(approval_ref.split())}), recorded as an exhibit.")
+    path = (action or execute_forensic_action)("volatile", {"id": "manual", "title": "Volatile state collection"}, cfg,
+                                               base_dir=dest)
+    lines += [f"Report: {path}", "Next, if the memory matters, image it now (same order of volatility): "
+              f"sudo cybershield --memory-image {shlex.quote(dest)}"]
+    return True, lines
+
+
 def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, lockdown=None, meminfo="/proc/meminfo",
                  now=None, popen=None, show=None):
     """sudo cybershield --memory-image DIR: an image of the physical memory with AVML, onto a disk other than the
     computer's own (writing tens of GiB onto the examined disk overwrites the free space where deleted files lie; RFC
-    3227 §3.1 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
+    3227 §2.1 and §2.2 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
     the kernel's details become exhibits of a case, hashed, timestamped (RFC 3161) and sealed in the vault the moment
     the acquisition ends, then locked read-only. Returns (ok, lines)."""
     run = runner or subprocess.run
@@ -97,6 +140,8 @@ def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, 
                        "memory (/proc/kcore, /dev/mem). Use the volatile-state report instead."]
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     here, _ = _disk_of("/", runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     there, _ = _disk_of(dest, runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     if here and here == there and not allow_same_disk:

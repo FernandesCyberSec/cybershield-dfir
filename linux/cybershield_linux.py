@@ -46,7 +46,7 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX
     fcntl = None
 
-__version__ = "6.5.0"
+__version__ = "6.5.2"
 
 CONFIG_FILE = os.environ.get("CYBERSHIELD_CONFIG", "/etc/cybershield/config.json")
 VAULT_DIR = "/var/lib/cybershield-vault"
@@ -2921,13 +2921,6 @@ def run_notifier(cfg=None, poll_sec=2.0, reload_sec=30.0, opener=None):
 
 # --------------------------------------------------------------------------- evidence & reports
 
-def run_safe(cmd_list):
-    try:
-        return subprocess.check_output(cmd_list, stderr=subprocess.DEVNULL, text=True, timeout=10)
-    except Exception as e:  # noqa: BLE001
-        return f"[Unavailable: {e}]"
-
-
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -2971,11 +2964,15 @@ def report_lang(cfg):
 
 # Every visible string of the forensic reports (international English).
 METHOD_REFS = (  # step of the method -> reference ids (rules/references.json)
-    ("Order of collection: most volatile first", ("RFC3227-2.1", "ISO27037-6.8")),
+    ("Order of collection: most volatile first", ("ISO27037-6.8", "RFC3227-2.1", "SP80086-5.2.1")),
+    ("Programs checked before use; collection kept off the examined disk", ("RFC3227-2.2", "RFC3227-5")),
+    ("Network traffic: recorded only when approved, headers only", ("SP80086-6.3.1", "GDPR-5-1-c")),
+    ("Flow records kept by network devices (NetFlow), outside the host", ("SP80086-6.2",)),
     ("Collection and acquisition: each file hashed when taken", ("ISO27037-5.4.3", "ISO27037-5.4.4", "RFC3227-3.2")),
     ("Live analysis on the running system", ("ISO27042-7.2",)),
     ("Preservation: originals locked, working copies re-hashed", ("ISO27037-5.4.5", "ISO27037-6.9")),
-    ("Chain of custody", ("ISO27037-6.1", "RFC3227-4.1")),
+    ("Chain of custody: what, from where, when, which tool, by whom, SHA-256, where kept; every movement after",
+     ("ISO27037-6.1", "SP80086-3.1.2", "RFC3227-4.1")),
     ("Documentation and audit trail: ACQUISITION.log, audit vault", ("ISO27037-6.6", "ACPO-P3", "CSF-RS.AN-06")),
     ("Integrity and provenance: SHA-256, HMAC-chained vault", ("CSF-RS.AN-07", "ISO27001-A.5.28")),
     ("Repeatability, reproducibility and continuity", ("ISO27037-5.3.3", "ISO27037-5.3.4", "ISO27042-5.2", "ISO27042-5.3")),
@@ -2990,7 +2987,7 @@ REPORT_TEXT = {
     "EN": {
         "title_incident": "SECURITY INCIDENT REPORT", "title_volatile": "VOLATILE STATE ACQUISITION REPORT",
         "title_custody": "DIGITAL EVIDENCE & CHAIN OF CUSTODY RECORD",
-        "standards": "ISO/IEC 27037:2012 | ISO/IEC 27042:2015 | RFC 3227 | NIST SP 800-61r3 | SWGDE 18-Q-002-1.0",
+        "standards": "ISO/IEC 27037:2012 | ISO/IEC 27042:2015 | RFC 3227 | NIST SP 800-86 | NIST SP 800-61r3 | SWGDE 18-Q-002-1.0",
         "generated": "GENERATED (UTC)", "page": "Page {p} of {n}",
         "s_summary": "Executive summary", "s_request": "A. Request, scope and legal basis", "s_system": "B. System examined",
         "s_tool": "C. Tool and method", "s_acq": "D. Exhibits and acquisition log", "s_facts": "E. Observed facts",
@@ -3015,7 +3012,15 @@ REPORT_TEXT = {
         "tool_python": "Python / ReportLab", "tool_validated": "Validation status",
         "tool_validated_text": "Educational tool with automated tests and published detection corpus; not independently "
                                "validated (ISO/IEC 27041:2015; SWGDE 18-Q-001-2.1). Results must be confirmed by a validated method before use in proceedings.",
-        "m_commands": "Commands executed on the live system (in this order, RFC 3227 Section 2.1)",
+        "m_commands": "Commands executed on the live system, most volatile first (ISO/IEC 27037:2012 6.8; RFC 3227 "
+                      "Section 2.1 applied to the network; NIST SP 800-86 5.2.1)",
+        "f_order": "Order of collection: most volatile first",
+        "f_order_none": "nothing collected in this step (see Deviations from procedure)",
+        "f_netflow": "NetFlow and session metadata (step 6)",
+        "f_pcap_approval": "Approval to record traffic (NIST SP 800-86 6.3.1)",
+        "f_pcap_approval_text": "Approved by {by}; reference: {ref}. Stated by the operator at collection time, written and "
+                                "hashed as an exhibit before the capture started, and sealed in the vault. CyberShield "
+                                "records the approval; it does not verify it.",
         "m_method": "Method and the provisions it follows",
         "m_method_cols": ["Step", "Provisions (see section L)"],
         "i_provisions": "Legal, control and framework provisions related to this detection",
@@ -3037,7 +3042,8 @@ REPORT_TEXT = {
         "acq_cols": ["Exhibit", "Collected (UTC)", "File and description", "Bytes", "Digest", "Command"],
         "acq_hash_note": "SHA-256 is the reference digest. {extra} listed only to compare with tools that still use "
                          "{them}; {they} broken for collision resistance and must not be relied on alone.",
-        "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}",
+        "acq_note": "Recorded in ACQUISITION.log and ACQUISITION.sha256 (sha256sum -c) in: {master}. Kept on: {stored}. "
+                    "Each exhibit was made read-only the moment its digest was taken (and immutable, chattr +i, as root).",
         "f_logline": "Log line that raised the alert (verbatim)", "f_iocs": "Indicators extracted from the log line",
         "ioc_cols": ["Type", "Observable", "Note"], "ioc_ip": "IP address", "ioc_actor": "Acting user (origin)",
         "ioc_target": "Target account", "ioc_cmd": "Command / vector", "ioc_none": "Not present in the log line",
@@ -3084,6 +3090,7 @@ REPORT_TEXT = {
                   ("IoC", "Indicator of compromise: an observable such as an IP address or account name."),
                   ("MITRE ATT&CK®", "Public knowledge base of adversary tactics and techniques (version 20); registered trademark of The MITRE Corporation."),
                   ("NTP", "Network Time Protocol: keeps the system clock accurate."),
+                  ("NIST SP 800-86", "Guide to integrating forensic techniques into incident response: network connections and sessions before memory and processes."),
                   ("RFC 3227", "Guidelines for evidence collection: most volatile data first."),
                   ("SHA-256", "Cryptographic hash; any change to a file changes it."),
                   ("TLP", "Traffic Light Protocol: who may receive this document (AMBER: need-to-know within the organisation)."),
@@ -3136,8 +3143,9 @@ REPORT_TEXT = {
         "sum_incident": "On {host}, the rule {rule} raised the alert \"{title}\" ({band}, score {score}). The log line, active sessions "
                         "and recent logins were collected and hashed at {start}. Containment options are listed as recommendations; "
                         "none was executed by this report.",
-        "sum_volatile": "On {host}, the volatile state (network sockets, processes, sessions) was collected in RFC 3227 order "
-                        "between {start} and {end} and each file was hashed at acquisition. Process memory was not dumped.",
+        "sum_volatile": "On {host}, the volatile state was collected most volatile first (network sessions, ARP and routes, "
+                        "processes and sessions, logs held in memory, then the digests of the logs on disk) between {start} "
+                        "and {end}, and each file was hashed at acquisition. Process memory was not dumped.",
         "sum_custody": "On {host}, the volatile state was collected between {start} and {end}, hashed, copied to a separate working "
                        "folder whose copies were re-hashed ({ok}/{n} match), and the originals were locked ({lock}).",
         "lock_ro": "read-only, chmod 0444: the owner can revert it", "lock_immutable": "immutable, chattr +i: only root can revert it",
@@ -3264,6 +3272,21 @@ EXHIBIT_DESCRIPTIONS = {
     "volatile_network_sockets.txt": "Network sockets with owning processes (ss -tunap)",
     "volatile_processes.txt": "Running processes with full command lines (ps auxww)",
     "volatile_sessions.txt": "Login sessions, boot time and run level (who -a)",
+    "volatile_conntrack.txt": "Connections tracked by the kernel firewall, including NAT and recently closed ones (conntrack -L)",
+    "volatile_arp_cache.txt": "ARP and IPv6 neighbour cache: which IP was at which MAC address (ip -s neigh)",
+    "volatile_routes_ipv4.txt": "IPv4 routing tables, all tables (ip -4 route show table all)",
+    "volatile_routes_ipv6.txt": "IPv6 routing tables, all tables (ip -6 route show table all)",
+    "volatile_interfaces.txt": "Network interfaces, addresses, counters and flags such as PROMISC (ip -s address)",
+    "volatile_open_files.txt": "Open files and sockets of every process (lsof -nP)",
+    "volatile_kernel_modules.txt": "Loaded kernel modules, read directly from /proc/modules",
+    "volatile_kernel_ring.txt": "Kernel ring buffer, including firewall log lines, before it is overwritten (dmesg)",
+    "volatile_firewall_ruleset.txt": "Firewall rules with their packet counters, as held in memory (nft list ruleset)",
+    "volatile_network_counters.txt": "Kernel network statistics, read directly from /proc/net/snmp and /proc/net/netstat",
+    "volatile_ids_counters.txt": "Suricata counters held in memory, including dropped packets (suricatasc dump-counters)",
+    "volatile_capture.pcap": "Live packet capture on every interface, headers only (96 bytes per packet)",
+    "volatile_disk_logs.sha256": "SHA-256, size and last change of the logs on disk at collection time",
+    "volatile_capture_approval.txt": "Who approved recording the traffic, the reference and the scope, before it started",
+    "volatile_tool_check.txt": "Programs used by the collection, checked against their Debian package; preload check",
     "memory.lime.compressed": "Physical memory (RAM) image, AVML compressed LiME format (avml acquire --compress)",
     "memory_kernel.txt": "Running kernel: version and build (uname -a); memory analysis needs symbols for this exact kernel",
     "memory_cmdline.txt": "Kernel boot parameters (/proc/cmdline)",
@@ -3313,13 +3336,63 @@ def extra_hashes(cfg):
     return tuple(a for a in EXTRA_HASHES if a in want)
 
 
+# Where each kind of exhibit is read from ("from where" in the chain of custody; NIST SP 800-86 §3.1.2).
+EXHIBIT_SOURCES = {
+    "incident_sessions_who.txt": "login records in /var/run/utmp", "incident_recent_logins_last.txt": "/var/log/wtmp",
+    "volatile_network_sockets.txt": "kernel socket tables (netlink)", "volatile_conntrack.txt": "kernel connection tracking table",
+    "volatile_arp_cache.txt": "kernel neighbour (ARP/NDP) table", "volatile_routes_ipv4.txt": "kernel IPv4 routing tables",
+    "volatile_routes_ipv6.txt": "kernel IPv6 routing tables", "volatile_interfaces.txt": "kernel network interfaces",
+    "volatile_sessions.txt": "login records in /var/run/utmp", "volatile_processes.txt": "process table in /proc",
+    "volatile_kernel_modules.txt": "/proc/modules", "volatile_kernel_ring.txt": "kernel ring buffer (/dev/kmsg)",
+    "volatile_firewall_ruleset.txt": "nftables ruleset and counters in kernel memory",
+    "volatile_network_counters.txt": "/proc/net/snmp and /proc/net/netstat",
+    "volatile_ids_counters.txt": "Suricata's counters in memory, through its unix socket",
+    "volatile_open_files.txt": "open file descriptors of every process in /proc",
+    "volatile_disk_logs.sha256": "the log files listed in it, on this computer's disk",
+    "volatile_capture.pcap": "every network interface (tcpdump -i any)",
+    "volatile_capture_approval.txt": "the operator's statement at collection time (--approved-by, --approval-ref)",
+    "volatile_tool_check.txt": "the programs used, and the package database in /var/lib/dpkg/info",
+    "memory.lime.compressed": "physical memory (/proc/kcore or /dev/crash)", "memory_kernel.txt": "the running kernel (uname)",
+    "memory_cmdline.txt": "/proc/cmdline", "memory_lockdown.txt": "/sys/kernel/security/lockdown",
+}
+ACQ_COLUMNS = ("exhibit", "utc", "file", "bytes", "sha256", "command", "collector")
+ACQ_CUSTODY_COLUMNS = ("source", "tool", "tool_sha256", "stored_on", "started_utc")
+
+
+def storage_label(path, runner=None):
+    """Where a file is kept, in words a custody record can be checked against later: the folder, the file system's
+    UUID and type, and the disk's model and serial number. Unknown parts are left out."""
+    run = runner or command_output
+    parts = [os.path.abspath(path)]
+    uuid, fstype = ((run(["findmnt", "-no", "UUID,FSTYPE", "-T", path]) or "").split() + ["", ""])[:2]
+    if uuid:
+        parts.append(f"file system UUID {uuid} ({fstype})" if fstype else f"file system UUID {uuid}")
+    disk, _ = _disk_of(path, runner=runner)
+    if disk:
+        model_serial = " ".join((run(["lsblk", "-dno", "MODEL,SERIAL", f"/dev/{disk}"]) or "").split())
+        parts.append(f"disk {disk}" + (f": {model_serial}" if model_serial else ""))
+    return "; ".join(parts)
+
+
+def _tool_of(cmd):
+    """The program a command runs: the one after a 'timeout N' wrapper; CyberShield itself for 'read' and 'sha256'."""
+    if not cmd:
+        return ""
+    if cmd[0] == "timeout" and len(cmd) > 2:
+        return cmd[2]
+    return cmd[0]
+
+
 class Acquisition:
-    """Takes each live artefact, hashes it at once and records when, how and by whom (ACQUISITION.log + .sha256).
+    """Takes each live artefact, hashes it at once and records what, from where, when, with which tool, by whom, its
+    SHA-256 and where it is kept (ACQUISITION.log + .sha256; NIST SP 800-86 §3.1.2, ISO/IEC 27037:2012 6.1).
 
-    Each artefact is an exhibit with a stable identifier (EX-01, EX-02, ...) used in every section of the report."""
+    Each artefact is an exhibit with a stable identifier (EX-01, EX-02, ...) used in every section of the report, and
+    is made read-only (0444) the moment its digest is taken."""
 
-    def __init__(self, master, collector, extra=()):
+    def __init__(self, master, collector, extra=(), tools=None, stored=None):
         self.master, self.collector, self.rows, self.extra = master, collector, [], tuple(extra)
+        self.tools, self.stored = dict(tools or {}), stored
 
     def take(self, filename, cmd, description=None):
         content = run_safe(cmd)
@@ -3327,27 +3400,49 @@ class Acquisition:
         self.add(filename, cmd, description)
         return content
 
-    def add(self, filename, cmd, description=None, utc=None, digests=None):
+    def _tool(self, cmd):
+        name = _tool_of(cmd)
+        if name in ("read", "sha256", ""):
+            return f"CyberShield DFIR {__version__} (built in)", ""
+        if name not in self.tools:
+            path = shutil.which(name) or (name if os.path.isabs(name) else "")
+            try:
+                self.tools[name] = sha256_file(os.path.realpath(path)) if path else ""
+            except OSError:
+                self.tools[name] = ""
+        return os.path.basename(name), self.tools[name]
+
+    def add(self, filename, cmd, description=None, utc=None, digests=None, started=None):
         """Records an exhibit already written to the master folder (by take, or by a tool such as AVML). `digests`, when
-        given, are the file's hashes already computed in one pass ({algo: hex})."""
+        given, are the file's hashes already computed in one pass ({algo: hex}); `started`, for an exhibit taken over a
+        period (a packet capture), is when it began."""
         path = os.path.join(self.master, filename)
         digests = digests or {}
+        if self.stored is None:
+            self.stored = storage_label(self.master)
+        tool, tool_sha = self._tool(cmd)
         row = {"exhibit": f"EX-{len(self.rows) + 1:02d}", "utc": utc or iso_utc(), "file": filename,
                "description": description or EXHIBIT_DESCRIPTIONS.get(filename, filename),
                "bytes": os.path.getsize(path), "sha256": digests.get("sha256") or sha256_file(path),
-               "command": shlex.join(cmd), "collector": self.collector}
+               "command": shlex.join(cmd), "collector": self.collector,
+               "source": f"{os.uname().nodename}: {EXHIBIT_SOURCES.get(filename, 'see the command')}",
+               "tool": tool, "tool_sha256": tool_sha, "stored_on": self.stored, "started_utc": started or ""}
         for algo in self.extra:
             row[algo] = digests.get(algo) or file_digest(path, algo)
+        try:
+            os.chmod(path, 0o444)                          # read-only from the moment its digest exists
+        except OSError:
+            pass
         self.rows.append(row)
+        cols = ACQ_COLUMNS + self.extra + ACQ_CUSTODY_COLUMNS
         log = os.path.join(self.master, "ACQUISITION.log")
         new = not os.path.exists(log)
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
             if new:
-                f.write("# CyberShield DFIR acquisition log | exhibit\tutc\tfile\tbytes\tsha256\tcommand\tcollected_by"
-                        + "".join(f"\t{a}" for a in self.extra) + "\n")
-            f.write("\t".join(str(row[k]) for k in ("exhibit", "utc", "file", "bytes", "sha256", "command", "collector")
-                              + self.extra) + "\n")
+                f.write("# CyberShield DFIR acquisition log | " + "\t".join(
+                    "collected_by" if c == "collector" else c for c in cols) + "\n")
+            f.write("\t".join(str(row[k]).replace("\t", " ") for k in cols) + "\n")
         for algo in ("sha256",) + self.extra:
             fd = os.open(os.path.join(self.master, f"ACQUISITION.{algo}"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8") as f:
@@ -3361,23 +3456,350 @@ def _write_private(path, text):
         f.write(text)
 
 
-VOLATILE_COMMANDS = (  # RFC 3227 order: network first, then processes, then sessions
-    ("volatile_network_sockets.txt", ["ss", "-tunap"]),
-    ("volatile_processes.txt", ["ps", "auxww"]),
-    ("volatile_sessions.txt", ["who", "-a"]),
+# Order of collection (v6.5.1). ISO/IEC 27037:2012 6.8 asks to prioritise by volatility; RFC 3227 §2.1 gives the general
+# order (registers and cache; routing table, ARP cache, process table, kernel statistics, memory; temporary files; disk;
+# remote logs; topology; archives); NIST SP 800-86 §5.2.1 puts network connections and login sessions before memory and
+# processes. Applied to a network, that principle gives the steps below. Each step's commands run in this order and
+# each output is hashed the moment it is written.
+VOLATILE_STEPS = (
+    (1, "Active TCP/UDP sessions: they disappear when the connection closes", (
+        ("volatile_network_sockets.txt", ["ss", "-tunap"], False, True),
+        ("volatile_conntrack.txt", ["conntrack", "-L", "-o", "extended"], True, False),
+    )),
+    (2, "ARP cache, routing tables and interfaces: they change constantly", (
+        ("volatile_arp_cache.txt", ["ip", "-s", "neigh", "show"], False, True),
+        ("volatile_routes_ipv4.txt", ["ip", "-4", "route", "show", "table", "all"], False, True),
+        ("volatile_routes_ipv6.txt", ["ip", "-6", "route", "show", "table", "all"], False, True),
+        ("volatile_interfaces.txt", ["ip", "-s", "address", "show"], False, True),
+    )),
+    (3, "Live packet capture: traffic in progress (only when asked, with --pcap SECONDS)", ()),
+    (4, "Login sessions, processes and kernel modules: the memory tier of RFC 3227", (
+        ("volatile_sessions.txt", ["who", "-a"], False, True),
+        ("volatile_processes.txt", ["ps", "auxww"], False, True),
+        ("volatile_kernel_modules.txt", ["read", "/proc/modules"], False, True),
+    )),
+    # Open files close the step: lsof takes seconds on a busy desktop, and buffers that can be overwritten should not wait
+    # for it (NIST SP 800-86 §3.1.2 weighs likely value, volatility and effort).
+    (5, "Logs and counters held in memory (kernel, firewall, IDS), overwritten when the buffer fills; then open files, "
+        "which take seconds to list", (
+        ("volatile_kernel_ring.txt", ["dmesg", "--time-format", "iso"], True, False),
+        ("volatile_firewall_ruleset.txt", ["nft", "list", "ruleset"], True, False),
+        ("volatile_network_counters.txt", ["read", "/proc/net/snmp", "/proc/net/netstat"], False, True),
+        ("volatile_ids_counters.txt", ["suricatasc", "-c", "dump-counters"], True, False),
+        ("volatile_open_files.txt", ["lsof", "-nP", "-w"], True, False),
+    )),
+    (6, "NetFlow and session metadata: kept by the router, switch or flow collector, not by this host", ()),
+    (7, "Logs on disk (system, authentication, firewall, IDS, audit): the most stable, collected last", ()),
 )
+# Kept for older callers: the three files every volatile report has had since v4.
+VOLATILE_COMMANDS = tuple((fn, cmd) for _, _, items in VOLATILE_STEPS for fn, cmd, _, core in items
+                          if fn in ("volatile_network_sockets.txt", "volatile_processes.txt", "volatile_sessions.txt"))
+DISK_LOGS = ("/var/log/syslog", "/var/log/auth.log", "/var/log/kern.log", "/var/log/ufw.log", "/var/log/wtmp",
+             "/var/log/btmp", "/var/log/audit/audit.log", "/var/log/suricata/eve.json", "/var/log/suricata/fast.log",
+             "/var/log/suricata/stats.log")
+DISK_LOG_HASH_LIMIT = 2 << 30
+PCAP_MAX_SECONDS = 600
+PCAP_SNAPLEN = 96          # headers only: enough for addresses, ports and flags, not the content (GDPR Art. 5(1)(c))
+NETFLOW_NOTE = ("Step 6 (NetFlow and session metadata) is not on this host: flow records are kept by the router, switch, "
+                "firewall or flow collector, for as long as that device is set to keep them (check its retention; do not "
+                "assume). Ask its owner for an export of the incident window now, before it rotates. Suricata's flow "
+                "records on this host are in its eve.json, listed in step 7.")
 
 
-def capture_volatile(master, acq=None):
-    """RFC 3227: network sockets and processes first, then sessions, each hashed as it is taken. Returns {file: content}."""
+def run_safe(cmd_list, timeout=10):
+    """Output of a command, or "[Unavailable: ...]". ["read", path, ...] reads the files directly, with no program:
+    nothing on the examined system stands between the kernel's /proc and the evidence (RFC 3227 §2.2: do not trust the programs on the system)."""
+    if cmd_list and cmd_list[0] == "read":
+        try:
+            return "".join(f"==> {p} <==\n" * (len(cmd_list) > 2) + open(p, encoding="utf-8", errors="replace").read()
+                           for p in cmd_list[1:])
+        except OSError as e:
+            return f"[Unavailable: {e}]"
+    try:
+        return subprocess.check_output(cmd_list, stderr=subprocess.DEVNULL, text=True, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        return f"[Unavailable: {e}]"
+
+
+def tool_fingerprints(names, which=shutil.which):
+    """{name: {"path", "real", "md5", "sha256"}} of the programs about to be run, read before the collection starts
+    (a few small files: milliseconds). Checked against the package database afterwards, so the check never delays
+    the most volatile evidence."""
+    out = {}
+    for n in names:
+        p = which(n)
+        if not p:
+            continue
+        real = os.path.realpath(p)
+        try:
+            out[n] = {"path": p, "real": real, "md5": file_digest(real, "md5"), "sha256": sha256_file(real)}
+        except OSError:
+            continue
+    return out
+
+
+def _path_variants(*paths):
+    seen = []
+    for p in paths:
+        for v in (p, p.replace("/usr/bin/", "/bin/", 1), p.replace("/bin/", "/usr/bin/", 1),
+                  p.replace("/usr/sbin/", "/sbin/", 1), p.replace("/sbin/", "/usr/sbin/", 1)):
+            if v.startswith("/") and v not in seen:
+                seen.append(v)
+    return seen
+
+
+def dpkg_md5(paths, runner=None, info_dir="/var/lib/dpkg/info"):
+    """(package, md5 the package declares) for the program behind `paths`, or (package, None) / (None, None).
+
+    The resolved file is tried first, then the other spellings of the path: with merged /usr one file has several
+    (/usr/bin/ip, /bin/ip), and a package may own a link to it as well (/sbin/ip -> /bin/ip). Links have no MD5 in
+    the package's list, so a path that dpkg owns but lists without an MD5 does not end the search."""
+    run = runner or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=10).stdout)
+    names = os.listdir(info_dir) if os.path.isdir(info_dir) else []
+    owner_pkg = None
+    for p in _path_variants(*reversed(paths)):
+        try:
+            owner = run(["dpkg-query", "-S", p])
+        except Exception:  # noqa: BLE001
+            return owner_pkg, None
+        pkg = owner.split(":", 1)[0].strip() if owner and ": " in owner else ""
+        if not pkg or "," in pkg:
+            continue
+        owner_pkg = owner_pkg or pkg
+        wanted = {v.lstrip("/") for v in _path_variants(p)}
+        for name in (f"{pkg}.md5sums", *sorted(f for f in names if f.startswith(pkg + ":") and f.endswith(".md5sums"))):
+            try:
+                with open(os.path.join(info_dir, name), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        digest, _, path = line.strip().partition("  ")
+                        if path in wanted:
+                            return pkg, digest
+            except OSError:
+                continue
+    return owner_pkg, None
+
+
+def _pkg_version(pkg, runner=None):
+    """' <version>' of an installed package, for the record of which tool was used (repeatability), or ''."""
+    run = runner or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=10).stdout)
+    try:
+        v = (run(["dpkg-query", "-W", "-f=${Version}", pkg]) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+    return f" {v}" if re.fullmatch(r"[A-Za-z0-9.+:~-]{1,60}", v) else ""
+
+
+def preload_warnings(preload="/etc/ld.so.preload", environ=None):
+    """A library forced into every program (/etc/ld.so.preload, LD_PRELOAD) is how userland rootkits hide sockets and
+    processes from ss and ps; a clean dpkg check of the programs does not cover it."""
+    env = os.environ if environ is None else environ
+    out = []
+    try:
+        with open(preload, encoding="utf-8", errors="replace") as f:
+            libs = [x for line in f for x in line.split("#", 1)[0].split()]
+        if libs:
+            out.append(f"WARNING: {preload} forces {', '.join(libs[:5])} into every program: ss, ps and the others may "
+                       "be hiding things. Treat this collection as untrusted and image the memory.")
+    except OSError:
+        pass
+    if env.get("LD_PRELOAD"):
+        out.append(f"WARNING: LD_PRELOAD={env['LD_PRELOAD']} is set for this collection.")
+    return out
+
+
+def tool_check_text(fps, runner=None, info_dir="/var/lib/dpkg/info", preload="/etc/ld.so.preload", environ=None):
+    """The report of the tool check: one row per program, then the preload check and what the check cannot prove.
+    Returns (text, warnings)."""
+    rows, warns = [], []
+    for n, fp in fps.items():
+        pkg, want = dpkg_md5([fp["path"], fp["real"]], runner=runner, info_dir=info_dir)
+        if not pkg:
+            status = "NOT FROM A PACKAGE: no reference to compare with"
+            warns.append(f"{n} ({fp['real']}) is not from an installed package: its output cannot be checked against one.")
+        elif not want:
+            status = f"package {pkg}: no MD5 listed for this file"
+        elif want == fp["md5"]:
+            status = f"OK: matches package {pkg}{_pkg_version(pkg, runner)}"
+        else:
+            status = f"MODIFIED: differs from package {pkg}{_pkg_version(pkg, runner)}"
+            warns.append(f"{n} ({fp['real']}) differs from what package {pkg} installed: its output may be false.")
+        rows.append(f"{n}\t{fp['real']}\tSHA-256 {fp['sha256']}\t{status}")
+    pre = preload_warnings(preload, environ)
+    warns += pre
+    text = ("# Programs used by this collection, read before it started, compared with the MD5 their Debian package "
+            "declares (/var/lib/dpkg/info/*.md5sums)\n" + "\n".join(rows) + "\n\n"
+            + ("\n".join(pre) if pre else "No library is forced into every program (/etc/ld.so.preload empty, no LD_PRELOAD).")
+            + "\n\nLimits: the package database is on the examined system, so root on that system can change it too; shared "
+              "libraries and the kernel are not checked. A match lowers the risk of a replaced program; it does not prove "
+              "the system is clean. RFC 3227 §2.2 and §5 ask for trusted programs on read-only media.\n")
+    return text, warns
+
+
+def capture_approval_problem(approved_by, approval_ref):
+    """None when a capture's approval is complete, else why not. Recording traffic records other people's communications:
+    NIST SP 800-86 §6.3.1 asks for a formal request and approval before it starts, so who approved and a reference
+    (ticket, e-mail, written note; "own lab, owner" for one's own machine) are required and recorded."""
+    by, ref = " ".join(str(approved_by or "").split()), " ".join(str(approval_ref or "").split())
+    if len(by) < 3:
+        return ("Recording traffic needs approval first (NIST SP 800-86 §6.3.1): add --approved-by \"who approved\" and "
+                "--approval-ref \"ticket, e-mail or note\" (on your own machine: --approved-by \"owner\" --approval-ref "
+                "\"own lab\").")
+    if not ref:
+        return "Add --approval-ref: where the approval can be checked (ticket, e-mail, written note, \"own lab\")."
+    if len(by) > 120 or len(ref) > 120:
+        return "--approved-by and --approval-ref take at most 120 characters each."
+    return None
+
+
+def capture_approval_text(approved_by, approval_ref, recorded_by, seconds, utc=None):
+    """The approval as an exhibit of its own, written and hashed before the capture starts."""
+    return ("# Approval to record network traffic (NIST SP 800-86 §6.3.1), stated at collection time\n"
+            f"approved_by\t{' '.join(str(approved_by).split())}\n"
+            f"approval_ref\t{' '.join(str(approval_ref).split())}\n"
+            f"recorded_by\t{recorded_by}\n"
+            f"recorded_utc\t{utc or iso_utc()}\n"
+            f"scope\tevery interface, headers only ({PCAP_SNAPLEN} bytes per packet), {int(seconds)} s at most\n"
+            "note\tCyberShield records what the operator stated; it does not verify the approval itself.\n")
+
+
+def _start_capture(master, seconds, which=shutil.which, popen=None):
+    """Starts tcpdump on every interface for `seconds`, headers only, into the master folder. Returns (proc, cmd) or
+    (None, reason)."""
+    if not which("tcpdump"):
+        return None, "Packet capture asked but tcpdump is not installed (sudo apt install tcpdump): not started."
+    path = os.path.join(master, "volatile_capture.pcap")
+    cmd = ["timeout", str(int(seconds)), "tcpdump", "-i", "any", "-nn", "-s", str(PCAP_SNAPLEN), "-Z", "root", "-U",
+           "-w", path]
+    try:
+        proc = (popen or subprocess.Popen)(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except OSError as e:
+        return None, f"Packet capture could not start: {e}"
+    return proc, cmd
+
+
+def capture_volatile(master, acq=None, pcap_seconds=0, root=None, runner=None, which=shutil.which, popen=None,
+                     disk_logs=DISK_LOGS, info_dir="/var/lib/dpkg/info", preload="/etc/ld.so.preload", clock=None,
+                     pcap_approval=None):
+    """Collects the volatile state in the order of VOLATILE_STEPS, hashing each file as it is written.
+
+    Deviations (a step skipped, a program missing, a root-only item run as a user, a tool that failed its check) go to
+    acq.notes, and become the report's "Deviations from procedure". Returns {file: content} of the text exhibits."""
     acq = acq or Acquisition(master, f"{getpass.getuser()}@{os.uname().nodename}")
-    return {fn: acq.take(fn, cmd) for fn, cmd in VOLATILE_COMMANDS}
+    acq.notes = getattr(acq, "notes", [])
+    acq.steps = []
+    root = os.geteuid() == 0 if root is None else root
+    run = runner or run_safe
+    clock = clock or time.monotonic
+    names = sorted({cmd[0] for _, _, items in VOLATILE_STEPS for _, cmd, _, _ in items if cmd[0] != "read"}
+                   | ({"tcpdump", "timeout"} if pcap_seconds else set()))
+    fps = tool_fingerprints(names, which=which)
+    acq.tools.update({n: fp["sha256"] for n, fp in fps.items()})
+    captured, proc, pcap_cmd, pcap_started = {}, None, None, ""
+    for step, title, items in VOLATILE_STEPS:
+        done = []
+        for fn, cmd, needs_root, core in items:
+            if needs_root and not root:
+                acq.notes.append(f"Step {step}: {fn} skipped, it needs root (sudo cybershield --volatile DIR).")
+                continue
+            if cmd[0] != "read" and cmd[0] not in fps and not core:
+                acq.notes.append(f"Step {step}: {fn} skipped, {cmd[0]} is not installed.")
+                continue
+            content = run(cmd, timeout=60) if cmd[0] == "lsof" else run(cmd)
+            if content.startswith("[Unavailable"):
+                acq.notes.append(f"Step {step}: {fn} " + ("not collected" if not core else "recorded as unavailable")
+                                 + f" ({content.strip()[:160]}).")
+                if not core:
+                    continue
+            _write_private(os.path.join(master, fn), content)
+            acq.add(fn, cmd)
+            captured[fn] = content
+            done.append(fn)
+        if step == 3:
+            if not pcap_seconds:
+                acq.notes.append("Step 3: no packet capture (not asked). Recording traffic needs approval first "
+                                 "(NIST SP 800-86 §6.3.1): add --pcap SECONDS --approved-by WHO --approval-ref REF "
+                                 "when you have it.")
+            elif not root:
+                acq.notes.append("Step 3: packet capture needs root (sudo cybershield --volatile DIR --pcap SECONDS).")
+            elif capture_approval_problem(*(pcap_approval or ("", ""))):
+                acq.notes.append("Step 3: no packet capture: " + capture_approval_problem(*(pcap_approval or ("", ""))))
+            else:
+                secs = min(int(pcap_seconds), PCAP_MAX_SECONDS)
+                captured["volatile_capture_approval.txt"] = capture_approval_text(pcap_approval[0], pcap_approval[1],
+                                                                                   acq.collector, secs)
+                _write_private(os.path.join(master, "volatile_capture_approval.txt"),
+                               captured["volatile_capture_approval.txt"])
+                acq.add("volatile_capture_approval.txt", ["read", "--approved-by", "--approval-ref"])
+                done.append("volatile_capture_approval.txt")
+                pcap_started = iso_utc()
+                proc, pcap_cmd = _start_capture(master, min(int(pcap_seconds), PCAP_MAX_SECONDS), which=which, popen=popen)
+                if proc is None:
+                    acq.notes.append(f"Step 3: {pcap_cmd}")
+                else:
+                    done.append(f"volatile_capture.pcap (running {min(int(pcap_seconds), PCAP_MAX_SECONDS)} s)")
+        if step == 6:
+            done.append("not on this host (see the note on NetFlow)")
+        if step == 7:
+            fn = "volatile_disk_logs.sha256"
+            lines, skipped = [], []
+            for p in disk_logs:
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                stamp = datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if st.st_size > DISK_LOG_HASH_LIMIT:
+                    lines.append(f"# {p}: {st.st_size} bytes, modified {stamp}: larger than 2 GiB, not hashed")
+                    continue
+                try:
+                    lines.append(f"{sha256_file(p)}  {p}\t# {st.st_size} bytes, modified {stamp}")
+                except OSError:
+                    skipped.append(p)
+            if skipped:
+                acq.notes.append(f"Step 7: {', '.join(skipped)} not readable"
+                                 + ("." if root else ", it needs root (sudo cybershield --volatile DIR)."))
+            text = ("# Logs on disk at collection time: SHA-256, size and last change. The files stay where they are; the "
+                    "digest fixes their content at this moment. The black box keeps copies (cybershield --blackbox-verify).\n"
+                    + "\n".join(lines) + "\n")
+            _write_private(os.path.join(master, fn), text)
+            acq.add(fn, ["sha256", *[p for p in disk_logs if os.path.exists(p)]])
+            captured[fn] = text
+            done.append(fn)
+        acq.steps.append((step, title, done))
+    if proc is not None:
+        try:
+            _, err = proc.communicate(timeout=PCAP_MAX_SECONDS + 30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _, err = proc.communicate()
+        path = os.path.join(master, "volatile_capture.pcap")
+        if os.path.isfile(path):
+            acq.add("volatile_capture.pcap", pcap_cmd, started=pcap_started)
+            stats = " ".join(x.strip() for x in (err or "").splitlines() if "packets" in x)
+            if stats:
+                acq.notes.append(f"Step 3: tcpdump: {stats}.")
+        else:
+            acq.notes.append(f"Step 3: tcpdump wrote no file ({(err or '').strip()[:200]}).")
+    text, warns = tool_check_text(fps, runner=None if runner is None else (lambda c: run(c)), info_dir=info_dir,
+                                  preload=preload)
+    _write_private(os.path.join(master, "volatile_tool_check.txt"), text)
+    acq.add("volatile_tool_check.txt", ["sha256", *sorted(fp["real"] for fp in fps.values())])
+    captured["volatile_tool_check.txt"] = text
+    acq.notes += warns
+    return captured
+
+
+EXCERPT_LINE_CHARS = 240    # a report page holds about 12 lines of this; a longer line (one JSON object) is cut
 
 
 def _excerpt(t, filename, content, n=12, exhibit=""):
+    """The first lines of an exhibit for the report. Each line is cut to EXCERPT_LINE_CHARS: a single huge line (a
+    JSON dump of counters) would not fit on a page. The exhibit itself is never cut; its digest covers all of it."""
     lines = content.strip("\n").splitlines()
     head = t["f_excerpt"].format(file=filename, n=min(n, len(lines)), total=len(lines))
-    return (f"{exhibit} {head}" if exhibit else head), "\n".join(lines[:n]) or t["empty"]
+    shown = [x if len(x) <= EXCERPT_LINE_CHARS else x[:EXCERPT_LINE_CHARS] + f" … [{len(x) - EXCERPT_LINE_CHARS:,} more "
+             "characters in the file]" for x in lines[:n]]
+    return (f"{exhibit} {head}" if exhibit else head), "\n".join(shown) or t["empty"]
 
 
 def exhibit_span(rows):
@@ -3402,7 +3824,7 @@ def build_report_model(action, alert_data, cfg, ev):
     """Everything a forensic report states, as data: section A to K plus the summary page. Rendering is separate."""
     lang = report_lang(cfg)
     t = REPORT_TEXT[lang]
-    examiner, host = getpass.getuser(), os.uname().nodename
+    examiner, host = _acting_user(), os.uname().nodename
     kind = {"ram": "volatile"}.get(action, action)
     rid = str(alert_data.get("id", "manual"))
     title = str(alert_data.get("title", "Security event"))
@@ -3425,10 +3847,25 @@ def build_report_model(action, alert_data, cfg, ev):
         facts += [_excerpt(t, "incident_sessions_who.txt", who, exhibit=_exhibit_of(acq, "incident_sessions_who.txt")),
                   _excerpt(t, "incident_recent_logins_last.txt", last, exhibit=_exhibit_of(acq, "incident_recent_logins_last.txt"))]
     else:
-        captured = capture_volatile(ev["master"], acq)
-        facts += [_excerpt(t, fn, captured[fn], exhibit=_exhibit_of(acq, fn)) for fn, _ in VOLATILE_COMMANDS]
+        approval = cfg.get("volatile_pcap_approval")
+        captured = capture_volatile(ev["master"], acq, pcap_seconds=int(cfg.get("volatile_pcap_seconds") or 0),
+                                    pcap_approval=approval)
+        if "volatile_capture_approval.txt" in captured:
+            facts.append((t["f_pcap_approval"], t["f_pcap_approval_text"].format(by=approval[0], ref=approval[1])))
+            append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Capture approved: {sanitize_field(ev.get('case_id', 'manual'), 80)} "
+                                      f"BY:{sanitize_field(approval[0], 120).replace(' ', '_')} "
+                                      f"REF:{sanitize_field(approval[1], 120).replace(' ', '_')} RECORDED_BY:{acq.collector} "
+                                      f"SECONDS:{min(int(cfg.get('volatile_pcap_seconds') or 0), PCAP_MAX_SECONDS)}", queue=False)
+        facts.append((t["f_order"], "\n".join(f"{n}. {title}: " + (", ".join(done) or t["f_order_none"])
+                                               for n, title, done in acq.steps)))
+        facts.append((t["f_netflow"], NETFLOW_NOTE))
+        facts += [_excerpt(t, fn, text, exhibit=_exhibit_of(acq, fn)) for fn, text in captured.items()]
     t_end = iso_utc()
     acq_notes = seal_acquisition(ev["master"], cfg, ev.get("case_id", "manual"), system.get("ntp", "unknown"))
+    if kind != "custody" and os.geteuid() == 0:   # custody locks the whole master set itself, below
+        if not all([_chattr("+i", os.path.join(ev["master"], r["file"])) for r in acq.rows]):
+            getattr(acq, "notes", []).append("The exhibits are read-only (0444) but could not be made immutable "
+                                              "(chattr +i): the file system does not support it.")
     if acq_notes:
         facts.insert(0, ("Acquisition manifest: timestamp and seal", "\n".join(acq_notes)))
 
@@ -3519,7 +3956,8 @@ def build_report_model(action, alert_data, cfg, ev):
                  (t["tool_rules"], f"{tool['rules']}\n{tool['rules_sha256']}"), (t["tool_python"], tool["python"]),
                  (t["tool_validated"], t["tool_validated_text"])],
         "commands": "\n".join(r["command"] for r in acq.rows),
-        "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"]),
+        "deviations": list(getattr(acq, "notes", [])),
+        "acquisition": acq.rows, "acq_note": t["acq_note"].format(master=ev["master"], stored=acq.stored or ev["master"]),
         "logline": details or "—", "iocs": ioc_rows, "facts": facts,
         "interpretation": t["i_consistent"].format(title=title, mitre=alert_data.get("mitre", "n/a")
                                                    if alert_data.get("mitre") not in ("-", "", None) else t["no_technique"]),
@@ -3595,8 +4033,10 @@ def render_report_text(model, path):
     rows(t["s_tool"], model["tool"])
     rows(t["m_method"], model["method"])
     out += [t["m_commands"], model["commands"], t["m_impact_text"], ""]
-    out += [t["s_acq"]] + ["\t".join(str(r.get(k, "")) for k in ("exhibit", "utc", "file", "description", "bytes", "sha256", "md5", "sha1",
-                                                                "command") if k in r) for r in model["acquisition"]]
+    out += [t["m_deviations"]] + [f"  {x}" for x in (model.get("deviations") or [t["m_deviations_none"]])] + [""]
+    out += [t["s_acq"]] + ["\t".join(str(r.get(k, "")) for k in ("exhibit", "started_utc", "utc", "file", "description", "source", "bytes",
+                                                                "sha256", "md5", "sha1", "command", "tool", "tool_sha256")
+                                     if k in r) for r in model["acquisition"]]
     out += ([model["hash_note"]] if model["hash_note"] else []) + [""]
     out += [t["s_facts"], t["f_logline"], model["logline"]] + [f"{a}\n{b}" for a, b in model["facts"]] + [""]
     out += [t["s_interp"], model["interpretation"]] + [f"- {a}" for a in model["alternatives"]] + [f"- {x}" for x in model["limits"]] + [""]
@@ -3783,10 +4223,20 @@ def render_report_pdf(model, pdf_path):
                      labelled(t["m_method"], table(t["m_method_cols"], model["method"], [210, W - 210])),
                      labelled(t["m_commands"], code(model["commands"])),
                      KeepTogether([h2(t["m_impact"]), para(t["m_impact_text"], st_body)]),
-                     KeepTogether([h2(t["m_deviations"]), para(t["m_deviations_none"], st_body)]))
+                     KeepTogether([h2(t["m_deviations"])] + ([para(x, st_body) for x in model.get("deviations") or []]
+                                                             or [para(t["m_deviations_none"], st_body)])))
     def digests(r):
         return "\n".join([("SHA-256: " if ("md5" in r or "sha1" in r) else "") + r["sha256"]] + [f"{n}: {r[a]}" for a, n in (("md5", "MD5"), ("sha1", "SHA-1")) if a in r])
-    acq_rows = [(r.get("exhibit", ""), r["utc"].replace("T", "\n", 1), f"{r['file']}\n{r.get('description', '')}", f"{r['bytes']:,}", digests(r), r["command"])
+    def when(r):
+        return (f"{r['started_utc']}\nto {r['utc']}" if r.get("started_utc") else r["utc"]).replace("T", "\n", 1)
+
+    def what(r):
+        return f"{r['file']}\n{r.get('description', '')}" + (f"\nFrom: {r['source']}" if r.get("source") else "")
+
+    def how(r):
+        return r["command"] + (f"\nTool: {r['tool']}" + (f" SHA-256 {r['tool_sha256']}" if r.get("tool_sha256") else "")
+                               if r.get("tool") else "")
+    acq_rows = [(r.get("exhibit", ""), when(r), what(r), f"{r['bytes']:,}", digests(r), how(r))
                 for r in model["acquisition"]]
     acq_extra = [para(model["hash_note"], st_note)] if model.get("hash_note") else []
     story += section(t["s_acq"], table(t["acq_cols"], acq_rows, [38, 70, 138, 40, 151, W - 437], mono=(1, 4, 5), right=(3,)),
@@ -4414,13 +4864,18 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
     ("B. System examined", "Host, OS, kernel, machine-id, hardware, serial, addresses, time zone, NTP and boot time.",
      ("ISO27037-5.4.2",), "Compare the machine-id and serial with the device you think you examined."),
     ("C. Tool and method", "Tool version with the SHA-256 of its engine and rules, the method mapped to its provisions, "
-     "the exact commands in order, the impact of live acquisition and deviations.",
-     ("ACPO-P3", "ISO27041", "RFC3227-2.1"), "Another examiner with the same tool version must be able to repeat it: "
-     "sha256sum $(which cybershield) and compare."),
-    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...) with its collection time, file, description, size, "
-     "digests and command; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder.",
-     ("ISO27037-5.4.3", "ISO27037-5.4.4", "CSF-RS.AN-07"),
-     "cd <evidence>/01_IMMUTABLE_MASTER && sha256sum -c ACQUISITION.sha256"),
+     "the exact commands, most volatile first, the impact of live acquisition, and every deviation from procedure (a step "
+     "skipped, a program missing, a tool that failed its check).",
+     ("ACPO-P3", "ISO27041", "ISO27037-6.8", "RFC3227-2.1", "SP80086-5.2.1"),
+     "Another examiner with the same tool version must be able to repeat it: sha256sum $(which cybershield) and compare. "
+     "Read the deviations: each one limits what the report can show."),
+    ("D. Exhibits and acquisition log", "Each exhibit (EX-01...): what it is, where it came from, when it was taken (start "
+     "and end for a capture), with which tool and that tool's SHA-256, by whom, its size and digests, and where it is kept; "
+     "the order of collection by step; also in ACQUISITION.log and ACQUISITION.sha256 in the evidence folder. "
+     "volatile_tool_check.txt says whether each program matched its package.",
+     ("ISO27037-5.4.3", "ISO27037-5.4.4", "SP80086-3.1.2", "CSF-RS.AN-07"),
+     "sudo cybershield --custody <case folder> (every exhibit checked now), or: cd <evidence>/01_IMMUTABLE_MASTER && "
+     "sha256sum -c ACQUISITION.sha256"),
     ("E. Observed facts", "The log line verbatim and excerpts of each exhibit: facts only, no opinions.",
      ("ISO27042-6.4",), "Each excerpt names its exhibit: open the full file and check it says the same."),
     ("F. Interpretation, alternatives and limitations", "What the facts are consistent with, the explanations to rule "
@@ -4428,8 +4883,12 @@ REPORT_GUIDE = (  # section -> what it holds, why (reference ids), how to check 
      ("ISO27042-8.3", "NIS2-23-3"), "An interpretation that lists no alternatives is weaker: look for them."),
     ("G. Timeline (UTC)", "Alert, each acquisition, sealing, report and vault seal, in UTC with milliseconds.",
      ("ISO27001-A.8.17",), "Check section B: if NTP was not synchronised, every time here inherits that error."),
-    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand.",
-     ("ISO27037-6.1", "RFC3227-4.1"), "Every transfer of the evidence must add a row, signed."),
+    ("H. Chain of custody", "Who held the evidence, when, why and with which integrity check; rows to fill in by hand. "
+     "Movements made with CyberShield are also in the case's CUSTODY.log: who, when, from where, to where, why, and "
+     "whether every file matched on arrival.",
+     ("ISO27037-6.1", "SP80086-3.1.2", "RFC3227-4.1"),
+     "Every transfer must add a row: sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT records it; "
+     "sudo cybershield --custody CASE shows them all."),
     ("I. Report integrity", "How to verify this file: .sha256, vault seal, RFC 3161 token (.tsr), signature (.p7s).",
      ("CSF-RS.AN-06",), "cybershield --verify-report FILE (with sudo to compare with the vault)."),
     ("J. Glossary and data protection", "Terms, and the personal data the report holds with its legal basis.",
@@ -4475,7 +4934,14 @@ def _execute_forensic_action(action, alert_data, cfg, base_ev):
     if kind == "custody":
         record = os.path.join(ev_dir, "CHAIN-OF-CUSTODY.txt")
         _write_private(record, "\n".join(" | ".join(r) for r in model["custody"]) + "\n" + model["disposition"] + "\n")
-    path = render_report_pdf(model, ev["report_path"])
+    try:
+        path = render_report_pdf(model, ev["report_path"])
+    except Exception as e:  # noqa: BLE001 - the evidence is already taken and sealed: never leave it without a report
+        path = render_report_text(model, ev["report_path"][:-4] + ".txt")
+        print(f"[WARN] The PDF could not be laid out ({type(e).__name__}: {str(e)[:160]}); the report was written as "
+              f"text instead: {path}", file=sys.stderr)
+        if os.path.exists(ev["report_path"]):
+            os.remove(ev["report_path"])                                # a half-written PDF is not a report
     _LAST_MODEL[path] = model
     return path
 
@@ -4524,17 +4990,22 @@ UI = {
         "s3_ip": "STEP 3 (Block the source IP — prepended so it beats existing allow rules):",
         "s3_local": "STEP 3 (If this was not you, change the password and review sudoers):",
         "s3_inspect": "STEP 3 (Inspect the change before removing anything — read-only):",
-        "v1": "STEP 1 (Volatile network, process and session state):",
+        "v1": "STEP 1 (Volatile state, most volatile first):",
         "v2": "STEP 2 (Manual — copy a suspicious process binary):",
         "v3": "STEP 3 (Manual — dump one process's memory without stopping it):",
         "v4": "STEP 4 (Verify the working copy, then look for indicators in it):",
         "c1": "STEP 1 (Create the case folders):", "c2": "STEP 2 (Hash the master evidence):",
         "c3": "STEP 3 (Copy to the working folder and verify):", "c4": "STEP 4 (Lock the master evidence; chattr +i needs root):",
         "c5": "STEP 5 (Hash the report, seal it in the vault and verify it before handing it over):",
-        "vol_obj": "OBJECTIVE: collect the most volatile state (connections, processes, sessions) before isolating or rebooting. "
-                   "The export button captures sockets, processes and sessions; process memory dumps stay manual. "
+        "c6": "STEP 6 (Move the evidence only with a record — who, when, from where, to where, why — and check the chain):",
+        "vol_obj": "OBJECTIVE: collect the most volatile state first (1 network sessions, 2 ARP and routes, 3 packet capture "
+                   "when approved, 4 sessions and processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on "
+                   "disk) before isolating or rebooting. The export button runs the steps a user may run; "
+                   "sudo cybershield --volatile DIR runs all of them. Process memory dumps stay manual. "
                    "Hash every file right after acquiring it: memory changes constantly, so a new dump never has the same hash.",
-        "cus_obj": "OBJECTIVE: preserve integrity with a master/working folder split, SHA-256 hashes in sha256sum format and a read-only master.",
+        "cus_obj": "OBJECTIVE: a chain of custody that says, for every exhibit, what it is, from where, when, with which tool, "
+                   "by whom, its SHA-256 and where it is kept, and records every later movement with its purpose "
+                   "(NIST SP 800-86 3.1.2). Master/working folder split, read-only master, work only on the copy.",
         "confirm": "Add a UFW rule denying all traffic from {ip}?\nYou will be asked for an administrator password.",
         "done": "Saved to:", "edu": "EDUCATIONAL & LAB USE ONLY | MIT LICENSE | AS IS, NO WARRANTY, NO LIABILITY",
         "ack": "Acknowledge", "close_case": "Close case…", "note": "Analyst note (optional):",
@@ -4676,7 +5147,7 @@ def alert_evidence_text(cfg, ref, key=None):
         cmd = _proctitle_text(r)
         if cmd:
             out.append(f"      command line: {cmd[:300]}")
-    out += ["", "Why it matters: RFC 3227 section 2.1 (order of volatility) asks to collect the most volatile evidence first;",
+    out += ["", "Why it matters: ISO/IEC 27037:2012 6.8 and RFC 3227 section 2.1 (order of volatility) ask to collect the most volatile evidence first;",
             "auditd rotates its logs, so the records are copied when the alert fires and their hash is sealed in the vault",
             "(ISO/IEC 27037:2012, preservation of digital evidence)."]
     return ok, "\n".join(out)
@@ -5692,7 +6163,7 @@ def findings(cfg, results=None, alerts=None, states=None, fr=None):
 # Subcommands: "cybershield risk fair RSK-THEFT" is "cybershield --fair RSK-THEFT". The flags keep working.
 SUBCOMMANDS = {
     ("alerts", "list"): ["--list"], ("alerts", "triage"): ["--triage"], ("alerts", "close"): ["--close"],
-    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("logs", "blackbox"): ["--blackbox-verify"], ("logs", "offline-copy"): ["--offline-copy"], ("host", "memory"): ["--memory-image"], ("host", "timeline"): ["--timeline"], ("host", "import"): ["--import-logs"], ("intel", "status"): ["--intel"],
+    ("alerts", "close-rule"): ["--close-rule"], ("alerts", "evidence"): ["--evidence"], ("logs", "blackbox"): ["--blackbox-verify"], ("logs", "offline-copy"): ["--offline-copy"], ("host", "memory"): ["--memory-image"], ("host", "volatile"): ["--volatile"], ("custody", "show"): ["--custody"], ("custody", "transfer"): ["--custody-transfer"], ("host", "timeline"): ["--timeline"], ("host", "import"): ["--import-logs"], ("intel", "status"): ["--intel"],
     ("intel", "hunt"): ["--intel-hunt"], ("intel", "export"): ["--stix-export"], ("host", "install-avml"): ["--install-avml"], ("alerts", "reopen"): ["--reopen"], ("alerts", "explain"): ["--explain"],
     ("alerts", "metrics"): ["--metrics"], ("alerts", "explained"): ["--explained"], ("alerts", "ask"): ["--alerts-ask"],
     ("risk", "register"): ["--risks"], ("risk", "centre"): ["--risk-centre"], ("risk", "fair"): ["--fair"],
@@ -9005,10 +9476,15 @@ BLIND_SPOTS = {
     "health.log": "Health checks run every few minutes: a short spike between two checks is not seen.",
     "syslog": "syslog keeps what programs choose to log; a program that logs nothing leaves nothing.",
 }
-VOLATILITY = {
-    "network": ("ss -tunap", "who -a", "ps auxww --forest", "sudo journalctl --since '-1h' --no-pager | tail -200"),
-    "process": ("ps auxww --forest", "ss -tunap", "who -a", "sudo ausearch -ts recent -i | tail -100"),
-    "file": ("ps auxww --forest", "ss -tunap", "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
+VOLATILITY = {   # most volatile first: network sessions, ARP and routes, sessions and processes, buffers, then files and disk
+    "network": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show; ip -4 route show table all", "who -a", "ps auxww --forest",
+                "sudo dmesg --time-format iso | tail -50", "sudo journalctl --since '-1h' --no-pager | tail -200"),
+    "process": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+                "ss -tunap", "ip -s neigh show", "who -a", "ps auxww --forest", "sudo ausearch -ts recent -i | tail -100"),
+    "file": ("sudo cybershield --volatile DIR      # all seven steps, each file hashed as it is written",
+             "ss -tunap", "who -a", "ps auxww --forest",
+             "sudo find /etc /tmp /var/tmp /home -xdev -type f -mmin -60 2>/dev/null | head -40"),
 }
 
 
@@ -9161,8 +9637,11 @@ def analyst_answers(alert, rule, card, lesson, juris="EU", cfg=None, books=None,
     first = list(VOLATILITY[kind])
     if vals.get("path"):
         first += [f"sudo stat -- '{vals['path']}'", f"sudo sha256sum -- '{vals['path']}'"]
-    out["first"] = ("Order of volatility (RFC 3227): keep what disappears first. Here: network connections and logged-in users, "
-                    "then processes, then files and logs, then the disk. Save each output to a file and hash it at once.",
+    out["first"] = ("Order of volatility (ISO/IEC 27037:2012 6.8; RFC 3227 §2.1 applied to the network): keep what disappears "
+                    "first. 1 network sessions, 2 ARP and routes, 3 a packet capture only if approved, 4 sessions and "
+                    "processes, 5 logs held in memory, 6 NetFlow from the router, 7 logs on disk. sudo cybershield "
+                    "--volatile DIR does it in that order onto an external disk and records each exhibit's custody; by "
+                    "hand, save each output to a file and hash it at once.",
                     "\n".join(first))
     contacts = "CERT.PT (CNCS, cert@cert.pt) and the Polícia Judiciária (cybercrime unit, UNC3T)" if juris == "PT" else \
         "your national CSIRT and the police cybercrime unit"
@@ -12371,9 +12850,15 @@ def archive_evidence(cfg, src, dest=None, runner=None, now=None):
         f.write(f"{digest}  {name}\n")
     append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Evidence archived: {sanitize_field(name, 120)} from "
                               f"{sanitize_field(src, 160)} ({files} files, compared with the original) SHA256:{digest}", queue=False)
+    custody = ""
+    if os.path.isfile(os.path.join(src, "01_IMMUTABLE_MASTER", "ACQUISITION.sha256")):     # a case: record the movement
+        _append_custody(src, {"utc": iso_utc(), "action": "archived (tar)", "by": f"{_acting_user()}@{os.uname().nodename}",
+                              "from": storage_label(src), "to": storage_label(out), "purpose": "archive",
+                              "files": files, "result": "OK identical (tar --compare)", "manifest_sha256": digest})
+        custody = " The movement was added to the case's CUSTODY.log."
     return True, (f"[OK] {out}\n     {files} files, identical to {src} (tar --compare), SHA-256 {digest}\n"
                   f"     Digest sealed in the audit vault; sidecar {name}.sha256 beside it.\n"
-                  f"     The original was not touched. Check the archive later with: cd '{dest}' && sha256sum -c '{name}.sha256'")
+                  f"     The evidence was not touched.{custody} Check the archive later with: cd '{dest}' && sha256sum -c '{name}.sha256'")
 
 
 def set_auto_open(cfg, value, config_path=None):
@@ -13758,6 +14243,163 @@ def _disk_of(path, runner=None):
     return (disk[-1].lstrip("└─├│ ") if disk else ""), fstype
 
 
+# Chain of custody after acquisition (v6.5.2). ACQUISITION.log records how each exhibit was taken; CUSTODY.log, next to
+# 01_IMMUTABLE_MASTER, records every later movement: who, when, from where to where, why, and whether every file still
+# matched its digest on arrival (NIST SP 800-86 §3.1.2: a log of everyone who had custody and what they did;
+# ISO/IEC 27037:2012 6.1). A transfer copies only evidence that still matches its acquisition digests.
+CUSTODY_LOG = "CUSTODY.log"
+CUSTODY_COLUMNS = ("utc", "action", "by", "from", "to", "purpose", "files", "result", "manifest_sha256")
+
+
+def _case_paths(case):
+    root = os.path.abspath(str(case).rstrip("/"))
+    if os.path.basename(root) == "01_IMMUTABLE_MASTER":
+        root = os.path.dirname(root)
+    return root, os.path.join(root, "01_IMMUTABLE_MASTER")
+
+
+def verify_master(master):
+    """(ok, changed, missing): the exhibits of a case checked against ACQUISITION.sha256."""
+    ok, changed, missing = [], [], []
+    with open(os.path.join(master, "ACQUISITION.sha256"), encoding="utf-8") as f:
+        for line in f:
+            digest, _, name = line.rstrip("\n").partition("  ")
+            if not name:
+                continue
+            path = os.path.join(master, name)
+            if not os.path.isfile(path):
+                missing.append(name)
+            elif sha256_file(path) != digest:
+                changed.append(name)
+            else:
+                ok.append(name)
+    return ok, changed, missing
+
+
+def _append_custody(root, row):
+    path = os.path.join(root, CUSTODY_LOG)
+    new = not os.path.exists(path)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        if new:
+            f.write("# CyberShield DFIR custody log | " + "\t".join(CUSTODY_COLUMNS) + "\n")
+        f.write("\t".join(" ".join(str(row[c]).split()) for c in CUSTODY_COLUMNS) + "\n")
+
+
+def _case_files(root):
+    out = []
+    for d, _, files in os.walk(root):
+        out += [os.path.relpath(os.path.join(d, f), root) for f in files]
+    return sorted(out)
+
+
+def custody_transfer(cfg, case, dest, purpose, runner=None):
+    """sudo cybershield --custody-transfer CASE --to DIR --purpose TEXT: copies a case to DIR (another disk, the NAS),
+    checks every file on arrival against the digest taken before the copy, and records the movement in CUSTODY.log
+    (in the case and in the copy) and in the vault. Returns (ok, lines)."""
+    root, master = _case_paths(case)
+    if not os.path.isfile(os.path.join(master, "ACQUISITION.sha256")):
+        return False, [f"[ERROR] {root} is not a CyberShield case (no 01_IMMUTABLE_MASTER/ACQUISITION.sha256)."]
+    purpose = " ".join(str(purpose or "").split())
+    if len(purpose) < 5:
+        return False, ["[ERROR] Say why the evidence moves: --purpose \"...\" (the custody record must state the purpose)."]
+    dest = os.path.abspath(dest)
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
+    if dest == root or dest.startswith(root + os.sep):
+        return False, ["[ERROR] The destination is inside the case itself."]
+    case_id = os.path.basename(root)
+    target = os.path.join(dest, case_id)
+    if os.path.exists(target):
+        return False, [f"[ERROR] {target} already exists: a copy is never overwritten. Use another folder."]
+    ok, changed, missing = verify_master(master)
+    who = f"{_acting_user()}@{sanitize_field(os.uname().nodename, 64)}"
+    if changed or missing:
+        append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Custody check failed: {sanitize_field(case_id, 80)} CHANGED:"
+                                  f"{len(changed)} MISSING:{len(missing)} BY:{who}", queue=False)
+        return False, [f"[ERROR] The master no longer matches its acquisition digests ({len(changed)} changed, "
+                       f"{len(missing)} missing: {', '.join((changed + missing)[:5])}). Nothing was copied, and the "
+                       "failed check is in the vault. Treat this as an integrity incident."]
+    files = _case_files(root)
+    before = {rel: sha256_file(os.path.join(root, rel)) for rel in files}
+    shutil.copytree(root, target, copy_function=shutil.copy2)
+    os.chmod(target, 0o700)
+    after = {rel: sha256_file(os.path.join(target, rel)) if os.path.isfile(os.path.join(target, rel)) else ""
+             for rel in files}
+    bad = [rel for rel in files if after[rel] != before[rel]]
+    manifest = os.path.join(target, f"TRANSFER-{utc_stamp('%Y%m%dT%H%M%SZ')}.sha256")
+    _write_private(manifest, "".join(f"{after[rel]}  {rel}\n" for rel in files))
+    msha = sha256_file(manifest)
+    for name in os.listdir(os.path.join(target, "01_IMMUTABLE_MASTER")):
+        os.chmod(os.path.join(target, "01_IMMUTABLE_MASTER", name), 0o444)
+    os.chmod(manifest, 0o444)
+    result = f"OK {len(files)}/{len(files)} verified" if not bad else f"MISMATCH {len(bad)} of {len(files)}"
+    row = {"utc": iso_utc(), "action": "transfer (copy)", "by": who, "from": storage_label(root, runner),
+           "to": storage_label(target, runner), "purpose": purpose, "files": len(files), "result": result,
+           "manifest_sha256": msha}
+    _append_custody(root, row)
+    _append_custody(target, row)
+    append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Custody transfer: {sanitize_field(case_id, 80)} FILES:{len(files)} "
+                              f"RESULT:{'OK' if not bad else 'MISMATCH'} TO:{sanitize_field(target, 120).replace(' ', '_')} "
+                              f"BY:{who} MANIFEST_SHA256:{msha}", queue=False)
+    lines = [f"[{'OK' if not bad else 'MISMATCH'}] {case_id}: {len(files)} file(s) copied to {target}, "
+             + ("each one checked on arrival." if not bad else f"{len(bad)} differ: {', '.join(bad[:5])}."),
+             f"  from: {row['from']}", f"  to:   {row['to']}", f"  why:  {purpose}",
+             f"  manifest of the copy: {manifest} (SHA-256 {msha})",
+             "Recorded in CUSTODY.log (in the case and in the copy) and in the vault."]
+    return not bad, lines
+
+
+def custody_text(cfg, case):
+    """sudo cybershield --custody CASE: the whole chain of custody of one case, checked now."""
+    root, master = _case_paths(case)
+    if not os.path.isfile(os.path.join(master, "ACQUISITION.sha256")):
+        return 2, f"[ERROR] {root} is not a CyberShield case (no 01_IMMUTABLE_MASTER/ACQUISITION.sha256)."
+    case_id = os.path.basename(root)
+    out = [f"CHAIN OF CUSTODY: {case_id}", f"Kept on: {storage_label(root)}", "", "ACQUISITION (what, when, from where, "
+           "with which tool, by whom, SHA-256)"]
+    try:
+        with open(os.path.join(master, "ACQUISITION.log"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        cols = lines[0].split(" | ", 1)[-1].split("\t") if lines else []
+        for line in lines[1:]:
+            r = dict(zip(cols, line.split("\t")))
+            when = f"{r['started_utc']} → {r.get('utc', '')}" if r.get("started_utc") else r.get("utc", "")
+            out.append(f"  {r.get('exhibit', '')}  {when}  {r.get('file', '')}  SHA-256 {r.get('sha256', '')[:16]}…  "
+                       f"by {r.get('collected_by', '')}")
+            if r.get("source") or r.get("tool"):
+                out.append(f"        from {r.get('source', '?')}; tool {r.get('tool', '?')}"
+                           + (f" (SHA-256 {r['tool_sha256'][:16]}…)" if r.get("tool_sha256") else ""))
+    except OSError as e:
+        out.append(f"  ACQUISITION.log unreadable: {e}")
+    ok, changed, missing = verify_master(master)
+    out += ["", f"INTEGRITY NOW: {len(ok)} of {len(ok) + len(changed) + len(missing)} exhibit(s) match their acquisition "
+                "digests" + (f"; CHANGED: {', '.join(changed)}" if changed else "") + (f"; MISSING: {', '.join(missing)}" if missing else "")]
+    if os.path.isfile(os.path.join(master, "ACQUISITION.sha256.tsr")):
+        out.append("  RFC 3161 token for the manifest: ACQUISITION.sha256.tsr")
+    out += ["", "MOVEMENTS (CUSTODY.log)"]
+    try:
+        with open(os.path.join(root, CUSTODY_LOG), encoding="utf-8") as f:
+            moves = [dict(zip(CUSTODY_COLUMNS, x.split("\t"))) for x in f.read().splitlines()[1:]]
+    except OSError:
+        moves = []
+    for m in moves:
+        out += [f"  {m.get('utc', '')}  {m.get('action', '')} by {m.get('by', '')}: {m.get('result', '')}",
+                f"        from {m.get('from', '')}", f"        to   {m.get('to', '')}", f"        why  {m.get('purpose', '')}"]
+    if not moves:
+        out.append("  none since acquisition")
+    try:
+        with open(cfg["vault_log"], encoding="utf-8", errors="replace") as f:
+            seals = [x.split("] [-] ", 1)[-1].split(" | PREV_HASH")[0] for x in f if case_id in x]
+        out += ["", "IN THE VAULT"] + [f"  {x}" for x in seals[-10:]]
+    except (OSError, KeyError):
+        out += ["", "IN THE VAULT: not readable (run with sudo)"]
+    out += ["", "What a custody record holds, and why: cybershield --academy M9."]
+    return (0 if not changed and not missing else 2), "\n".join(out)
+
+
 def offline_copy(cfg, dest, now=None, runner=None):
     """sudo cybershield --offline-copy DIR: the vault's chain, its seals and the black box copied to a disk that is plugged
     in only for the copy, then unplugged (an offline copy, the '1' of the 3-2-1 rule; CISA #StopRansomware Guide, 2023;
@@ -13898,11 +14540,54 @@ def _run_with_progress(cmd, out_file, total, popen=None, interval=5.0, show=None
     return proc.returncode, (err.strip().splitlines() or ["no output"])[-1], False
 
 
+def read_only_problem(dest, statvfs=os.statvfs):
+    """A clear message when DIR sits on a file system mounted read-only (a write-protected disk, or one the kernel
+    remounted read-only after errors), instead of a traceback halfway through an acquisition. None when writable."""
+    try:
+        ro = bool(statvfs(dest).f_flag & os.ST_RDONLY)
+    except OSError:
+        return None
+    if not ro:
+        return None
+    return (f"[ERROR] {dest} is on a file system mounted read-only: nothing was collected. If the disk has a "
+            "write-protect switch, slide it off; otherwise see why with: findmnt -T " + shlex.quote(dest)
+            + " ; sudo dmesg | grep -iE 'write.protect|remount|I/O error' | tail")
+
+
+def volatile_cli(cfg, dest, pcap=0, runner=None, action=None, approved_by="", approval_ref=""):
+    """sudo cybershield --volatile DIR [--pcap SECONDS --approved-by WHO --approval-ref REF]: the volatile-state report as
+    a case in DIR. Returns (ok, lines)."""
+    if not os.path.isdir(dest):
+        return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
+    if pcap and not 1 <= pcap <= PCAP_MAX_SECONDS:
+        return False, [f"[ERROR] --pcap takes 1 to {PCAP_MAX_SECONDS} seconds."]
+    if pcap and capture_approval_problem(approved_by, approval_ref):
+        return False, ["[ERROR] " + capture_approval_problem(approved_by, approval_ref) + " Nothing was collected."]
+    lines = []
+    here, _ = _disk_of("/", runner=runner)
+    there, _ = _disk_of(dest, runner=runner)
+    if here and here == there:
+        lines.append(f"[NOTE] {dest} is on the computer's own disk ({here}): the files are small, but an external disk "
+                     "keeps the evidence off the system you examine (RFC 3227 §2.2).")
+    cfg = dict(cfg, volatile_pcap_seconds=pcap,
+               volatile_pcap_approval=(" ".join(approved_by.split()), " ".join(approval_ref.split())) if pcap else None)
+    if pcap:
+        lines.append(f"Recording traffic for {pcap} s (headers only) while the other steps run; approved by "
+                     f"{' '.join(approved_by.split())} ({' '.join(approval_ref.split())}), recorded as an exhibit.")
+    path = (action or execute_forensic_action)("volatile", {"id": "manual", "title": "Volatile state collection"}, cfg,
+                                               base_dir=dest)
+    lines += [f"Report: {path}", "Next, if the memory matters, image it now (same order of volatility): "
+              f"sudo cybershield --memory-image {shlex.quote(dest)}"]
+    return True, lines
+
+
 def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, lockdown=None, meminfo="/proc/meminfo",
                  now=None, popen=None, show=None):
     """sudo cybershield --memory-image DIR: an image of the physical memory with AVML, onto a disk other than the
     computer's own (writing tens of GiB onto the examined disk overwrites the free space where deleted files lie; RFC
-    3227 §3.1 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
+    3227 §2.1 and §2.2 and NIST SP 800-86 §3.1.2 put memory before disk and warn against changing the evidence). The image and
     the kernel's details become exhibits of a case, hashed, timestamped (RFC 3161) and sealed in the vault the moment
     the acquisition ends, then locked read-only. Returns (ok, lines)."""
     run = runner or subprocess.run
@@ -13917,6 +14602,8 @@ def memory_image(cfg, dest, allow_same_disk=False, runner=None, avml=AVML_PATH, 
                        "memory (/proc/kcore, /dev/mem). Use the volatile-state report instead."]
     if not os.path.isdir(dest):
         return False, [f"[ERROR] {dest} not found: is the disk plugged in and mounted?"]
+    if read_only_problem(dest):
+        return False, [read_only_problem(dest)]
     here, _ = _disk_of("/", runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     there, _ = _disk_of(dest, runner=None if runner is None else (lambda c: runner(c, capture_output=True, text=True).stdout))
     if here and here == there and not allow_same_disk:
@@ -16544,11 +17231,14 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", GUI_MIN_FONT), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
 
     case_var = f'CASE="$HOME/Desktop/evidence/{case_hint}"'
-    card(tabs[1], f"RFC 3227 Section 2.1 — {t['vol_obj']}")
-    code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
-                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
+    card(tabs[1], f"ISO/IEC 27037:2012 6.8 · RFC 3227 Section 2.1 — {t['vol_obj']}")
+    code_step(tabs[1], t["v1"], 'sudo cybershield --volatile /mnt/cs-offline            # all seven steps, as root, onto an external disk\n'
+                                f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
+                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"      # 1 sessions\n'
+                                'ip -s neigh show > "$CASE/01_IMMUTABLE_MASTER/volatile_arp_cache.txt"     # 2 ARP and routes\n'
+                                'ip -4 route show table all > "$CASE/01_IMMUTABLE_MASTER/volatile_routes_ipv4.txt"\n'
+                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"               # 4 sessions, processes\n'
                                 'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
-                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* >> ACQUISITION.sha256)   # hash at once')
     code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sudo sha256sum -- binary.dump | sudo tee -a ACQUISITION.sha256)')
@@ -16564,11 +17254,13 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
                                 '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256)')
     code_step(tabs[2], t["c4"], 'chmod a-w "$CASE"/01_IMMUTABLE_MASTER/*\nsudo chattr +i "$CASE"/01_IMMUTABLE_MASTER/* && lsattr "$CASE/01_IMMUTABLE_MASTER"')
-    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), "Relatorios-SOC"))
+    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), REPORTS_DIR))
     code_step(tabs[2], t["c5"], f'REPORT="$(ls -t {reports_dir}/*.pdf | head -1)"   # the export does steps a-b by itself\n'
                                 'sha256sum -- "$REPORT" > "$REPORT.sha256"            # a) hash (sha256sum format)\n'
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
+    code_step(tabs[2], t["c6"], 'sudo cybershield --custody-transfer "$CASE" --to /mnt/nas/evidence --purpose "Copy for analysis"\n'
+                                'sudo cybershield --custody "$CASE"      # each exhibit, its integrity now, every movement')
 
     # 4. Learn: questions and answers about this alert, with each step's command (copy icon) and its reason
     # (teaching, never part of the evidence). Scrollable: the lesson is longer than the window.
@@ -17004,8 +17696,14 @@ def main(argv=None):
     g.add_argument("--timeline-csv", metavar="FILE", help="the same timeline as CSV in Timesketch's import format")
     g.add_argument("--install-avml", action="store_true", help=f"download AVML {AVML_VERSION} (Microsoft, MIT) for memory "
                    "images, kept only if its SHA-256 matches the pinned one (sudo)")
+    g.add_argument("--volatile", metavar="DIR", help="volatile-state report, most volatile first (network sessions, ARP and "
+                   "routes, processes, logs held in memory, logs on disk), into DIR, ideally an external disk (sudo)")
     g.add_argument("--memory-image", metavar="DIR", help="image of the RAM with AVML onto an external disk, as a case: hashed, "
                    "timestamped and sealed at once (sudo)")
+    g.add_argument("--custody", metavar="CASE", help="the chain of custody of one case: each exhibit (what, when, from "
+                   "where, tool, by whom, SHA-256), its integrity now, every movement and the vault entries (sudo)")
+    g.add_argument("--custody-transfer", metavar="CASE", help="copy a case to --to DIR, check every file on arrival and "
+                   "record who, when, from where, to where and --purpose in CUSTODY.log and the vault (sudo)")
     g.add_argument("--offline-copy", metavar="DIR", help="copy the vault's chain, its seals and the black box to a disk you "
                    "plug in only for the copy (never the vault's key); the copy's SHA-256 goes into the vault (sudo)")
     g.add_argument("--evidence", metavar="REF", help="the raw records an alert rests on, checked against the SHA-256 sealed in "
@@ -17175,6 +17873,13 @@ def main(argv=None):
     g.add_argument("--disclaimer", action="store_true", help="show the disclaimer (English and Portuguese)")
     ap.add_argument("--verdict", choices=sorted(VERDICTS), help="verdict for --close")
     ap.add_argument("--import-out", metavar="DIR", help="with --import-logs: where to write the results folder")
+    ap.add_argument("--purpose", metavar="TEXT", help="with --custody-transfer: why the evidence moves (recorded)")
+    ap.add_argument("--approved-by", metavar="WHO", help="with --pcap: who approved recording the traffic (recorded as an "
+                    "exhibit, in the report and in the vault)")
+    ap.add_argument("--approval-ref", metavar="REF", help="with --pcap: where the approval can be checked (ticket, e-mail, "
+                    "note; 'own lab' on your own machine)")
+    ap.add_argument("--pcap", metavar="SECONDS", type=int, default=0, help="with --volatile: also record the traffic for "
+                    f"SECONDS (1 to {PCAP_MAX_SECONDS}), headers only; needs --approved-by and --approval-ref (NIST SP 800-86 §6.3.1)")
     ap.add_argument("--allow-same-disk", action="store_true", help="with --memory-image: accept writing the image onto the computer's own disk")
     ap.add_argument("--note", default="", help="analyst note for --ack/--close/--reopen, or the comment of --review-report")
     ap.add_argument("--all", action="store_true", help="with --list: every detection in the SIEM export, also below the threshold; with --timeline: also the "
@@ -17185,7 +17890,8 @@ def main(argv=None):
     ap.add_argument("--outcome", choices=REVIEW_OUTCOMES, help="with --review-report")
     ap.add_argument("--yes", action="store_true", help="with --lab: start without asking")
     ap.add_argument("--to", metavar="PATH", help="with --restore: where to put the file instead of its original path; with --archive-evidence: "
-                    "the folder for the archive (default: the evidence folder's Archives)")
+                    "the folder for the archive (default: the evidence folder's Archives); with --custody-transfer: "
+                    "where the case is copied")
     ap.add_argument("--step", type=int, help="with --playbook: the step number to record")
     ap.add_argument("--result", choices=STEP_RESULTS, help="with --playbook --step: done, skipped or not-applicable")
     ap.add_argument("--match", default="", help="with --except: text of the log line that identifies the false positive")
@@ -17268,6 +17974,29 @@ def main(argv=None):
         else:
             print(timeline_text(rows, notes, a.hours, detail=a.all))
         return 0
+    if a.custody or a.custody_transfer:
+        if os.geteuid() != 0:
+            print("Run with sudo: cases are readable only by root.", file=sys.stderr)
+            return 1
+        if a.custody:
+            code, text = custody_text(cfg, a.custody)
+            print(text, file=sys.stdout if code == 0 else sys.stderr)
+            return code
+        if not a.to:
+            print("Add --to DIR (where the case is copied) and --purpose \"why\".", file=sys.stderr)
+            return 1
+        ok, lines = custody_transfer(cfg, a.custody_transfer, a.to, a.purpose)
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+    if a.volatile:
+        if os.geteuid() != 0:
+            print("Run with sudo: several steps (firewall, kernel ring buffer, open files, packet capture) need root.",
+                  file=sys.stderr)
+            return 1
+        ok, lines = volatile_cli(cfg, os.path.abspath(a.volatile), a.pcap, approved_by=a.approved_by or "",
+                                 approval_ref=a.approval_ref or "")
+        print("\n".join(lines), file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
     if a.install_avml or a.memory_image:
         if os.geteuid() != 0:
             print("Run with sudo.", file=sys.stderr)

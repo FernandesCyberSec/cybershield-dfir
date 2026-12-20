@@ -104,11 +104,14 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     tk.Label(tabs[0], text=f"Log: {alert_data.get('details', '')}", bg=BG_MAIN, fg=FG_MUTED, font=("Monospace", GUI_MIN_FONT), wraplength=900, justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
 
     case_var = f'CASE="$HOME/Desktop/evidence/{case_hint}"'
-    card(tabs[1], f"RFC 3227 Section 2.1 — {t['vol_obj']}")
-    code_step(tabs[1], t["v1"], f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
-                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"\n'
+    card(tabs[1], f"ISO/IEC 27037:2012 6.8 · RFC 3227 Section 2.1 — {t['vol_obj']}")
+    code_step(tabs[1], t["v1"], 'sudo cybershield --volatile /mnt/cs-offline            # all seven steps, as root, onto an external disk\n'
+                                f'{case_var}\nmkdir -p "$CASE/01_IMMUTABLE_MASTER" "$CASE/02_WORKING_COPY"\n'
+                                'ss -tunap > "$CASE/01_IMMUTABLE_MASTER/volatile_network_sockets.txt"      # 1 sessions\n'
+                                'ip -s neigh show > "$CASE/01_IMMUTABLE_MASTER/volatile_arp_cache.txt"     # 2 ARP and routes\n'
+                                'ip -4 route show table all > "$CASE/01_IMMUTABLE_MASTER/volatile_routes_ipv4.txt"\n'
+                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"               # 4 sessions, processes\n'
                                 'ps auxww > "$CASE/01_IMMUTABLE_MASTER/volatile_processes.txt"\n'
-                                'who -a > "$CASE/01_IMMUTABLE_MASTER/volatile_sessions.txt"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sha256sum -- volatile_* >> ACQUISITION.sha256)   # hash at once')
     code_step(tabs[1], t["v2"], 'ps auxww | grep <process_name>\nsudo cp -p /proc/<PID>/exe "$CASE/01_IMMUTABLE_MASTER/binary.dump"\n'
                                 '(cd "$CASE/01_IMMUTABLE_MASTER" && sudo sha256sum -- binary.dump | sudo tee -a ACQUISITION.sha256)')
@@ -124,11 +127,13 @@ def launch_triage_gui(alert_data, cfg=None, start_tab=None):
     code_step(tabs[2], t["c3"], 'cp -p "$CASE"/01_IMMUTABLE_MASTER/volatile_* "$CASE/02_WORKING_COPY/"\n'
                                 '(cd "$CASE/02_WORKING_COPY" && sha256sum -c ../01_IMMUTABLE_MASTER/CHAIN-OF-CUSTODY.sha256)')
     code_step(tabs[2], t["c4"], 'chmod a-w "$CASE"/01_IMMUTABLE_MASTER/*\nsudo chattr +i "$CASE"/01_IMMUTABLE_MASTER/* && lsattr "$CASE/01_IMMUTABLE_MASTER"')
-    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), "Relatorios-SOC"))
+    reports_dir = shlex.quote(os.path.join(evidence_base(cfg), REPORTS_DIR))
     code_step(tabs[2], t["c5"], f'REPORT="$(ls -t {reports_dir}/*.pdf | head -1)"   # the export does steps a-b by itself\n'
                                 'sha256sum -- "$REPORT" > "$REPORT.sha256"            # a) hash (sha256sum format)\n'
                                 'sudo cybershield --seal-report "$REPORT"              # b) seal the hash in the audit vault\n'
                                 'sha256sum -c "$REPORT.sha256" && sudo cybershield --verify-report "$REPORT"   # c) verify')
+    code_step(tabs[2], t["c6"], 'sudo cybershield --custody-transfer "$CASE" --to /mnt/nas/evidence --purpose "Copy for analysis"\n'
+                                'sudo cybershield --custody "$CASE"      # each exhibit, its integrity now, every movement')
 
     # 4. Learn: questions and answers about this alert, with each step's command (copy icon) and its reason
     # (teaching, never part of the evidence). Scrollable: the lesson is longer than the window.

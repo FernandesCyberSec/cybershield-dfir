@@ -94,9 +94,15 @@ def archive_evidence(cfg, src, dest=None, runner=None, now=None):
         f.write(f"{digest}  {name}\n")
     append_tamper_evident_log(cfg, 0.0, "SEALED", "-", f"Evidence archived: {sanitize_field(name, 120)} from "
                               f"{sanitize_field(src, 160)} ({files} files, compared with the original) SHA256:{digest}", queue=False)
+    custody = ""
+    if os.path.isfile(os.path.join(src, "01_IMMUTABLE_MASTER", "ACQUISITION.sha256")):     # a case: record the movement
+        _append_custody(src, {"utc": iso_utc(), "action": "archived (tar)", "by": f"{_acting_user()}@{os.uname().nodename}",
+                              "from": storage_label(src), "to": storage_label(out), "purpose": "archive",
+                              "files": files, "result": "OK identical (tar --compare)", "manifest_sha256": digest})
+        custody = " The movement was added to the case's CUSTODY.log."
     return True, (f"[OK] {out}\n     {files} files, identical to {src} (tar --compare), SHA-256 {digest}\n"
                   f"     Digest sealed in the audit vault; sidecar {name}.sha256 beside it.\n"
-                  f"     The original was not touched. Check the archive later with: cd '{dest}' && sha256sum -c '{name}.sha256'")
+                  f"     The evidence was not touched.{custody} Check the archive later with: cd '{dest}' && sha256sum -c '{name}.sha256'")
 
 
 def set_auto_open(cfg, value, config_path=None):

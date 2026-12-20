@@ -230,7 +230,7 @@
     {
      "title": "What do you do, in order?",
      "evidence": [],
-     "explanation": "1) Preserve: export the incident and volatile-state reports. 2) Contain: block 203.0.113.77, lock deploy and end its session. 3) Eradicate: quarantine /etc/cron.d/sysupdate (keeps it, hashed, for analysis). 4) Recover: rotate deploy's credentials, set PasswordAuthentication no, reduce deploy's sudo rights. 5) Verify the vault against what is left in /var/log."
+     "explanation": "1) Preserve, most volatile first: sudo cybershield --volatile DIR onto an external disk (network sessions, ARP and routes, processes, buffers, logs), then export the reports; from then on the evidence moves only with sudo cybershield --custody-transfer, which records who, when, where and why. 2) Contain: block 203.0.113.77, lock deploy and end its session. 3) Eradicate: quarantine /etc/cron.d/sysupdate (keeps it, hashed, for analysis). 4) Recover: rotate deploy's credentials, set PasswordAuthentication no, reduce deploy's sudo rights. 5) Verify the vault against what is left in /var/log."
     }
    ]
   },
@@ -350,7 +350,7 @@
     {
      "title": "What do you do, in order?",
      "evidence": [],
-     "explanation": "1) Preserve the reports. 2) Stop pid 7200 and deny python3 for that script in OpenSnitch. 3) systemctl --user disable --now imagegen-update.service; quarantine the unit and ImageGenPro.py. 4) Rotate every credential readable by mint and revoke the embedded key at Hugging Face. 5) Review session 3's commands (ausearch -k cs_exec, ses=3)."
+     "explanation": "1) Preserve, most volatile first: sudo cybershield --volatile DIR onto an external disk (network sessions, ARP and routes, processes, buffers, logs), then export the reports; from then on the evidence moves only with sudo cybershield --custody-transfer, which records who, when, where and why. 2) Stop pid 7200 and deny python3 for that script in OpenSnitch. 3) systemctl --user disable --now imagegen-update.service; quarantine the unit and ImageGenPro.py. 4) Rotate every credential readable by mint and revoke the embedded key at Hugging Face. 5) Review session 3's commands (ausearch -k cs_exec, ses=3)."
     }
    ]
   }
